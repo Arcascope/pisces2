@@ -1,0 +1,513 @@
+import logging
+import os
+import re
+import warnings
+from collections import defaultdict
+from copy import deepcopy
+from pathlib import Path
+from typing import DefaultDict, Dict, Iterable, List, Optional, Tuple
+
+import numpy as np
+import polars as pl
+
+
+class SimplifiablePrefixTree:
+    """
+    A standard prefix tree with the ability to "simplify" itself by combining nodes with only one child.
+    These also have the ability to "flatten" themselves, which means to convert all nodes at and below a certain depth into leaves on the most recent ancestor of that depth.
+    """
+
+    def __init__(
+        self,
+        delimiter: str = "",  # The delimiter to use when splitting words into characters. If empty, the words are treated as sequences of characters.
+        key: str = "",  # The key of the current node in its parent's `.children` dictionary. If empty, the node is (likely) the root of the tree.
+    ):
+        """
+        key : str
+            The key of the current node in its parent's `.children` dictionary. If empty, the node is (likely) the root of the tree.
+        children : Dict[str, SimplifiablePrefixTree]
+            The children of the current node, stored in a dictionary with the keys being the children's keys.
+        is_end_of_word : bool
+            Whether the current node is the end of a word. Basically, is this a leaf node?
+        delimiter : str
+            The delimiter to use when splitting words into characters. If empty, the words are treated as sequences of characters.
+        print_spacer : str
+            The string to use to indent the printed tree.
+        """
+        self.key = key
+        self.children: Dict[str, SimplifiablePrefixTree] = {}
+        self.is_end_of_word = False
+        self.delimiter = delimiter
+        self.print_spacer = "++"
+
+    def chars_from(self, word: str):
+        """
+        Splits a word into characters, using the `delimiter` attribute as the delimiter.
+        """
+        return word.split(self.delimiter) if self.delimiter else word
+
+    def insert(self, word: str):
+        """
+        Inserts a word into the tree. If the word is already in the tree, nothing happens.
+        """
+        node = self
+        for char in self.chars_from(word):
+            if char not in node.children:
+                node.children[char] = SimplifiablePrefixTree(self.delimiter, key=char)
+            node = node.children[char]
+        node.is_end_of_word = True
+
+    def search(self, word: str) -> bool:
+        """
+        Searches for a word in the tree.
+        """
+        node = self
+        for char in self.chars_from(word):
+            if char not in node.children:
+                return False
+            node = node.children[char]
+        return node.is_end_of_word
+
+    def simplified(self) -> "SimplifiablePrefixTree":
+        """
+        Returns a simplified copy of the tree. The original tree is not modified.
+        """
+        self_copy = deepcopy(self)
+        return self_copy.simplify()
+
+    def simplify(self):
+        """
+        Simplifies the tree in place.
+        """
+        if len(self.children) == 1 and not self.is_end_of_word:
+            child_key = list(self.children.keys())[0]
+            self.key += child_key
+            self.children = self.children[child_key].children
+            self.simplify()
+        else:
+            current_keys = list(self.children.keys())
+            for key in current_keys:
+                child = self.children.pop(key)
+                child.simplify()
+                self.children[child.key] = child
+        return self
+
+    def reversed(self) -> "SimplifiablePrefixTree":
+        """
+        Returns a reversed copy of the tree, except with with `node.key` reversed versus the node in `self.children`. The original tree is not modified.
+        """
+        rev_self = SimplifiablePrefixTree(self.delimiter, key=self.key[::-1])
+        rev_self.children = {k[::-1]: v.reversed() for k, v in self.children.items()}
+        return rev_self
+
+    def flattened(self, max_depth: int = 1) -> "SimplifiablePrefixTree":
+        """
+        Returns a Tree identical to `self` up to the given depth, but with all nodes at + below `max_depth` converted into leaves on the most recent ancestor of depth `max_depth - 1`.
+        """
+        flat_self = SimplifiablePrefixTree(self.delimiter, key=self.key)
+        if max_depth == 0:
+            if not self.is_end_of_word:
+                warnings.warn(f"max_depth is 0, but {self.key} is not a leaf.")
+            return flat_self
+        if max_depth == 1:
+            for k, v in self.children.items():
+                if v.is_end_of_word:
+                    flat_self.children[k] = SimplifiablePrefixTree(
+                        self.delimiter, key=k
+                    )
+                else:
+                    # flattened_children = v._pushdown()
+                    for flattened_child in v._pushdown():
+                        flat_self.children[flattened_child.key] = flattened_child
+        else:
+            for k, v in self.children.items():
+                flat_self.children[k] = v.flattened(max_depth - 1)
+        return flat_self
+
+    def _pushdown(self) -> List["SimplifiablePrefixTree"]:
+        """
+        Returns a list corresponding to the children of `self`, with `self.key` prefixed to each child's key.
+        """
+        pushed_down = [c for k in self.children.values() for c in k._pushdown()]
+        for i in range(len(pushed_down)):
+            pushed_down[i].key = self.key + self.delimiter + pushed_down[i].key
+
+        if not pushed_down:
+            return [SimplifiablePrefixTree(self.delimiter, key=self.key)]
+        else:
+            return pushed_down
+
+    def __str__(self):
+        # prints .children recursively with indentation
+        return self.key + "\n" + self.print_tree()
+
+    def print_tree(self, indent=0) -> str:
+        result = ""
+        for key, child in self.children.items():
+            result += self.print_spacer * indent + "( " + child.key + "\n"
+            result += SimplifiablePrefixTree.print_tree(child, indent + 1)
+        return result
+
+
+class IdExtractor(SimplifiablePrefixTree):
+    """
+    Class extending the prefix trees that incorporates the algorithm for extracting IDs from a list of file names. The algorithm is somewhat oblique, so it's better to just use the `extract_ids` method versus trying to use the prfix trees directly at the call site.
+
+    The algorithm is based on the assumption that the IDs are the same across all file names, but that the file names may have different suffixes. The algorithm reverses the file names, inserts them into the tree, and then simplifes and flattens that tree in order to find the IDs as leaves of that simplified tree.
+
+    1. Insert the file name string into the tree, but with each string **reversed**.
+    2. Simplify the tree, combining nodes with only one child.
+    3. There may be unexpected suffix matches for these IDs, so we flatten the tree to depth 1, meaning all children of the root are combined to make leaves.
+    4. The leaves are the IDs we want to extract. However, we must reverse these leaf keys to get the original IDs, since we reversed the file names in step 1.
+
+    TODO:
+    * If we want to find IDs for files with differing prefixes instead, we should instead insert the file names NOT reversed and then NOT reverse in the last step.
+
+    * To handle IDs that appear in the middle of file names, we can use both methods to come up with a list of potential IDs based on prefix and suffix, then figure out the "intersection" of those lists. (Maybe using another prefix tree?)
+
+    """
+
+    def __init__(self, delimiter: str = "", key: str = ""):
+        super().__init__(delimiter, key)
+
+    def extract_ids(
+        self, files: List[str], id_template: str | None, id_symbol: str
+    ) -> List[str]:
+        """
+        Extracts IDs from a list of file names. If an ID template is provided, the algorithm will use that to extract the IDs. If not, the algorithm will extract the IDs based on the assumption that the files share a common structure.
+        When providing an ID template, do it as follows: `"prefix" + id_symbol + "suffix"`. Either the prefix or suffix can be empty, but the `id_symbol` part must be present.
+        An id_symbol is used to separate the prefix and suffix from the ID.
+        """
+        if len(files) == 0:
+            raise ValueError("Please provide at least one file name to extract IDs")
+
+        if len(files) == 1:
+            if not id_template:
+                raise ValueError(
+                    "Please provide an ID template if you only have one file name."
+                )
+            else:
+                file = files[0]
+                prefix, suffix = id_template.split(id_symbol)
+                id_str = file.replace(prefix, "").replace(suffix, "")
+                return [id_str]
+
+        if not id_template:
+            for file in files:
+                self.insert(file[::-1])
+            return sorted([c.key for c in self.prefix_flattened().children.values()])
+        else:
+            ids = []
+            for file in files:
+                prefix, suffix = id_template.split(id_symbol)
+                id_str = file.replace(prefix, "").replace(suffix, "")
+                ids.append(id_str)
+
+            return sorted(ids)
+
+    def prefix_flattened(self) -> "IdExtractor":
+        return self.simplified().flattened(1).reversed()
+
+
+def determine_header_rows_and_delimiter(
+    filename: Path | str,
+) -> Tuple[Optional[int], Optional[str]]:
+    """
+    Given a filename pointing at a CSV files, decides:
+     * how many header lines there are (based on first line starting with a digit)
+     * the delimiter-- right now tries whitespace and comma
+
+    Returns one of:
+     - (number of header rows, column delimiter),
+     - (number of header rows, None) if the delimiter could not be inferred,
+     - (None, None) if CSV has no numerical rows,
+
+    :param filename: CSV Path or filepath literal
+    :return: header and delimiter information, if possible.
+    """
+    MAX_ROWS = 100  # if you don't have data within first 100 lines, exit.
+    header_row_count = 0
+    with open(filename) as f:
+        header_found = False
+        line = ""  # modified in while below
+
+        # Search over lines until we find one starting with a digit
+        while not header_found:
+            line = f.readline()
+            if line == "":  # last line of file reached
+                return None, None
+            line = line.strip()
+            try:
+                int(line[0])
+                header_found = True
+            except ValueError:
+                header_row_count += 1
+            except IndexError:
+                header_row_count += 1
+
+            # guard against infinite loop
+            if header_row_count >= MAX_ROWS:
+                return None, None
+
+        # Now try splitting that first line of data
+        delim_guesses = [" ", ",", ", "]
+
+        for guess in delim_guesses:
+            try:
+                comps = line.split(guess)  # whitespace separated?
+                float(comps[0])
+                return header_row_count, guess
+            except ValueError:
+                continue
+        return header_row_count, None
+
+
+LOG_LEVEL = logging.INFO
+
+
+class DataSetObject:
+    FEATURE_PREFIX = "cleaned_"
+
+    # Set up logging
+    logger = logging.getLogger(__name__)
+    logger.setLevel(LOG_LEVEL)
+    formatter = logging.Formatter(
+        "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+    )
+    console_handler = logging.StreamHandler()
+    console_handler.setFormatter(formatter)
+    logger.addHandler(console_handler)
+
+    def __init__(self, name: str, path: Path):
+        self.name = name
+        self.path = path
+        self.ids: List[str] = []
+
+        # keeps track of the files for each feature and user
+        # eg:
+        # {
+        #     'psg': {
+        #         '001': '001_psg.csv',
+        #         '002': '002_psg.csv',
+        #     },
+        #     'eeg': {
+        #         '001': '001_eeg.csv',
+        #         '002': '002_eeg.csv',
+        #     }
+        # }
+        self._feature_map: DefaultDict[str, Dict[str, str]] = defaultdict(dict)
+        # mirrors the structure of _feature_map, but stores the dataframes instead of file names
+        self._feature_cache: DefaultDict[str, Dict[str, pl.DataFrame]] = defaultdict(
+            dict
+        )
+
+    @property
+    def features(self) -> List[str]:
+        # unique union of features cache and map, since sometimes these get out of sync.
+        # eg when making a new data set in code, assigning dataframes.
+        return list(
+            set(list(self._feature_cache.keys()) + list(self._feature_map.keys()))
+        )
+
+    def __str__(self):
+        return f"{self.name}: {self.path}"
+
+    def drop_feature_data(self, feature: str, id: str):
+        if feature not in self.features:
+            warnings.warn(f"Feature {feature} not found in {self.name}.")
+        self._feature_cache[feature].pop(id, None)
+
+    def get_feature_data(
+        self,
+        feature: str,
+        id: str,
+        keep_in_memory: bool = True,  # should the data be kept in memory? Setting to False is useful when processing large datasets, so the data is discarded once loaded for processing.
+    ) -> pl.DataFrame | None:
+        if feature not in self.features:
+            warnings.warn(
+                f"Feature {feature} not found in {self.name}. Returning None."
+            )
+            return None
+        if id not in self.ids:
+            warnings.warn(f"ID {id} not found in {self.name}")
+            return None
+        if (df := self._feature_cache[feature].get(id)) is None:
+            file = self.get_filename(feature, id)
+            if not file:
+                return None
+            self.logger.debug(f"Loading {file}")
+            try:
+                n_rows, delimiter = determine_header_rows_and_delimiter(file)
+                # self.logger.debug(f"n_rows: {n_rows}, delimiter: {delimiter}")
+                df = pl.read_csv(
+                    file,
+                    has_header=True if n_rows > 0 else False,
+                    skip_rows=max(n_rows - 1, 0),
+                    separator=delimiter,
+                )
+            except Exception as e:
+                warnings.warn(f"Error reading {file}:\n{e}")
+                return None
+            # sort by time when loading
+            df.sort(df.columns[0])
+            if keep_in_memory:
+                self._feature_cache[feature][id] = df
+        return df
+
+    def get_filename(self, feature: str, id: str) -> Path | None:
+        feature_ids = self._feature_map.get(feature)
+        if feature_ids is None:
+            # raise ValueError(f"Feature {feature_ids} not found in {self.name}")
+            print(f"Feature {feature_ids} not found in {self.name}")
+            return None
+        file = feature_ids.get(id)
+        if file is None:
+            # raise ValueError
+            print(f"ID {id} not found in {self.name}")
+            return None
+        return self.get_feature_path(feature).joinpath(file)
+
+    def get_feature_path(self, feature: str) -> Path:
+        return self.path.joinpath(self.FEATURE_PREFIX + feature)
+
+    def _extract_ids(
+        self, files: List[str], id_template: str | None, id_symbol: str
+    ) -> List[str]:
+        return IdExtractor().extract_ids(files, id_template, id_symbol)
+
+    def add_feature_files(
+        self,
+        feature: str,
+        files: Iterable[str],
+        id_template: str | None,
+        id_symbol: str,
+    ):
+        if feature not in self.features:
+            self.logger.debug(f"Adding feature {feature} to {self.name}")
+            self._feature_map[feature] = {}
+        # use a set for automatic deduping
+        deduped_ids = set(self.ids)
+        extracted_ids = sorted(self._extract_ids(files, id_template, id_symbol))
+        files = sorted(list(files))
+        # print('# extracted_ids:', len(extracted_ids))
+        for id, file in zip(extracted_ids, files):
+            # print('adding data for id:', id, 'file:', file)
+            self._feature_map[feature][id] = file
+            # set.add only adds the value if it's not already in the set
+            deduped_ids.add(id)
+        self.ids = sorted(list(deduped_ids))
+
+    def get_feature_files(self, feature: str) -> Dict[str, str]:
+        return {k: v for k, v in self._feature_map[feature].items()}
+
+    def get_id_files(self, id: str) -> Dict[str, str]:
+        return {k: v[id] for k, v in self._feature_map.items()}
+
+    def load_feature_data(
+        self, feature: str | None, id: str | None
+    ) -> Dict[str, np.ndarray]:
+        if feature not in self.features:
+            raise ValueError(f"Feature {feature} not found in {self.name}")
+
+    @classmethod
+    def find_data_sets(
+        cls, root: str | Path, try_parse: bool = True
+    ) -> Dict[str, "DataSetObject"]:
+        root = str(root).replace("\\", "/")  # Use consistent separators
+
+        feature_dir_regex = rf".*/(.+)/{cls.FEATURE_PREFIX}(.+)/?"
+
+        data_sets: Dict[str, DataSetObject] = {}
+        for root_dir, dirs, files in os.walk(root, followlinks=True):
+            normalized_root_dir = root_dir.replace("\\", "/")
+            if root_match := re.match(feature_dir_regex, normalized_root_dir):
+                data_set_name = root_match.group(1)
+                feature_name = root_match.group(2)
+                if (data_set := data_sets.get(data_set_name)) is None:
+                    data_set = DataSetObject(data_set_name, Path(root_dir).parent)
+                    data_set._feature_map[feature_name] = {}
+                    data_sets[data_set.name] = data_set
+                else:
+                    data_sets[data_set_name]._feature_map[feature_name] = {}
+        if try_parse:
+            for data_set in data_sets.values():
+                data_set.parse_data()
+        return data_sets
+
+    def parse_data(
+        self,
+        ignore_startswith: List = ["."],  # Ignore files starting with these strings
+        ignore_endswith: List = [".tmp"],  # Ignore files ending with these strings
+        id_templates: (
+            Dict[str, str] | str | None
+        ) = None,  # The template for extracting IDs from the file names. A template per feature can be provided as a dictionary
+        id_symbol: str = "<<ID>>",
+    ):
+        """Analyzes the files found within a data set and extracts the IDs and file names for each feature. If your data set appears to have no data or `.ids` is empty, you probably need to call this function on the set."""
+        for feature in self.features:
+            feature_path = self.get_feature_path(feature)
+            if not feature_path.exists():
+                warnings.warn(f"Feature path {feature_path} not found.")
+                continue
+            files = [f.name for f in feature_path.iterdir() if f.is_file()]
+            relevant_files = []
+            for f in files:
+                ignore_start = any(f.startswith(prefix) for prefix in ignore_startswith)
+                ignore_end = any(f.endswith(suffix) for suffix in ignore_endswith)
+                if ignore_start or ignore_end:
+                    continue
+                relevant_files.append(f)
+            if isinstance(id_templates, dict):
+                id_template = id_templates[feature]
+            else:
+                id_template = id_templates
+            self.add_feature_files(feature, relevant_files, id_template, id_symbol)
+
+    def find_overlapping_time_section(
+        self,
+        features: List[
+            str
+        ],  # List of features included in the calculation, typically a combination of input and output features
+        id: str,  # Subject id to process
+    ) -> Tuple[int | None, int | None]:
+        """
+        Find common time interval when there's data for all features
+        """
+        max_start = None
+        min_end = None
+        for feature in features:
+            data = self.get_feature_data(feature, id)
+            if data is None:
+                return (None, None)
+            time = data[:, 0]
+            if max_start is None:
+                max_start = time.min()
+            else:
+                max_start = max([max_start, time.min()])
+            if min_end is None:
+                min_end = time.max()
+            else:
+                min_end = min([min_end, time.max()])
+        return (max_start, min_end)
+
+    def set_feature_data(self, feature: str, id: str, data: pl.DataFrame):
+        self._feature_cache[feature][id] = data
+
+    def save_feature_data(self, feature: str, id: str, path: Path):
+        data = self.get_feature_data(feature, id)
+        if data is None:
+            warnings.warn(f"No data found for {feature} and {id}")
+            return
+        data.write_csv(path)
+
+    def save_set(self, path: Path):
+        path.mkdir(parents=True, exist_ok=True)
+        for feature in self.features:
+            feature_path = path.joinpath(self.FEATURE_PREFIX + feature)
+            feature_path.mkdir(parents=True, exist_ok=True)
+            for id in self.ids:
+                data = self.get_feature_data(feature, id)
+                if data is None:
+                    warnings.warn(f"No data found for {feature} and {id}")
+                    continue
+                data.write_csv(feature_path.joinpath(f"{id}.csv"))
