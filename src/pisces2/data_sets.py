@@ -2,6 +2,7 @@ import logging
 import os
 import re
 import warnings
+from datetime import datetime
 from collections import defaultdict
 from copy import deepcopy
 from pathlib import Path
@@ -9,13 +10,17 @@ from typing import DefaultDict, Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 import polars as pl
+import pandas as pd
 
 LOG_LEVEL = logging.INFO
 TIMESTAMP_COL = "TIMESTAMP"  # The name of the timestamp column in the data files
 X_COL = "ACC_X"  # The name of the X-axis accelerometer column
 Y_COL = "ACC_Y"  # The name of the Y-axis accelerometer column
 Z_COL = "ACC_Z"  # The name of the Z-axis accelerometer column
-ACC_G_FACTOR = 1 / 64  # The factor to convert accelerometer data to g's, assuming 64Hz sampling rate
+ACC_G_FACTOR = (
+    1 / 64
+)  # The factor to convert accelerometer data to g's, assuming 64Hz sampling rate
+
 
 class SimplifiablePrefixTree:
     """
@@ -516,70 +521,45 @@ class DataSetObject:
                 data.write_csv(feature_path.joinpath(f"{id}.csv"))
 
 
-def resample_acc(acc_raw: pl.DataFrame, every_ms: int,
-                              timestamp_col: str = TIMESTAMP_COL,
-                              x_col: str = X_COL,
-                              y_col: str = Y_COL,
-                              z_col: str = Z_COL,
-                              acc_g_factor: float = ACC_G_FACTOR) -> pl.DataFrame:
-    """
-    Resample the accelerometer data at fixed intervals and interpolate missing values.
-    This guarantees that there are no gaps in the resulting time series.
-    """
-    from datetime import datetime
-
-    # Create base datetime
-    start_dt = pl.lit(datetime(2025, 1, 1)).cast(pl.Datetime("ms"))
-
-    # Convert float seconds to datetime
-    acc_dttm = acc_raw.with_columns(
-        (start_dt + (pl.col(timestamp_col) * 1000).cast(pl.Duration("ms"))).cast(pl.Datetime("ms")).alias(timestamp_col)
-    ).sort(timestamp_col)
-
-    # Determine time range for interpolation
-    min_time = acc_dttm.select(pl.col(timestamp_col).min()).item()
-    max_time = acc_dttm.select(pl.col(timestamp_col).max()).item()
-
-    # Create uniform time grid
-    uniform_grid = pl.DataFrame({
-        timestamp_col: pl.datetime_range(
-            start=min_time,
-            end=max_time,
-            interval=f"{every_ms}ms",
-            eager=True
-        ).cast(pl.Datetime("ms"))
-    })
-
-    # Join to force alignment and interpolate
-    aligned = uniform_grid.join(acc_dttm, on=timestamp_col, how="left").sort(timestamp_col)
-
-    interpolated = aligned.interpolate()
-
-    # Subtract origin from timestamp before converting to float seconds
-    origin_sec = pl.col(timestamp_col).dt.epoch("ms").min()
-    resampled = interpolated.with_columns(
-        ((pl.col(timestamp_col).dt.epoch("ms") - origin_sec) / 1000).alias(timestamp_col)
-    ).select(
-        pl.col(timestamp_col),
-        (pl.col(x_col) * acc_g_factor).alias(x_col),
-        (pl.col(y_col) * acc_g_factor).alias(y_col),
-        (pl.col(z_col) * acc_g_factor).alias(z_col),
-    )
-    # Deduplicate timestamps if any
-    acc_dttm_dedup = (
-        resampled.group_by(timestamp_col)
-        .agg([
-            pl.col(x_col).mean().alias(x_col),
-            pl.col(y_col).mean().alias(y_col),
-            pl.col(z_col).mean().alias(z_col),
-        ])
-    )
-    return acc_dttm_dedup
-
-
-def check_duplicate_timestamps(df: pl.DataFrame, timestamp_col: str = TIMESTAMP_COL) -> pl.DataFrame:
+def check_duplicate_timestamps(
+    df: pl.DataFrame, timestamp_col: str = TIMESTAMP_COL
+) -> pl.DataFrame:
     """
     Returns a DataFrame of timestamp values that are duplicated in the input.
     Useful for diagnosing issues with interpolation or resampling.
     """
     return df.filter(pl.lit(df[timestamp_col].is_duplicated()))
+
+
+def resample_acc(
+    acc_raw: pl.DataFrame,
+    every_ms: int,
+    timestamp_col: str = TIMESTAMP_COL,
+    x_col: str = X_COL,
+    y_col: str = Y_COL,
+    z_col: str = Z_COL,
+    acc_g_factor: float = ACC_G_FACTOR,
+) -> pl.DataFrame:
+    # convert to pandas
+    acc_raw = acc_raw.to_pandas()
+    acc_raw.index = pd.to_datetime(acc_raw[timestamp_col], unit="s")
+    new_index = pd.DatetimeIndex(
+        pd.date_range(
+            start=acc_raw.index.min(), end=acc_raw.index.max(), freq=f"{every_ms}ms"
+        )
+    )
+    new_series = pd.Series(np.nan, index=new_index)
+    comb_series = pd.concat([acc_raw, new_series])
+    comb_series = comb_series[~comb_series.index.duplicated(keep="first")]
+    comb_series.interpolate(method="time", inplace=True)
+    comb_series = comb_series.loc[new_index]  # ensure we only keep the new index
+
+    # convert back to seconds from start
+    comb_series.index = (comb_series.index - comb_series.index[0]).total_seconds()
+    comb_series[timestamp_col] = comb_series.index
+    comb_series[x_col] = comb_series[x_col] * acc_g_factor
+    comb_series[y_col] = comb_series[y_col] * acc_g_factor
+    comb_series[z_col] = comb_series[z_col] * acc_g_factor
+
+    # convert back to polars
+    return pl.from_pandas(comb_series)
