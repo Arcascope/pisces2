@@ -516,42 +516,70 @@ class DataSetObject:
                 data.write_csv(feature_path.joinpath(f"{id}.csv"))
 
 
-def resample_acc(acc_raw: pl.DataFrame, every_ms: int, 
-                 timestamp_col: str = TIMESTAMP_COL,
-                 x_col: str = X_COL,
-                 y_col: str = Y_COL,
-                 z_col: str = Z_COL,
-                 acc_g_factor: float = ACC_G_FACTOR) -> pl.DataFrame:
+def resample_acc(acc_raw: pl.DataFrame, every_ms: int,
+                              timestamp_col: str = TIMESTAMP_COL,
+                              x_col: str = X_COL,
+                              y_col: str = Y_COL,
+                              z_col: str = Z_COL,
+                              acc_g_factor: float = ACC_G_FACTOR) -> pl.DataFrame:
     """
-    Resample the accelerometer data to 50Hz.
+    Resample the accelerometer data at fixed intervals and interpolate missing values.
+    This guarantees that there are no gaps in the resulting time series.
     """
-    # timestamp_col is measured in seconds after start, 0.0+
+    from datetime import datetime
 
-    # change to a time series starting at unix time 0
+    # Create base datetime
+    start_dt = pl.lit(datetime(2025, 1, 1)).cast(pl.Datetime("ms"))
+
+    # Convert float seconds to datetime
     acc_dttm = acc_raw.with_columns(
-        # convert the timestamp to datetime
-        (pl.col(timestamp_col
-               ) * 1e3).cast(
-                   pl.Datetime(
-                       time_unit='ms',
-                       time_zone="America/New_York"
-                       )).alias(timestamp_col),
+        (start_dt + (pl.col(timestamp_col) * 1000).cast(pl.Duration("ms"))).cast(pl.Datetime("ms")).alias(timestamp_col)
     ).sort(timestamp_col)
 
-    acc_resampled = (
-       acc_dttm 
-        .group_by_dynamic(
-            timestamp_col,
-            every=f"{every_ms}ms",
-            closed="right",
-            include_boundaries=True,
-        )
-        .agg(pl.col(x_col).mean().alias(x_col),
-             pl.col(y_col).mean().alias(y_col),
-             pl.col(z_col).mean().alias(z_col))
+    # Determine time range for interpolation
+    min_time = acc_dttm.select(pl.col(timestamp_col).min()).item()
+    max_time = acc_dttm.select(pl.col(timestamp_col).max()).item()
+
+    # Create uniform time grid
+    uniform_grid = pl.DataFrame({
+        timestamp_col: pl.datetime_range(
+            start=min_time,
+            end=max_time,
+            interval=f"{every_ms}ms",
+            eager=True
+        ).cast(pl.Datetime("ms"))
+    })
+
+    # Join to force alignment and interpolate
+    aligned = uniform_grid.join(acc_dttm, on=timestamp_col, how="left").sort(timestamp_col)
+
+    interpolated = aligned.interpolate()
+
+    # Subtract origin from timestamp before converting to float seconds
+    origin_sec = pl.col(timestamp_col).dt.epoch("ms").min()
+    resampled = interpolated.with_columns(
+        ((pl.col(timestamp_col).dt.epoch("ms") - origin_sec) / 1000).alias(timestamp_col)
+    ).select(
+        pl.col(timestamp_col),
+        (pl.col(x_col) * acc_g_factor).alias(x_col),
+        (pl.col(y_col) * acc_g_factor).alias(y_col),
+        (pl.col(z_col) * acc_g_factor).alias(z_col),
     )
-    return acc_resampled.select(
-        pl.col(timestamp_col).dt.epoch(time_unit='ms') / 1000,
-        pl.col(x_col) * acc_g_factor,
-        pl.col(y_col) * acc_g_factor,
-        pl.col(z_col) * acc_g_factor)
+    # Deduplicate timestamps if any
+    acc_dttm_dedup = (
+        resampled.group_by(timestamp_col)
+        .agg([
+            pl.col(x_col).mean().alias(x_col),
+            pl.col(y_col).mean().alias(y_col),
+            pl.col(z_col).mean().alias(z_col),
+        ])
+    )
+    return acc_dttm_dedup
+
+
+def check_duplicate_timestamps(df: pl.DataFrame, timestamp_col: str = TIMESTAMP_COL) -> pl.DataFrame:
+    """
+    Returns a DataFrame of timestamp values that are duplicated in the input.
+    Useful for diagnosing issues with interpolation or resampling.
+    """
+    return df.filter(pl.lit(df[timestamp_col].is_duplicated()))
