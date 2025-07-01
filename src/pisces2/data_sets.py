@@ -10,6 +10,12 @@ from typing import DefaultDict, Dict, Iterable, List, Optional, Tuple
 import numpy as np
 import polars as pl
 
+LOG_LEVEL = logging.INFO
+TIMESTAMP_COL = "TIMESTAMP"  # The name of the timestamp column in the data files
+X_COL = "ACC_X"  # The name of the X-axis accelerometer column
+Y_COL = "ACC_Y"  # The name of the Y-axis accelerometer column
+Z_COL = "ACC_Z"  # The name of the Z-axis accelerometer column
+ACC_G_FACTOR = 1 / 64  # The factor to convert accelerometer data to g's, assuming 64Hz sampling rate
 
 class SimplifiablePrefixTree:
     """
@@ -262,9 +268,6 @@ def determine_header_rows_and_delimiter(
         return header_row_count, None
 
 
-LOG_LEVEL = logging.INFO
-
-
 class DataSetObject:
     FEATURE_PREFIX = "cleaned_"
 
@@ -511,3 +514,44 @@ class DataSetObject:
                     warnings.warn(f"No data found for {feature} and {id}")
                     continue
                 data.write_csv(feature_path.joinpath(f"{id}.csv"))
+
+
+def resample_acc(acc_raw: pl.DataFrame, every_ms: int, 
+                 timestamp_col: str = TIMESTAMP_COL,
+                 x_col: str = X_COL,
+                 y_col: str = Y_COL,
+                 z_col: str = Z_COL,
+                 acc_g_factor: float = ACC_G_FACTOR) -> pl.DataFrame:
+    """
+    Resample the accelerometer data to 50Hz.
+    """
+    # timestamp_col is measured in seconds after start, 0.0+
+
+    # change to a time series starting at unix time 0
+    acc_dttm = acc_raw.with_columns(
+        # convert the timestamp to datetime
+        (pl.col(timestamp_col
+               ) * 1e3).cast(
+                   pl.Datetime(
+                       time_unit='ms',
+                       time_zone="America/New_York"
+                       )).alias(timestamp_col),
+    ).sort(timestamp_col)
+
+    acc_resampled = (
+       acc_dttm 
+        .group_by_dynamic(
+            timestamp_col,
+            every=f"{every_ms}ms",
+            closed="right",
+            include_boundaries=True,
+        )
+        .agg(pl.col(x_col).mean().alias(x_col),
+             pl.col(y_col).mean().alias(y_col),
+             pl.col(z_col).mean().alias(z_col))
+    )
+    return acc_resampled.select(
+        pl.col(timestamp_col).dt.epoch(time_unit='ms') / 1000,
+        pl.col(x_col) * acc_g_factor,
+        pl.col(y_col) * acc_g_factor,
+        pl.col(z_col) * acc_g_factor)
