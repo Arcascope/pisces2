@@ -39,7 +39,6 @@ def get_subject_data(subject_id):
 
 
 for subject_id in walch_data.ids:
-    subject_id = "1360686"
     print(f"Processing subject {subject_id}...")
     raw_accelerometer_data, raw_psg_data = get_subject_data(subject_id)
 
@@ -128,4 +127,3 @@ for subject_id in walch_data.ids:
         show_fig=False,
         fig_name=f"../figures/{dataset_name}/accelerometer_data_{dataset_name}_plot_{subject_id}.png",
     )
-    break
