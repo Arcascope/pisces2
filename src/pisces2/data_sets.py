@@ -2,8 +2,9 @@ import logging
 import os
 import re
 import warnings
-from datetime import datetime
+from scipy import signal
 from collections import defaultdict
+from .constants import *
 from copy import deepcopy
 from pathlib import Path
 from typing import DefaultDict, Dict, Iterable, List, Optional, Tuple
@@ -11,15 +12,6 @@ from typing import DefaultDict, Dict, Iterable, List, Optional, Tuple
 import numpy as np
 import polars as pl
 import pandas as pd
-
-LOG_LEVEL = logging.INFO
-TIMESTAMP_COL = "TIMESTAMP"  # The name of the timestamp column in the data files
-X_COL = "ACC_X"  # The name of the X-axis accelerometer column
-Y_COL = "ACC_Y"  # The name of the Y-axis accelerometer column
-Z_COL = "ACC_Z"  # The name of the Z-axis accelerometer column
-ACC_G_FACTOR = (
-    1 / 64
-)  # The factor to convert accelerometer data to g's, assuming 64Hz sampling rate
 
 
 class SimplifiablePrefixTree:
@@ -563,3 +555,67 @@ def resample_acc(
 
     # convert back to polars
     return pl.from_pandas(comb_series)
+
+
+def calculate_norm(
+    accelerometer_data: pl.DataFrame,
+    x_col: str = X_COL,
+    y_col: str = Y_COL,
+    z_col: str = Z_COL,
+) -> pl.DataFrame:
+    """
+    Calculate the norm of the accelerometer data.
+    """
+    return np.sqrt(
+        accelerometer_data[x_col] ** 2
+        + accelerometer_data[y_col] ** 2
+        + accelerometer_data[z_col] ** 2
+    )
+
+
+def calculate_jerk(
+    accelerometer_data: pl.DataFrame,
+    x_col: str = X_COL,
+    y_col: str = Y_COL,
+    z_col: str = Z_COL,
+) -> pl.DataFrame:
+    """
+    Calculate the jerk of the accelerometer data.
+    Jerk is the derivative of acceleration.
+    """
+    diff_x = accelerometer_data[x_col].diff().fill_null(0)
+    diff_y = accelerometer_data[y_col].diff().fill_null(0)
+    diff_z = accelerometer_data[z_col].diff().fill_null(0)
+    return np.sqrt(diff_x**2 + diff_y**2 + diff_z**2)
+
+
+def calculate_spectrogram(
+    data: np.ndarray,
+    data_sampling_frequency: float,
+    samples_per_segment: int,
+    samples_overlap: int,
+    window: str = "hann",
+    return_onesided: bool = True,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Calculate the spectrogram of the accelerometer data.
+    """
+    f, t, Sxx = signal.spectrogram(
+        data,
+        fs=data_sampling_frequency,
+        nperseg=samples_per_segment,
+        noverlap=samples_overlap,
+        window=window,
+        return_onesided=return_onesided,
+    )
+    return f, t, Sxx
+
+
+def rescale_spectrogram(
+    Sxx: np.ndarray,
+    epsilon: float = 1e-10,  # small constant to avoid log(0)
+) -> np.ndarray:
+    """
+    Rescale the spectrogram to decibels (dB) scale.
+    """
+    return 10.0 * np.log10(Sxx + epsilon)
