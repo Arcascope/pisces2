@@ -39,13 +39,9 @@ def get_subject_data(subject_id):
 
 
 for subject_id in walch_data.ids:
+    subject_id = "1360686"
     print(f"Processing subject {subject_id}...")
     raw_accelerometer_data, raw_psg_data = get_subject_data(subject_id)
-
-    # Make data start at 0
-    # raw_accelerometer_data = raw_accelerometer_data.with_columns(
-    #     (pl.col(TIMESTAMP_COL) - pl.col(TIMESTAMP_COL).min()).alias(TIMESTAMP_COL)
-    # )
 
     accelerometer_data_delta_t = raw_accelerometer_data.select(
         pl.col(TIMESTAMP_COL), pl.col(TIMESTAMP_COL).diff().alias(DELTA_T_COL)
@@ -61,7 +57,7 @@ for subject_id in walch_data.ids:
     )
 
     # Resample accelerometer data to a range that matches the PSG data
-    start_resampling =trimmed_psg_data[TIMESTAMP_COL].min()
+    start_resampling = trimmed_psg_data[TIMESTAMP_COL].min()
     end_resampling = trimmed_psg_data[TIMESTAMP_COL].max()
 
     resampled_accelerometer_data = pds.resample_accelerometer_data(
@@ -98,6 +94,7 @@ for subject_id in walch_data.ids:
         samples_per_segment=nperseg,
         samples_overlap=noverlap,
     )
+    t_norm = t_norm + start_resampling  # Adjust time to start at the same time as PSG
 
     freq_jerk, t_jerk, Sxx_jerk = pds.calculate_spectrogram(
         jerk,
@@ -105,6 +102,7 @@ for subject_id in walch_data.ids:
         samples_per_segment=nperseg,
         samples_overlap=noverlap,
     )
+    t_jerk = t_jerk + start_resampling  # Adjust time to start at the same time as PSG
 
     if not os.path.exists(f"../figures/{dataset_name}"):
         os.makedirs(f"../figures/{dataset_name}")
@@ -126,8 +124,8 @@ for subject_id in walch_data.ids:
         freq_jerk,
         t_jerk,
         Sxx_jerk,
-        save_fig=False,
-        show_fig=True,
-        # fig_name=f"../figures/{dataset_name}/accelerometer_data_{dataset_name}_plot_{subject_id}.png",
+        save_fig=True,
+        show_fig=False,
+        fig_name=f"../figures/{dataset_name}/accelerometer_data_{dataset_name}_plot_{subject_id}.png",
     )
     break
