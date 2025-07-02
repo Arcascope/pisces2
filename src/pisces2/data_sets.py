@@ -523,9 +523,8 @@ def resample_accelerometer_data(
     comb_series.interpolate(method="time", inplace=True)
     comb_series = comb_series.loc[new_index]  # ensure we only keep the new index
 
-    # convert back to seconds from start
-    comb_series.index = (comb_series.index - comb_series.index[0]).total_seconds()
-    comb_series[timestamp_col] = comb_series.index
+    original_start = start_timestamp if start_timestamp is not None else acc_raw[timestamp_col].min()
+    comb_series[timestamp_col] = (comb_series.index - comb_series.index[0]).total_seconds() + original_start
     comb_series[x_col] = comb_series[x_col] * acc_g_factor
     comb_series[y_col] = comb_series[y_col] * acc_g_factor
     comb_series[z_col] = comb_series[z_col] * acc_g_factor
