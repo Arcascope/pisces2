@@ -6,7 +6,7 @@ from scipy import signal
 import matplotlib.pyplot as plt
 import pisces2.data_sets as pds
 from pisces2.plotting import plot_accelerometer_data_summary
-from pisces2.constants import TIMESTAMP_COL, X_COL, Y_COL, Z_COL, DELTA_T_COL
+from pisces2.constants import TIMESTAMP_COL, X_COL, Y_COL, Z_COL, DELTA_T_COL, PSG_COL
 
 data_location = "../data/walch_et_al"
 
@@ -22,12 +22,6 @@ sets = pds.DataSetObject.find_data_sets(datasets_location, try_parse=False)
 walch_data = sets[dataset_name]
 walch_data.parse_data()
 
-accelerometer_data = walch_data.get_feature_data("accelerometer", walch_data.ids[0])
-accelerometer_data = accelerometer_data.rename(
-    {"column_1": TIMESTAMP_COL, "column_2": X_COL, "column_3": Y_COL, "column_4": Z_COL}
-)
-
-
 def get_subject_data(subject_id):
     accelerometer_data = walch_data.get_feature_data("accelerometer", subject_id)
     accelerometer_data = accelerometer_data.rename(
@@ -38,29 +32,60 @@ def get_subject_data(subject_id):
             "column_4": Z_COL,
         }
     )
-    return accelerometer_data
+    psg_data = walch_data.get_feature_data("psg", subject_id)
+    psg_data = psg_data.rename({"column_1": TIMESTAMP_COL, "column_2": PSG_COL})
+
+    return accelerometer_data, psg_data
 
 
 for subject_id in walch_data.ids:
     print(f"Processing subject {subject_id}...")
-    raw_accelerometer_data = get_subject_data(subject_id)
+    raw_accelerometer_data, raw_psg_data = get_subject_data(subject_id)
 
     # Make data start at 0
-    raw_accelerometer_data = raw_accelerometer_data.with_columns(
-        (pl.col(TIMESTAMP_COL) - pl.col(TIMESTAMP_COL).min()).alias(TIMESTAMP_COL)
-    )
+    # raw_accelerometer_data = raw_accelerometer_data.with_columns(
+    #     (pl.col(TIMESTAMP_COL) - pl.col(TIMESTAMP_COL).min()).alias(TIMESTAMP_COL)
+    # )
 
     accelerometer_data_delta_t = raw_accelerometer_data.select(
         pl.col(TIMESTAMP_COL), pl.col(TIMESTAMP_COL).diff().alias(DELTA_T_COL)
     )
 
-    resampled_accelerometer_data = pds.resample_acc(
+    raw_psg_data_delta_t = raw_psg_data.select(
+        pl.col(TIMESTAMP_COL), pl.col(TIMESTAMP_COL).diff().alias(DELTA_T_COL)
+    )
+
+    trimmed_accelerometer_data, trimmed_psg_data = pds.align_trim(
         raw_accelerometer_data,
+        raw_psg_data,
+    )
+
+    # Resample accelerometer data to a range that matches the PSG data
+    start_resampling =trimmed_psg_data[TIMESTAMP_COL].min()
+    end_resampling = trimmed_psg_data[TIMESTAMP_COL].max()
+
+    resampled_accelerometer_data = pds.resample_accelerometer_data(
+        trimmed_accelerometer_data,
         every_ms=int(1000 * 1 / resampling_frequency),
         acc_g_factor=1.0,
+        start_timestamp=start_resampling,
+        end_timestamp=end_resampling,
     )
 
     resampled_accelerometer_data_delta_t = resampled_accelerometer_data.select(
+        pl.col(TIMESTAMP_COL), pl.col(TIMESTAMP_COL).diff().alias(DELTA_T_COL)
+    )
+
+    masked_psg_data = pds.mask_data(
+        raw_accelerometer_data,
+        trimmed_psg_data,
+    )
+
+    sleep_wake_psg_data = pds.psg_to_sleep_wake(
+        masked_psg_data,
+    )
+
+    sleep_wake_psg_data_delta_t = sleep_wake_psg_data.select(
         pl.col(TIMESTAMP_COL), pl.col(TIMESTAMP_COL).diff().alias(DELTA_T_COL)
     )
 
@@ -89,6 +114,10 @@ for subject_id in walch_data.ids:
         accelerometer_data_delta_t,
         resampled_accelerometer_data,
         resampled_accelerometer_data_delta_t,
+        raw_psg_data,
+        raw_psg_data_delta_t,
+        sleep_wake_psg_data,
+        sleep_wake_psg_data_delta_t,
         norm,
         jerk,
         freq_norm,
@@ -97,7 +126,8 @@ for subject_id in walch_data.ids:
         freq_jerk,
         t_jerk,
         Sxx_jerk,
-        save_fig=True,
-        show_fig=False,
-        fig_name=f"../figures/{dataset_name}/accelerometer_data_{dataset_name}_plot_{subject_id}.png",
+        save_fig=False,
+        show_fig=True,
+        # fig_name=f"../figures/{dataset_name}/accelerometer_data_{dataset_name}_plot_{subject_id}.png",
     )
+    break
