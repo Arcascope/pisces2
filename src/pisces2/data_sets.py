@@ -533,6 +533,37 @@ def resample_accelerometer_data(
     return pl.from_pandas(comb_series)
 
 
+def resample_psg_data(
+    psg_raw: pl.DataFrame,
+    every_ms: int,
+    start_timestamp: Optional[float] = None,
+    end_timestamp: Optional[float] = None,
+    timestamp_col: str = TIMESTAMP_COL,
+    psg_col: str = PSG_COL,
+    ) -> pl.DataFrame: 
+    # convert to pandas
+    psg_raw = psg_raw.to_pandas()
+    psg_raw.index = pd.to_datetime(psg_raw[timestamp_col], unit="s")
+    new_start = pd.to_datetime(start_timestamp, unit="s") if start_timestamp is not None else psg_raw.index.min()
+    new_end = pd.to_datetime(end_timestamp, unit="s") if end_timestamp is not None else psg_raw.index.max()
+    new_index = pd.DatetimeIndex(
+        pd.date_range(
+            start=new_start, end=new_end, freq=f"{every_ms}ms"
+        )
+    )
+    new_series = pd.Series(np.nan, index=new_index)
+    comb_series = pd.concat([psg_raw, new_series])
+    comb_series = comb_series[~comb_series.index.duplicated(keep="first")]
+    comb_series.interpolate(method="time", inplace=True)
+    comb_series = comb_series.loc[new_index]  # ensure we only keep the new index
+
+    original_start = start_timestamp if start_timestamp is not None else psg_raw[timestamp_col].min()
+    comb_series[timestamp_col] = (comb_series.index - comb_series.index[0]).total_seconds() + original_start
+
+    # convert back to polars
+    return pl.from_pandas(comb_series)
+
+
 def calculate_norm(
     accelerometer_data: pl.DataFrame,
     x_col: str = X_COL,
@@ -669,3 +700,22 @@ def psg_to_sleep_wake(
         .alias(psg_col)
     )
     return psg_data
+
+
+def map_psg_to_numeric_dreamt(psg_raw: pl.DataFrame,
+                              psg_col: str = PSG_COL,
+                              psg_mask: int = PSG_MASK,
+                              ) -> pl.DataFrame:
+    """
+    Map the PSG data to numeric values.
+    """
+    psg_raw = psg_raw.with_columns(
+        pl.when(pl.col(psg_col) == "Missing").then(psg_mask)
+        .when(pl.col(psg_col).is_in(["P", "W"])).then(0)
+        .when(pl.col(psg_col) == "N1").then(1)
+        .when(pl.col(psg_col) == "N2").then(2)
+        .when(pl.col(psg_col) == "N3").then(3)
+        .when(pl.col(psg_col) == "R").then(4)
+        .otherwise(-1).alias(psg_col)
+    )
+    return psg_raw
