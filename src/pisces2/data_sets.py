@@ -463,33 +463,6 @@ class DataSetObject:
                 id_template = id_templates
             self.add_feature_files(feature, relevant_files, id_template, id_symbol)
 
-    def find_overlapping_time_section(
-        self,
-        features: List[
-            str
-        ],  # List of features included in the calculation, typically a combination of input and output features
-        id: str,  # Subject id to process
-    ) -> Tuple[int | None, int | None]:
-        """
-        Find common time interval when there's data for all features
-        """
-        max_start = None
-        min_end = None
-        for feature in features:
-            data = self.get_feature_data(feature, id)
-            if data is None:
-                return (None, None)
-            time = data[:, 0]
-            if max_start is None:
-                max_start = time.min()
-            else:
-                max_start = max([max_start, time.min()])
-            if min_end is None:
-                min_end = time.max()
-            else:
-                min_end = min([min_end, time.max()])
-        return (max_start, min_end)
-
     def set_feature_data(self, feature: str, id: str, data: pl.DataFrame):
         self._feature_cache[feature][id] = data
 
@@ -523,9 +496,11 @@ def check_duplicate_timestamps(
     return df.filter(pl.lit(df[timestamp_col].is_duplicated()))
 
 
-def resample_acc(
+def resample_accelerometer_data(
     acc_raw: pl.DataFrame,
     every_ms: int,
+    start_timestamp: Optional[float] = None,
+    end_timestamp: Optional[float] = None,
     timestamp_col: str = TIMESTAMP_COL,
     x_col: str = X_COL,
     y_col: str = Y_COL,
@@ -535,9 +510,11 @@ def resample_acc(
     # convert to pandas
     acc_raw = acc_raw.to_pandas()
     acc_raw.index = pd.to_datetime(acc_raw[timestamp_col], unit="s")
+    new_start = pd.to_datetime(start_timestamp, unit="s") if start_timestamp is not None else acc_raw.index.min()
+    new_end = pd.to_datetime(end_timestamp, unit="s") if end_timestamp is not None else acc_raw.index.max()
     new_index = pd.DatetimeIndex(
         pd.date_range(
-            start=acc_raw.index.min(), end=acc_raw.index.max(), freq=f"{every_ms}ms"
+            start=new_start, end=new_end, freq=f"{every_ms}ms"
         )
     )
     new_series = pd.Series(np.nan, index=new_index)
@@ -619,3 +596,77 @@ def rescale_spectrogram(
     Rescale the spectrogram to decibels (dB) scale.
     """
     return 10.0 * np.log10(Sxx + epsilon)
+
+
+def align_trim(
+            accelerometer_data: pl.DataFrame,
+            psg_data: pl.DataFrame,
+            timestamp_col: str = TIMESTAMP_COL,
+    ) -> Tuple[pl.DataFrame, pl.DataFrame]:
+    """
+    Align and trim accelerometer and PSG data based on their timestamps.
+    This function finds the overlapping time section between the two datasets and trims them accordingly.
+    """
+    # Sort both datasets by timestamp
+    accelerometer_data = accelerometer_data.sort(timestamp_col)
+    psg_data = psg_data.sort(timestamp_col)
+    # Trim data to common time range
+    start_time = max(accelerometer_data[0, timestamp_col], psg_data[0, timestamp_col])
+    end_time = min(accelerometer_data[-1, timestamp_col], psg_data[-1, timestamp_col])
+
+    accelerometer_data = accelerometer_data.filter(
+        (pl.col(timestamp_col) >= start_time) & (pl.col(timestamp_col) <= end_time)
+    )
+    psg_data = psg_data.filter(
+        (pl.col(timestamp_col) >= start_time) & (pl.col(timestamp_col) <= end_time)
+    )
+
+    return accelerometer_data, psg_data
+
+
+def mask_data(
+        accelerometer_data: pl.DataFrame,
+        psg_data: pl.DataFrame,
+        timestamp_col: str = TIMESTAMP_COL,
+        psg_dt: int = PSG_DT,  # seconds, the duration of each PSG sample
+        minimum_accel_samples_per_psg: int = MINIMUM_ACCEL_SAMPLES_PER_PSG,
+        psg_col: str = PSG_COL,  # column in psg_data to mask
+    ) -> pl.DataFrame:
+    """
+    Mask accelerometer data based on PSG data.
+    Assumes that PSG and accelerometer data have been aligned and trimmed.
+    """
+    masks_added = 0
+    for tidx, psg_time in enumerate(psg_data[timestamp_col]):
+        accel_window = accelerometer_data.filter(
+            (pl.col(timestamp_col) >= psg_time)
+            & (pl.col(timestamp_col) < psg_time + psg_dt)
+        )
+        if len(accel_window) < minimum_accel_samples_per_psg:
+            psg_data[tidx, psg_col] = PSG_MASK
+            masks_added += 1
+    print(f"Added {masks_added} masks to PSG data.")
+    return psg_data
+
+
+def psg_to_sleep_wake(
+    psg_data: pl.DataFrame,
+    psg_col: str = PSG_COL,  # column in psg_data to mask
+    psg_mask: int = PSG_MASK,  # value used to mask PSG data
+    sleep_class_label: int = SLEEP_CLASS_LABEL,  # class label for sleep
+    wake_class_label: int = WAKE_CLASS_LABEL,  # class label for wake
+) -> pl.DataFrame:
+    """
+    Convert PSG data to sleep/wake labels.
+    Assumes that PSG data has been masked.
+    """
+    # any value larger or equal than 1 is sleep, if 0 is wake, if psg_mask then value stays
+    psg_data = psg_data.with_columns(
+        pl.when(pl.col(psg_col) >= 1)
+        .then(sleep_class_label)
+        .when(pl.col(psg_col) == 0)
+        .then(wake_class_label)
+        .otherwise(psg_mask)
+        .alias(psg_col)
+    )
+    return psg_data
