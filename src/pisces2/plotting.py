@@ -22,7 +22,8 @@ def plot_accelerometer_data_summary(
     t_jerk,
     Sxx_jerk,
     mksize=1,
-    expected_frequency=50,
+    original_frequency_accel=50,
+    expected_frequency_accel=50,
     figsize=(15, 1.5 * 14),
     save_fig=False,
     show_fig=True,
@@ -35,8 +36,8 @@ def plot_accelerometer_data_summary(
     psg_col=PSG_COL,
     sleep_class_label=SLEEP_CLASS_LABEL,
     wake_class_label=WAKE_CLASS_LABEL,
-    psg_dt=PSG_DT,
-    
+    original_psg_dt=PSG_DT,
+    expected_psg_dt=PSG_DT,
 ):
     fig, axs = plt.subplots(14, 1, figsize=figsize, sharex=True)
 
@@ -84,7 +85,7 @@ def plot_accelerometer_data_summary(
     )
     axs[1].set_ylabel("Delta Time (s)")
     axs[1].axhline(
-        y=1 / expected_frequency,
+        y=1 / original_frequency_accel,
         color="r",
         linestyle="--",
         label=r"Expected $\Delta t$",
@@ -119,7 +120,7 @@ def plot_accelerometer_data_summary(
     )
     axs[3].set_ylabel("Delta Time (s)")
     axs[3].axhline(
-        y=psg_dt,
+        y=original_psg_dt,
         color="r",
         linestyle="--",
         label=r"Expected $\Delta t$",
@@ -129,12 +130,12 @@ def plot_accelerometer_data_summary(
     axs[3].set_xlabel("Time (s)")
     if (
         not raw_psg_data_delta_t[delta_t_col]
-        .is_between(0.8 * psg_dt, 1.2 * psg_dt)
+        .is_between(0.8 * original_psg_dt, 1.2 * original_psg_dt)
         .all()
     ):
         print("Warning: Some delta_t values are outside the expected range.")
     else:
-        axs[3].set_ylim(0.8 * psg_dt, 1.2 * psg_dt)
+        axs[3].set_ylim(0.8 * original_psg_dt, 1.2 * original_psg_dt)
 
     # Resampled accelerometer data
     axs[4].plot(
@@ -165,7 +166,7 @@ def plot_accelerometer_data_summary(
         markersize=mksize,
     )
     axs[4].set_ylabel("Acceleration (g)")
-    axs[4].set_title(f"Resampled Accelerometer Data at {expected_frequency} Hz")
+    axs[4].set_title(f"Resampled Accelerometer Data at {expected_frequency_accel} Hz")
 
     # Delta time for resampled data
     axs[5].plot(
@@ -179,22 +180,20 @@ def plot_accelerometer_data_summary(
     axs[5].set_xlabel("Time (s)")
     axs[5].set_ylabel("Delta Time (s)")
     axs[5].axhline(
-        y=1 / expected_frequency,
+        y=1 / expected_frequency_accel,
         color="r",
         linestyle="--",
         label=r"Expected $\Delta t$",
     )
     if (
         not resampled_accelerometer_data_delta_t[delta_t_col]
-        .is_between(0.8 * (1 / expected_frequency), 1.2 * (1 / expected_frequency))
+        .is_between(0.8 * (1 / expected_frequency_accel), 1.2 * (1 / expected_frequency_accel))
         .all()
     ):
         print("Warning: Some delta_t values are outside the expected range.")
     else:
-        axs[5].set_ylim(0.8 * (1 / expected_frequency), 1.2 * (1 / expected_frequency))
+        axs[5].set_ylim(0.8 * (1 / expected_frequency_accel), 1.2 * (1 / expected_frequency_accel))
     axs[5].set_title(f"Delta Time Resampled Accelerometer Data")
-
-    # axs[0].set_xlim(10350, 10380)  # Zoom in on the first 1000 seconds
 
     # Sleep/Wake PSG data
     axs[6].plot(
@@ -228,19 +227,19 @@ def plot_accelerometer_data_summary(
     axs[7].set_xlabel("Time (s)")
     axs[7].set_ylabel("Delta Time (s)")
     axs[7].axhline(
-        y=psg_dt,
+        y=expected_psg_dt,
         color="r",
         linestyle="--",
         label=r"Expected $\Delta t$",
     )
     if (
         not sleep_wake_psg_data_delta_t[delta_t_col]
-        .is_between(0.8 * psg_dt, 1.2 * psg_dt)
+        .is_between(0.8 * expected_psg_dt, 1.2 * expected_psg_dt)
         .all()
     ):
         print("Warning: Some delta_t values are outside the expected range.")
     else:
-        axs[7].set_ylim(0.8 * psg_dt, 1.2 * psg_dt)
+        axs[7].set_ylim(0.8 * expected_psg_dt, 1.2 * expected_psg_dt)
 
     # Norm
     axs[8].plot(
