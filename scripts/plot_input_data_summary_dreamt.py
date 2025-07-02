@@ -6,12 +6,14 @@ from scipy import signal
 import matplotlib.pyplot as plt
 import pisces2.data_sets as pds
 from pisces2.plotting import plot_accelerometer_data_summary
-from pisces2.constants import TIMESTAMP_COL, X_COL, Y_COL, Z_COL, DELTA_T_COL, PSG_COL
+from pisces2.constants import TIMESTAMP_COL, DELTA_T_COL, PSG_COL
 
-data_location = "../data/walch_et_al"
+data_location = "../data/dreamt"
 
 datasets_location = "../data"
-dataset_name = "walch_et_al"
+dataset_name = "dreamt"
+id_templates = "<<ID>>_whole_df.csv"
+original_frequency = 64  # Hz
 resampling_frequency = 50  # Hz
 seconds_per_window = 30
 overlap_seconds = 15
@@ -19,28 +21,23 @@ nperseg = int(seconds_per_window * resampling_frequency)
 noverlap = int(overlap_seconds * resampling_frequency)
 
 sets = pds.DataSetObject.find_data_sets(datasets_location, try_parse=False)
-walch_data = sets[dataset_name]
-walch_data.parse_data()
+data = sets[dataset_name]
+data.parse_data(id_templates=id_templates)
+
 
 def get_subject_data(subject_id):
-    accelerometer_data = walch_data.get_feature_data("accelerometer", subject_id)
-    accelerometer_data = accelerometer_data.rename(
-        {
-            "column_1": TIMESTAMP_COL,
-            "column_2": X_COL,
-            "column_3": Y_COL,
-            "column_4": Z_COL,
-        }
-    )
-    psg_data = walch_data.get_feature_data("psg", subject_id)
-    psg_data = psg_data.rename({"column_1": TIMESTAMP_COL, "column_2": PSG_COL})
+    accelerometer_data = data.get_feature_data("accelerometer", subject_id)
+    psg_data = data.get_feature_data("psg", subject_id)
+    psg_data = psg_data.rename({"TIMESTAMP": TIMESTAMP_COL, "Sleep_Stage": PSG_COL})
 
     return accelerometer_data, psg_data
 
 
-for subject_id in walch_data.ids:
+for subject_id in data.ids:
     print(f"Processing subject {subject_id}...")
     raw_accelerometer_data, raw_psg_data = get_subject_data(subject_id)
+
+    raw_psg_data = pds.map_psg_to_numeric_dreamt(raw_psg_data)
 
     accelerometer_data_delta_t = raw_accelerometer_data.select(
         pl.col(TIMESTAMP_COL), pl.col(TIMESTAMP_COL).diff().alias(DELTA_T_COL)
@@ -62,7 +59,6 @@ for subject_id in walch_data.ids:
     resampled_accelerometer_data = pds.resample_accelerometer_data(
         trimmed_accelerometer_data,
         every_ms=int(1000 * 1 / resampling_frequency),
-        acc_g_factor=1.0,
         start_timestamp=start_resampling,
         end_timestamp=end_resampling,
     )
@@ -71,13 +67,17 @@ for subject_id in walch_data.ids:
         pl.col(TIMESTAMP_COL), pl.col(TIMESTAMP_COL).diff().alias(DELTA_T_COL)
     )
 
-    masked_psg_data = pds.mask_data(
-        raw_accelerometer_data,
+    resampled_psg_data = pds.resample_psg_data(
         trimmed_psg_data,
+        every_ms=int(1000 * 1 / resampling_frequency),
+        start_timestamp=start_resampling,
+        end_timestamp=end_resampling,
     )
 
+    # NO ADDITIONAL MASKING FOR DREAMT DATA FOR NOW
+
     sleep_wake_psg_data = pds.psg_to_sleep_wake(
-        masked_psg_data,
+        resampled_psg_data,
     )
 
     sleep_wake_psg_data_delta_t = sleep_wake_psg_data.select(
@@ -123,6 +123,10 @@ for subject_id in walch_data.ids:
         freq_jerk,
         t_jerk,
         Sxx_jerk,
+        original_frequency_accel=original_frequency,
+        expected_frequency_accel=resampling_frequency,
+        original_psg_dt=1.0 / original_frequency,
+        expected_psg_dt=1.0 / resampling_frequency,
         save_fig=True,
         show_fig=False,
         fig_name=f"../figures/{dataset_name}/accelerometer_data_{dataset_name}_plot_{subject_id}.png",
