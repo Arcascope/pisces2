@@ -187,12 +187,16 @@ def plot_accelerometer_data_summary(
     )
     if (
         not resampled_accelerometer_data_delta_t[delta_t_col]
-        .is_between(0.8 * (1 / expected_frequency_accel), 1.2 * (1 / expected_frequency_accel))
+        .is_between(
+            0.8 * (1 / expected_frequency_accel), 1.2 * (1 / expected_frequency_accel)
+        )
         .all()
     ):
         print("Warning: Some delta_t values are outside the expected range.")
     else:
-        axs[5].set_ylim(0.8 * (1 / expected_frequency_accel), 1.2 * (1 / expected_frequency_accel))
+        axs[5].set_ylim(
+            0.8 * (1 / expected_frequency_accel), 1.2 * (1 / expected_frequency_accel)
+        )
     axs[5].set_title(f"Delta Time Resampled Accelerometer Data")
 
     # Sleep/Wake PSG data
@@ -208,7 +212,11 @@ def plot_accelerometer_data_summary(
     axs[6].set_xlabel("Time (s)")
     yticks = [-1, 0, 1]
     ytick_labels = [
-        "Sleep" if y == sleep_class_label else "Wake" if y == wake_class_label else "Mask"
+        (
+            "Sleep"
+            if y == sleep_class_label
+            else "Wake" if y == wake_class_label else "Mask"
+        )
         for y in yticks
     ]
     axs[6].set_yticks(yticks)
@@ -361,5 +369,5 @@ def plot_accelerometer_data_summary(
 
     if show_fig:
         plt.show()
-    
+
     plt.close(fig)

@@ -9,11 +9,13 @@ DELTA_T_COL = "DELTA_T"  # The name of the delta time column in the data files
 ACC_G_FACTOR = (
     1 / 64
 )  # The factor to convert accelerometer data to g's, assuming 64Hz sampling rate
-PSG_DT = 30 # seconds
+PSG_DT = 30  # seconds
 ACC_HZ = 50  # Hz, the expected sampling frequency of the accelerometer data
-MINIMUM_ACCEL_SAMPLES_PER_PSG = ACC_HZ * PSG_DT * 0.75  # Minimum number of accelerometer samples per PSG file
+MINIMUM_ACCEL_SAMPLES_PER_PSG = (
+    ACC_HZ * PSG_DT * 0.75
+)  # Minimum number of accelerometer samples per PSG file
 PSG_MASK = -1  # Mask value for PSG data, used to indicate missing or invalid data
 PSG_COL = "PSG"  # The name of the PSG column in the data files
 
-SLEEP_CLASS_LABEL = 0 # The class label for sleep in the dataset
+SLEEP_CLASS_LABEL = 0  # The class label for sleep in the dataset
 WAKE_CLASS_LABEL = 1  # The class label for wake in the dataset

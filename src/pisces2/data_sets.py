@@ -2,7 +2,7 @@ import logging
 import os
 import re
 import warnings
-from scipy import signal
+from scipy import signal, ndimage
 from collections import defaultdict
 from .constants import *
 from copy import deepcopy
@@ -496,6 +496,30 @@ def check_duplicate_timestamps(
     return df.filter(pl.lit(df[timestamp_col].is_duplicated()))
 
 
+def get_subject_data_walch(data, subject_id):
+    accelerometer_data = data.get_feature_data("accelerometer", subject_id)
+    accelerometer_data = accelerometer_data.rename(
+        {
+            "column_1": TIMESTAMP_COL,
+            "column_2": X_COL,
+            "column_3": Y_COL,
+            "column_4": Z_COL,
+        }
+    )
+    psg_data = data.get_feature_data("psg", subject_id)
+    psg_data = psg_data.rename({"column_1": TIMESTAMP_COL, "column_2": PSG_COL})
+
+    return accelerometer_data, psg_data
+
+
+def get_subject_data_dreamt(data, subject_id):
+    accelerometer_data = data.get_feature_data("accelerometer", subject_id)
+    psg_data = data.get_feature_data("psg", subject_id)
+    psg_data = psg_data.rename({"TIMESTAMP": TIMESTAMP_COL, "Sleep_Stage": PSG_COL})
+
+    return accelerometer_data, psg_data
+
+
 def resample_accelerometer_data(
     acc_raw: pl.DataFrame,
     every_ms: int,
@@ -510,12 +534,18 @@ def resample_accelerometer_data(
     # convert to pandas
     acc_raw = acc_raw.to_pandas()
     acc_raw.index = pd.to_datetime(acc_raw[timestamp_col], unit="s")
-    new_start = pd.to_datetime(start_timestamp, unit="s") if start_timestamp is not None else acc_raw.index.min()
-    new_end = pd.to_datetime(end_timestamp, unit="s") if end_timestamp is not None else acc_raw.index.max()
+    new_start = (
+        pd.to_datetime(start_timestamp, unit="s")
+        if start_timestamp is not None
+        else acc_raw.index.min()
+    )
+    new_end = (
+        pd.to_datetime(end_timestamp, unit="s")
+        if end_timestamp is not None
+        else acc_raw.index.max()
+    )
     new_index = pd.DatetimeIndex(
-        pd.date_range(
-            start=new_start, end=new_end, freq=f"{every_ms}ms"
-        )
+        pd.date_range(start=new_start, end=new_end, freq=f"{every_ms}ms")
     )
     new_series = pd.Series(np.nan, index=new_index)
     comb_series = pd.concat([acc_raw, new_series])
@@ -523,8 +553,12 @@ def resample_accelerometer_data(
     comb_series.interpolate(method="time", inplace=True)
     comb_series = comb_series.loc[new_index]  # ensure we only keep the new index
 
-    original_start = start_timestamp if start_timestamp is not None else acc_raw[timestamp_col].min()
-    comb_series[timestamp_col] = (comb_series.index - comb_series.index[0]).total_seconds() + original_start
+    original_start = (
+        start_timestamp if start_timestamp is not None else acc_raw[timestamp_col].min()
+    )
+    comb_series[timestamp_col] = (
+        comb_series.index - comb_series.index[0]
+    ).total_seconds() + original_start
     comb_series[x_col] = comb_series[x_col] * acc_g_factor
     comb_series[y_col] = comb_series[y_col] * acc_g_factor
     comb_series[z_col] = comb_series[z_col] * acc_g_factor
@@ -533,23 +567,85 @@ def resample_accelerometer_data(
     return pl.from_pandas(comb_series)
 
 
+# TODO:
+# Simpler resample code for when we move all the code from polars to pandas.
+# We'll need to check if they produce the same results.
+#
+# def preprocess_accel(
+#     accel_df,
+#     timestamp_col=TIMESTAMP_COL,
+#     x_col=X_COL,
+#     y_col=Y_COL,
+#     z_col=Z_COL,
+#     target_fs=50.0,
+#     sigma_scaling=3.46,  # Scale factor for sigma in gaussian filter
+#     smoothing=True,
+# ):
+#     # Ensure time is in seconds (int or float)
+#     if np.issubdtype(accel_df[timestamp_col].dtype, np.datetime64):
+#         accel_df = accel_df.copy()
+#         accel_df[timestamp_col] = (
+#             pd.to_datetime(accel_df[timestamp_col]).astype(np.int64) // 10**9
+#         )
+
+#     x = np.nan_to_num(accel_df[x_col].values)
+#     y = np.nan_to_num(accel_df[y_col].values)
+#     z = np.nan_to_num(accel_df[z_col].values)
+#     t = accel_df[timestamp_col].values
+
+#     # resample to 50 Hz
+#     if len(t) == 0:
+#         return None
+#     fs = len(t) / (t[-1] - t[0])
+#     if fs != target_fs:
+#         num_samples = int(len(t) * target_fs / fs)
+#         t_new = np.linspace(t[0], t[-1], num_samples)
+#         x = np.interp(t_new, t, x)
+#         y = np.interp(t_new, t, y)
+#         z = np.interp(t_new, t, z)
+#         t = t_new
+#         fs = target_fs
+
+#     if smoothing:
+#         filter_len = int(1 * fs)  # 1 second smoothing
+#         gaussian_sigma = filter_len / sigma_scaling
+#         x = gaussian_filter1d(x, sigma=gaussian_sigma)
+#         y = gaussian_filter1d(y, sigma=gaussian_sigma)
+#         z = gaussian_filter1d(z, sigma=gaussian_sigma)
+
+#     # Return a polars DataFrame
+#     return pl.DataFrame(
+#         {
+#             TIMESTAMP_COL: t,
+#             X_COL: x,
+#             Y_COL: y,
+#             Z_COL: z,
+#         }
+#     )
+
+
 def resample_psg_data(
     psg_raw: pl.DataFrame,
     every_ms: int,
     start_timestamp: Optional[float] = None,
     end_timestamp: Optional[float] = None,
     timestamp_col: str = TIMESTAMP_COL,
-    psg_col: str = PSG_COL,
-    ) -> pl.DataFrame: 
+) -> pl.DataFrame:
     # convert to pandas
     psg_raw = psg_raw.to_pandas()
     psg_raw.index = pd.to_datetime(psg_raw[timestamp_col], unit="s")
-    new_start = pd.to_datetime(start_timestamp, unit="s") if start_timestamp is not None else psg_raw.index.min()
-    new_end = pd.to_datetime(end_timestamp, unit="s") if end_timestamp is not None else psg_raw.index.max()
+    new_start = (
+        pd.to_datetime(start_timestamp, unit="s")
+        if start_timestamp is not None
+        else psg_raw.index.min()
+    )
+    new_end = (
+        pd.to_datetime(end_timestamp, unit="s")
+        if end_timestamp is not None
+        else psg_raw.index.max()
+    )
     new_index = pd.DatetimeIndex(
-        pd.date_range(
-            start=new_start, end=new_end, freq=f"{every_ms}ms"
-        )
+        pd.date_range(start=new_start, end=new_end, freq=f"{every_ms}ms")
     )
     new_series = pd.Series(np.nan, index=new_index)
     comb_series = pd.concat([psg_raw, new_series])
@@ -557,8 +653,12 @@ def resample_psg_data(
     comb_series.interpolate(method="time", inplace=True)
     comb_series = comb_series.loc[new_index]  # ensure we only keep the new index
 
-    original_start = start_timestamp if start_timestamp is not None else psg_raw[timestamp_col].min()
-    comb_series[timestamp_col] = (comb_series.index - comb_series.index[0]).total_seconds() + original_start
+    original_start = (
+        start_timestamp if start_timestamp is not None else psg_raw[timestamp_col].min()
+    )
+    comb_series[timestamp_col] = (
+        comb_series.index - comb_series.index[0]
+    ).total_seconds() + original_start
 
     # convert back to polars
     return pl.from_pandas(comb_series)
@@ -603,6 +703,8 @@ def calculate_spectrogram(
     samples_overlap: int,
     window: str = "hann",
     return_onesided: bool = True,
+    mode: str = "magnitude",
+    scaling: str = "density",
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Calculate the spectrogram of the accelerometer data.
@@ -614,25 +716,78 @@ def calculate_spectrogram(
         noverlap=samples_overlap,
         window=window,
         return_onesided=return_onesided,
+        mode=mode,
+        scaling=scaling,
     )
     return f, t, Sxx
 
 
 def rescale_spectrogram(
     Sxx: np.ndarray,
-    epsilon: float = 1e-10,  # small constant to avoid log(0)
+    axis=0,
+    epsilon: float = 1e-12,
 ) -> np.ndarray:
     """
-    Rescale the spectrogram to decibels (dB) scale.
+    Rescale the spectrogram
     """
-    return 10.0 * np.log10(Sxx + epsilon)
+    return Sxx / np.maximum(Sxx.max(axis=axis, keepdims=True), epsilon)
+
+
+def find_spectrogram_peaks(
+    power_spectrum: np.ndarray,
+    n_timepoints: int,
+    prominence_threshold: float = 0.2,
+) -> np.ndarray:
+
+    peak_idx = np.zeros(n_timepoints, dtype=int)
+    for i in range(n_timepoints):
+        peaks, _ = signal.find_peaks(
+            power_spectrum[:, i], prominence=prominence_threshold
+        )
+        if len(peaks) > 0:
+            peak_idx[i] = peaks[np.argmax(power_spectrum[:, i][peaks])]
+        else:
+            peak_idx[i] = 0
+    return peak_idx
+
+
+def smooth_spectrogram_peaks(
+    spectrogram_peaks: np.ndarray,
+    sampling_rate: float,
+    max_change_per_sec: float = 10.0,
+    filter_sigma: float = 2.0,
+) -> np.ndarray:
+    """
+    Smooth the spectrogram peaks using a Gaussian filter,
+    then enforce a maximum allowable rate of change per second.
+    
+    Parameters:
+        spectrogram_peaks: array of peak values (e.g., heart rate in BPM)
+        max_change_per_sec: maximum allowed delta in BPM per second
+        sampling_rate: frequency at which spectrogram peaks are sampled (Hz)
+        filter_sigma: standard deviation for Gaussian filter
+        
+    Returns:
+        np.ndarray: smoothed peak signal
+    """
+    # Smooth using Gaussian filter
+    smoothed = ndimage.gaussian_filter1d(spectrogram_peaks, sigma=filter_sigma)
+    
+    # Apply maximum change constraint (clamp derivative)
+    max_delta = max_change_per_sec / sampling_rate
+    constrained = smoothed.copy()
+    for i in range(1, len(smoothed)):
+        delta = constrained[i] - constrained[i - 1]
+        if np.abs(delta) > max_delta:
+            constrained[i] = constrained[i - 1] + np.sign(delta) * max_delta
+    return constrained
 
 
 def align_trim(
-            accelerometer_data: pl.DataFrame,
-            psg_data: pl.DataFrame,
-            timestamp_col: str = TIMESTAMP_COL,
-    ) -> Tuple[pl.DataFrame, pl.DataFrame]:
+    accelerometer_data: pl.DataFrame,
+    psg_data: pl.DataFrame,
+    timestamp_col: str = TIMESTAMP_COL,
+) -> Tuple[pl.DataFrame, pl.DataFrame]:
     """
     Align and trim accelerometer and PSG data based on their timestamps.
     This function finds the overlapping time section between the two datasets and trims them accordingly.
@@ -655,13 +810,13 @@ def align_trim(
 
 
 def mask_data(
-        accelerometer_data: pl.DataFrame,
-        psg_data: pl.DataFrame,
-        timestamp_col: str = TIMESTAMP_COL,
-        psg_dt: int = PSG_DT,  # seconds, the duration of each PSG sample
-        minimum_accel_samples_per_psg: int = MINIMUM_ACCEL_SAMPLES_PER_PSG,
-        psg_col: str = PSG_COL,  # column in psg_data to mask
-    ) -> pl.DataFrame:
+    accelerometer_data: pl.DataFrame,
+    psg_data: pl.DataFrame,
+    timestamp_col: str = TIMESTAMP_COL,
+    psg_dt: int = PSG_DT,  # seconds, the duration of each PSG sample
+    minimum_accel_samples_per_psg: int = MINIMUM_ACCEL_SAMPLES_PER_PSG,
+    psg_col: str = PSG_COL,  # column in psg_data to mask
+) -> pl.DataFrame:
     """
     Mask accelerometer data based on PSG data.
     Assumes that PSG and accelerometer data have been aligned and trimmed.
@@ -702,20 +857,126 @@ def psg_to_sleep_wake(
     return psg_data
 
 
-def map_psg_to_numeric_dreamt(psg_raw: pl.DataFrame,
-                              psg_col: str = PSG_COL,
-                              psg_mask: int = PSG_MASK,
-                              ) -> pl.DataFrame:
+def map_psg_to_numeric_dreamt(
+    psg_raw: pl.DataFrame,
+    psg_col: str = PSG_COL,
+    psg_mask: int = PSG_MASK,
+) -> pl.DataFrame:
     """
     Map the PSG data to numeric values.
     """
     psg_raw = psg_raw.with_columns(
-        pl.when(pl.col(psg_col) == "Missing").then(psg_mask)
-        .when(pl.col(psg_col).is_in(["P", "W"])).then(0)
-        .when(pl.col(psg_col) == "N1").then(1)
-        .when(pl.col(psg_col) == "N2").then(2)
-        .when(pl.col(psg_col) == "N3").then(3)
-        .when(pl.col(psg_col) == "R").then(4)
-        .otherwise(-1).alias(psg_col)
+        pl.when(pl.col(psg_col) == "Missing")
+        .then(psg_mask)
+        .when(pl.col(psg_col).is_in(["P", "W"]))
+        .then(0)
+        .when(pl.col(psg_col) == "N1")
+        .then(1)
+        .when(pl.col(psg_col) == "N2")
+        .then(2)
+        .when(pl.col(psg_col) == "N3")
+        .then(3)
+        .when(pl.col(psg_col) == "R")
+        .then(4)
+        .otherwise(-1)
+        .alias(psg_col)
     )
     return psg_raw
+
+
+def compute_motion_rates(
+    accelerometer_data: pd.DataFrame,
+    data_sampling_frequency: float,
+    time_resolution: int,
+    freq_sum_smoothing: float = 1.0,
+    spectrogram_smoothing: list[float, float] = (1.0, 2.0),
+    breathing_range=(9 / 60, 25 / 60),  # Hz
+    hr_range=(30 / 60, 120 / 60),  # Hz
+    hr_max_change_per_second_smoothing=15,
+    br_max_change_per_second_smoothing=7.5,
+    smooth_HR_spectrogram: bool = True,
+    smooth_BR_spectrogram: bool = False,
+    x_col=X_COL,
+    y_col=Y_COL,
+    z_col=Z_COL,
+):
+    jerk = calculate_jerk(
+        accelerometer_data,
+        x_col=x_col,
+        y_col=y_col,
+        z_col=z_col,
+    )
+
+    samples_per_segment = int(time_resolution * data_sampling_frequency)
+    samples_overlap: int = int(0.5 * time_resolution * data_sampling_frequency)
+
+    f_full, t_spec, Sxx_full = calculate_spectrogram(
+        jerk,
+        data_sampling_frequency=data_sampling_frequency,
+        samples_per_segment=samples_per_segment,
+        samples_overlap=samples_overlap,
+    )
+    p_full = rescale_spectrogram(Sxx_full)
+
+    freq_sum = np.sum(Sxx_full, axis=0)
+    freq_sum -= np.median(freq_sum)
+    freq_sum[freq_sum < 0] = 0  # Ensure non-negative
+    freq_sum[freq_sum < np.percentile(freq_sum, 10)] = 0  # Remove low values
+    freq_sum = ndimage.gaussian_filter1d(
+        freq_sum, sigma=freq_sum_smoothing
+    )  # Smooth the frequency sum
+
+    breathing_mask = (f_full >= breathing_range[0]) & (f_full <= breathing_range[1])
+    hr_mask = (f_full >= hr_range[0]) & (f_full <= hr_range[1])
+
+    # Process heart rate
+    f_hr = f_full[hr_mask]
+    Sxx_hr = Sxx_full[hr_mask, :]
+    p_hr = rescale_spectrogram(Sxx_hr)
+    if smooth_HR_spectrogram:
+        p_hr = ndimage.gaussian_filter(p_hr, sigma=spectrogram_smoothing)
+
+    HR_prominence_threshold = (p_hr.max() - p_hr.min()) * 0.1
+    HR_idx = find_spectrogram_peaks(
+        p_hr, len(t_spec), prominence_threshold=HR_prominence_threshold
+    )
+    HR = 60 * f_hr[HR_idx]
+    HR_smooth = smooth_spectrogram_peaks(
+        HR,
+        max_change_per_sec=hr_max_change_per_second_smoothing,
+        sampling_rate=1 / time_resolution,
+    )
+
+    # Process breathing rate
+    f_breathing = f_full[breathing_mask]
+    Sxx_breathing = Sxx_full[breathing_mask, :]
+    p_breathing = rescale_spectrogram(Sxx_breathing)
+    if smooth_BR_spectrogram:
+        p_breathing = ndimage.gaussian_filter(p_breathing, sigma=spectrogram_smoothing)
+
+    BR_prominence_threshold = (p_breathing.max() - p_breathing.min()) * 0.1
+    BR_idx = find_spectrogram_peaks(
+        p_breathing, len(t_spec), prominence_threshold=BR_prominence_threshold
+    )
+    BR = 60 * f_breathing[BR_idx]
+    BR_smooth = smooth_spectrogram_peaks(
+        BR,
+        max_change_per_sec=br_max_change_per_second_smoothing,
+        sampling_rate=1 / time_resolution,
+    )
+
+    return {
+        "t_spec": t_spec,
+        "f_full": f_full,
+        "p_full": p_full,
+        "f_hr": f_hr,
+        "p_hr": p_hr,
+        "f_breathing": f_breathing,
+        "p_breathing": p_breathing,
+        "freq_sum": freq_sum,
+        "BR_smooth": BR_smooth,
+        "HR_smooth": HR_smooth,
+        "breathing_range": breathing_range,
+        "hr_range": hr_range,
+        "fs": data_sampling_frequency,
+    }
