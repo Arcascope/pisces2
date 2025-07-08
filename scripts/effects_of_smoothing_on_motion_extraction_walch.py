@@ -1,7 +1,6 @@
 import os
 import numpy as np
 import pandas as pd
-import polars as pl
 import pisces2.data_sets as pds
 import matplotlib.pyplot as plt
 from scipy.ndimage import gaussian_filter1d
@@ -50,8 +49,7 @@ def preprocess_accel(
         y = gaussian_filter1d(y, sigma=gaussian_sigma)
         z = gaussian_filter1d(z, sigma=gaussian_sigma)
 
-    # Return a polars DataFrame
-    return pl.DataFrame(
+    return pd.DataFrame(
         {
             TIMESTAMP_COL: t,
             X_COL: x,
@@ -85,7 +83,7 @@ if not os.path.exists(fig_save_location):
 
 for subject_id in data.ids:
     print(f"Processing subject {subject_id}...")
-    raw_accelerometer_data, raw_psg_data = pds.get_subject_data_walch(data, subject_id)
+    raw_accelerometer_data, raw_psg_data = pds.get_subject_data(data, subject_id)
 
     resampled_accelerometer_data_no_smoothing = pds.resample_accelerometer_data(
         raw_accelerometer_data,
@@ -99,7 +97,7 @@ for subject_id in data.ids:
     )
 
     resampled_accelerometer_data_smoothing = preprocess_accel(
-        raw_accelerometer_data.to_pandas(), smoothing=True
+        raw_accelerometer_data, smoothing=True
     )
 
     motion_result_smoothing = pds.compute_motion_rates(

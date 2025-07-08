@@ -128,11 +128,10 @@ def plot_accelerometer_data_summary(
     axs[3].legend(loc="upper right")
     axs[3].set_title(f"Delta Time Raw PSG Data")
     axs[3].set_xlabel("Time (s)")
-    if (
-        not raw_psg_data_delta_t[delta_t_col]
-        .is_between(0.8 * original_psg_dt, 1.2 * original_psg_dt)
-        .all()
-    ):
+    # Check if there are any delta_t values outside the expected range for raw PSG data
+    if (raw_psg_data_delta_t[delta_t_col] < 0.8 * original_psg_dt).any() or (
+        raw_psg_data_delta_t[delta_t_col] > 1.2 * original_psg_dt
+    ).any():
         print("Warning: Some delta_t values are outside the expected range.")
     else:
         axs[3].set_ylim(0.8 * original_psg_dt, 1.2 * original_psg_dt)
@@ -186,16 +185,17 @@ def plot_accelerometer_data_summary(
         label=r"Expected $\Delta t$",
     )
     if (
-        not resampled_accelerometer_data_delta_t[delta_t_col]
-        .is_between(
-            0.8 * (1 / expected_frequency_accel), 1.2 * (1 / expected_frequency_accel)
-        )
-        .all()
-    ):
+        resampled_accelerometer_data_delta_t[delta_t_col]
+        < 0.8 * (1.0 / expected_frequency_accel)
+    ).any() or (
+        resampled_accelerometer_data_delta_t[delta_t_col]
+        > 1.2 * (1.0 / expected_frequency_accel)
+    ).any():
         print("Warning: Some delta_t values are outside the expected range.")
     else:
         axs[5].set_ylim(
-            0.8 * (1 / expected_frequency_accel), 1.2 * (1 / expected_frequency_accel)
+            0.8 * (1.0 / expected_frequency_accel),
+            1.2 * (1.0 / expected_frequency_accel),
         )
     axs[5].set_title(f"Delta Time Resampled Accelerometer Data")
 
@@ -240,11 +240,9 @@ def plot_accelerometer_data_summary(
         linestyle="--",
         label=r"Expected $\Delta t$",
     )
-    if (
-        not sleep_wake_psg_data_delta_t[delta_t_col]
-        .is_between(0.8 * expected_psg_dt, 1.2 * expected_psg_dt)
-        .all()
-    ):
+    if (sleep_wake_psg_data_delta_t[delta_t_col] < 0.8 * expected_psg_dt).any() or (
+        sleep_wake_psg_data_delta_t[delta_t_col] > 1.2 * expected_psg_dt
+    ).any():
         print("Warning: Some delta_t values are outside the expected range.")
     else:
         axs[7].set_ylim(0.8 * expected_psg_dt, 1.2 * expected_psg_dt)
