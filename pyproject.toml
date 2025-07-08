@@ -29,7 +29,6 @@ classifiers = [
 dependencies = [
   "numpy",
   "pandas",
-  "polars",
   "scipy",
   "pyarrow",
   "matplotlib",

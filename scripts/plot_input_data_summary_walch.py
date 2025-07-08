@@ -1,12 +1,11 @@
 import os
 import numpy as np
 import pandas as pd
-import polars as pl
 from scipy import signal
 import matplotlib.pyplot as plt
 import pisces2.data_sets as pds
 from pisces2.plotting import plot_accelerometer_data_summary
-from pisces2.constants import TIMESTAMP_COL, X_COL, Y_COL, Z_COL, DELTA_T_COL, PSG_COL
+from pisces2.constants import TIMESTAMP_COL, DELTA_T_COL, PSG_DT
 
 data_location = "../data/walch_et_al"
 
@@ -23,32 +22,20 @@ data = sets[dataset_name]
 data.parse_data()
 
 
-def get_subject_data(subject_id):
-    accelerometer_data = data.get_feature_data("accelerometer", subject_id)
-    accelerometer_data = accelerometer_data.rename(
-        {
-            "column_1": TIMESTAMP_COL,
-            "column_2": X_COL,
-            "column_3": Y_COL,
-            "column_4": Z_COL,
-        }
-    )
-    psg_data = data.get_feature_data("psg", subject_id)
-    psg_data = psg_data.rename({"column_1": TIMESTAMP_COL, "column_2": PSG_COL})
-
-    return accelerometer_data, psg_data
-
-
 for subject_id in data.ids:
     print(f"Processing subject {subject_id}...")
-    raw_accelerometer_data, raw_psg_data = get_subject_data(subject_id)
+    raw_accelerometer_data, raw_psg_data = pds.get_subject_data(data, subject_id)
 
-    accelerometer_data_delta_t = raw_accelerometer_data.select(
-        pl.col(TIMESTAMP_COL), pl.col(TIMESTAMP_COL).diff().alias(DELTA_T_COL)
+    accelerometer_data_delta_t = raw_accelerometer_data[[TIMESTAMP_COL]].copy()
+    accelerometer_data_delta_t[DELTA_T_COL] = (
+        accelerometer_data_delta_t[TIMESTAMP_COL]
+        .diff()
+        .fillna(1.0 / resampling_frequency)
     )
 
-    raw_psg_data_delta_t = raw_psg_data.select(
-        pl.col(TIMESTAMP_COL), pl.col(TIMESTAMP_COL).diff().alias(DELTA_T_COL)
+    raw_psg_data_delta_t = raw_psg_data[[TIMESTAMP_COL]].copy()
+    raw_psg_data_delta_t[DELTA_T_COL] = (
+        raw_psg_data_delta_t[TIMESTAMP_COL].diff().fillna(1.0 / resampling_frequency)
     )
 
     trimmed_accelerometer_data, trimmed_psg_data = pds.align_trim(
@@ -68,8 +55,13 @@ for subject_id in data.ids:
         end_timestamp=end_resampling,
     )
 
-    resampled_accelerometer_data_delta_t = resampled_accelerometer_data.select(
-        pl.col(TIMESTAMP_COL), pl.col(TIMESTAMP_COL).diff().alias(DELTA_T_COL)
+    resampled_accelerometer_data_delta_t = resampled_accelerometer_data[
+        [TIMESTAMP_COL]
+    ].copy()
+    resampled_accelerometer_data_delta_t[DELTA_T_COL] = (
+        resampled_accelerometer_data_delta_t[TIMESTAMP_COL]
+        .diff()
+        .fillna(1.0 / resampling_frequency)
     )
 
     masked_psg_data = pds.mask_data(
@@ -81,8 +73,9 @@ for subject_id in data.ids:
         masked_psg_data,
     )
 
-    sleep_wake_psg_data_delta_t = sleep_wake_psg_data.select(
-        pl.col(TIMESTAMP_COL), pl.col(TIMESTAMP_COL).diff().alias(DELTA_T_COL)
+    sleep_wake_psg_data_delta_t = sleep_wake_psg_data[[TIMESTAMP_COL]].copy()
+    sleep_wake_psg_data_delta_t[DELTA_T_COL] = (
+        sleep_wake_psg_data_delta_t[TIMESTAMP_COL].diff().fillna(PSG_DT)
     )
 
     norm = pds.calculate_norm(resampled_accelerometer_data)
