@@ -1,7 +1,8 @@
-import logging
 import os
 import re
 import warnings
+import logging
+
 from scipy import signal, ndimage
 from collections import defaultdict
 from .constants import *
@@ -9,9 +10,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import DefaultDict, Dict, Iterable, List, Optional, Tuple
 
-import numpy as np
-import polars as pl
 import pandas as pd
+import numpy as np
 
 
 class SimplifiablePrefixTree:
@@ -297,7 +297,7 @@ class DataSetObject:
         # }
         self._feature_map: DefaultDict[str, Dict[str, str]] = defaultdict(dict)
         # mirrors the structure of _feature_map, but stores the dataframes instead of file names
-        self._feature_cache: DefaultDict[str, Dict[str, pl.DataFrame]] = defaultdict(
+        self._feature_cache: DefaultDict[str, Dict[str, pd.DataFrame]] = defaultdict(
             dict
         )
 
@@ -322,7 +322,7 @@ class DataSetObject:
         feature: str,
         id: str,
         keep_in_memory: bool = True,  # should the data be kept in memory? Setting to False is useful when processing large datasets, so the data is discarded once loaded for processing.
-    ) -> pl.DataFrame | None:
+    ) -> pd.DataFrame | None:
         if feature not in self.features:
             warnings.warn(
                 f"Feature {feature} not found in {self.name}. Returning None."
@@ -338,18 +338,17 @@ class DataSetObject:
             self.logger.debug(f"Loading {file}")
             try:
                 n_rows, delimiter = determine_header_rows_and_delimiter(file)
-                # self.logger.debug(f"n_rows: {n_rows}, delimiter: {delimiter}")
-                df = pl.read_csv(
+                df = pd.read_csv(
                     file,
-                    has_header=True if n_rows > 0 else False,
-                    skip_rows=max(n_rows - 1, 0),
-                    separator=delimiter,
+                    header=0 if n_rows > 0 else None,
+                    skiprows=max(n_rows - 1, 0),
+                    sep=delimiter,
                 )
             except Exception as e:
                 warnings.warn(f"Error reading {file}:\n{e}")
                 return None
             # sort by time when loading
-            df.sort(df.columns[0])
+            df = df.sort_values(by=df.columns[0])
             if keep_in_memory:
                 self._feature_cache[feature][id] = df
         return df
@@ -463,7 +462,7 @@ class DataSetObject:
                 id_template = id_templates
             self.add_feature_files(feature, relevant_files, id_template, id_symbol)
 
-    def set_feature_data(self, feature: str, id: str, data: pl.DataFrame):
+    def set_feature_data(self, feature: str, id: str, data: pd.DataFrame):
         self._feature_cache[feature][id] = data
 
     def save_feature_data(self, feature: str, id: str, path: Path):
@@ -487,41 +486,26 @@ class DataSetObject:
 
 
 def check_duplicate_timestamps(
-    df: pl.DataFrame, timestamp_col: str = TIMESTAMP_COL
-) -> pl.DataFrame:
+    df: pd.DataFrame, timestamp_col: str = TIMESTAMP_COL
+) -> pd.DataFrame:
     """
     Returns a DataFrame of timestamp values that are duplicated in the input.
     Useful for diagnosing issues with interpolation or resampling.
     """
-    return df.filter(pl.lit(df[timestamp_col].is_duplicated()))
+    return df[df[timestamp_col].duplicated()]
 
 
-def get_subject_data_walch(data, subject_id):
+def get_subject_data(data, subject_id):
     accelerometer_data = data.get_feature_data("accelerometer", subject_id)
-    accelerometer_data = accelerometer_data.rename(
-        {
-            "column_1": TIMESTAMP_COL,
-            "column_2": X_COL,
-            "column_3": Y_COL,
-            "column_4": Z_COL,
-        }
-    )
+    accelerometer_data.columns = [TIMESTAMP_COL, X_COL, Y_COL, Z_COL]
     psg_data = data.get_feature_data("psg", subject_id)
-    psg_data = psg_data.rename({"column_1": TIMESTAMP_COL, "column_2": PSG_COL})
-
-    return accelerometer_data, psg_data
-
-
-def get_subject_data_dreamt(data, subject_id):
-    accelerometer_data = data.get_feature_data("accelerometer", subject_id)
-    psg_data = data.get_feature_data("psg", subject_id)
-    psg_data = psg_data.rename({"TIMESTAMP": TIMESTAMP_COL, "Sleep_Stage": PSG_COL})
+    psg_data.columns = [TIMESTAMP_COL, PSG_COL]
 
     return accelerometer_data, psg_data
 
 
 def resample_accelerometer_data(
-    acc_raw: pl.DataFrame,
+    acc_raw: pd.DataFrame,
     every_ms: int,
     start_timestamp: Optional[float] = None,
     end_timestamp: Optional[float] = None,
@@ -530,146 +514,80 @@ def resample_accelerometer_data(
     y_col: str = Y_COL,
     z_col: str = Z_COL,
     acc_g_factor: float = ACC_G_FACTOR,
-) -> pl.DataFrame:
-    # convert to pandas
-    acc_raw = acc_raw.to_pandas()
-    acc_raw.index = pd.to_datetime(acc_raw[timestamp_col], unit="s")
-    new_start = (
-        pd.to_datetime(start_timestamp, unit="s")
-        if start_timestamp is not None
-        else acc_raw.index.min()
+) -> pd.DataFrame:
+    """
+    Resample accelerometer data to a fixed frequency, interpolating missing values.
+    This function assumes the input DataFrame has columns for timestamps, x, y, and z accelerometer data.
+    Timestamps should be in seconds, and the output will also have timestamps in seconds.
+    """
+    x = np.nan_to_num(acc_raw[x_col].values)
+    y = np.nan_to_num(acc_raw[y_col].values)
+    z = np.nan_to_num(acc_raw[z_col].values)
+    t = acc_raw[timestamp_col].values
+
+    if start_timestamp is None:
+        start_timestamp = min(t)
+    if end_timestamp is None:
+        end_timestamp = max(t)
+
+    num_samples = int((end_timestamp - start_timestamp) * 1000 / every_ms)
+    t_new = np.linspace(start_timestamp, end_timestamp, num_samples)
+
+    x = np.interp(t_new, t, x)
+    y = np.interp(t_new, t, y)
+    z = np.interp(t_new, t, z)
+    t = t_new
+
+    return pd.DataFrame(
+        {
+            timestamp_col: t,
+            x_col: x * acc_g_factor,
+            y_col: y * acc_g_factor,
+            z_col: z * acc_g_factor,
+        }
     )
-    new_end = (
-        pd.to_datetime(end_timestamp, unit="s")
-        if end_timestamp is not None
-        else acc_raw.index.max()
-    )
-    new_index = pd.DatetimeIndex(
-        pd.date_range(start=new_start, end=new_end, freq=f"{every_ms}ms")
-    )
-    new_series = pd.Series(np.nan, index=new_index)
-    comb_series = pd.concat([acc_raw, new_series])
-    comb_series = comb_series[~comb_series.index.duplicated(keep="first")]
-    comb_series.interpolate(method="time", inplace=True)
-    comb_series = comb_series.loc[new_index]  # ensure we only keep the new index
-
-    original_start = (
-        start_timestamp if start_timestamp is not None else acc_raw[timestamp_col].min()
-    )
-    comb_series[timestamp_col] = (
-        comb_series.index - comb_series.index[0]
-    ).total_seconds() + original_start
-    comb_series[x_col] = comb_series[x_col] * acc_g_factor
-    comb_series[y_col] = comb_series[y_col] * acc_g_factor
-    comb_series[z_col] = comb_series[z_col] * acc_g_factor
-
-    # convert back to polars
-    return pl.from_pandas(comb_series)
-
-
-# TODO:
-# Simpler resample code for when we move all the code from polars to pandas.
-# We'll need to check if they produce the same results.
-#
-# def preprocess_accel(
-#     accel_df,
-#     timestamp_col=TIMESTAMP_COL,
-#     x_col=X_COL,
-#     y_col=Y_COL,
-#     z_col=Z_COL,
-#     target_fs=50.0,
-#     sigma_scaling=3.46,  # Scale factor for sigma in gaussian filter
-#     smoothing=True,
-# ):
-#     # Ensure time is in seconds (int or float)
-#     if np.issubdtype(accel_df[timestamp_col].dtype, np.datetime64):
-#         accel_df = accel_df.copy()
-#         accel_df[timestamp_col] = (
-#             pd.to_datetime(accel_df[timestamp_col]).astype(np.int64) // 10**9
-#         )
-
-#     x = np.nan_to_num(accel_df[x_col].values)
-#     y = np.nan_to_num(accel_df[y_col].values)
-#     z = np.nan_to_num(accel_df[z_col].values)
-#     t = accel_df[timestamp_col].values
-
-#     # resample to 50 Hz
-#     if len(t) == 0:
-#         return None
-#     fs = len(t) / (t[-1] - t[0])
-#     if fs != target_fs:
-#         num_samples = int(len(t) * target_fs / fs)
-#         t_new = np.linspace(t[0], t[-1], num_samples)
-#         x = np.interp(t_new, t, x)
-#         y = np.interp(t_new, t, y)
-#         z = np.interp(t_new, t, z)
-#         t = t_new
-#         fs = target_fs
-
-#     if smoothing:
-#         filter_len = int(1 * fs)  # 1 second smoothing
-#         gaussian_sigma = filter_len / sigma_scaling
-#         x = gaussian_filter1d(x, sigma=gaussian_sigma)
-#         y = gaussian_filter1d(y, sigma=gaussian_sigma)
-#         z = gaussian_filter1d(z, sigma=gaussian_sigma)
-
-#     # Return a polars DataFrame
-#     return pl.DataFrame(
-#         {
-#             TIMESTAMP_COL: t,
-#             X_COL: x,
-#             Y_COL: y,
-#             Z_COL: z,
-#         }
-#     )
 
 
 def resample_psg_data(
-    psg_raw: pl.DataFrame,
+    psg_raw: pd.DataFrame,
     every_ms: int,
     start_timestamp: Optional[float] = None,
     end_timestamp: Optional[float] = None,
     timestamp_col: str = TIMESTAMP_COL,
-) -> pl.DataFrame:
-    # convert to pandas
-    psg_raw = psg_raw.to_pandas()
-    psg_raw.index = pd.to_datetime(psg_raw[timestamp_col], unit="s")
-    new_start = (
-        pd.to_datetime(start_timestamp, unit="s")
-        if start_timestamp is not None
-        else psg_raw.index.min()
-    )
-    new_end = (
-        pd.to_datetime(end_timestamp, unit="s")
-        if end_timestamp is not None
-        else psg_raw.index.max()
-    )
-    new_index = pd.DatetimeIndex(
-        pd.date_range(start=new_start, end=new_end, freq=f"{every_ms}ms")
-    )
-    new_series = pd.Series(np.nan, index=new_index)
-    comb_series = pd.concat([psg_raw, new_series])
-    comb_series = comb_series[~comb_series.index.duplicated(keep="first")]
-    comb_series.interpolate(method="time", inplace=True)
-    comb_series = comb_series.loc[new_index]  # ensure we only keep the new index
+) -> pd.DataFrame:
+    """
+    Resample PSG data to a fixed frequency, interpolating missing values.
+    This function assumes the input DataFrame has a column for timestamps and a column for PSG data.
+    Timestamps should be in seconds, and the output will also have timestamps in seconds.
+    """
+    psg = np.nan_to_num(psg_raw[PSG_COL].values)
+    t = psg_raw[timestamp_col].values
 
-    original_start = (
-        start_timestamp if start_timestamp is not None else psg_raw[timestamp_col].min()
-    )
-    comb_series[timestamp_col] = (
-        comb_series.index - comb_series.index[0]
-    ).total_seconds() + original_start
+    if start_timestamp is None:
+        start_timestamp = min(t)
+    if end_timestamp is None:
+        end_timestamp = max(t)
 
-    # convert back to polars
-    return pl.from_pandas(comb_series)
+    num_samples = int((end_timestamp - start_timestamp) * 1000 / every_ms)
+    t_new = np.linspace(start_timestamp, end_timestamp, num_samples)
+
+    psg = np.interp(t_new, t, psg)
+    t = t_new
+
+    return pd.DataFrame(
+        {
+            timestamp_col: t,
+            PSG_COL: psg,
+        }
+    )
 
 
 def calculate_norm(
-    accelerometer_data: pl.DataFrame,
+    accelerometer_data: pd.DataFrame,
     x_col: str = X_COL,
     y_col: str = Y_COL,
     z_col: str = Z_COL,
-) -> pl.DataFrame:
+) -> pd.DataFrame:
     """
     Calculate the norm of the accelerometer data.
     """
@@ -681,18 +599,18 @@ def calculate_norm(
 
 
 def calculate_jerk(
-    accelerometer_data: pl.DataFrame,
+    accelerometer_data: pd.DataFrame,
     x_col: str = X_COL,
     y_col: str = Y_COL,
     z_col: str = Z_COL,
-) -> pl.DataFrame:
+) -> pd.DataFrame:
     """
     Calculate the jerk of the accelerometer data.
     Jerk is the derivative of acceleration.
     """
-    diff_x = accelerometer_data[x_col].diff().fill_null(0)
-    diff_y = accelerometer_data[y_col].diff().fill_null(0)
-    diff_z = accelerometer_data[z_col].diff().fill_null(0)
+    diff_x = accelerometer_data[x_col].diff().fillna(0)
+    diff_y = accelerometer_data[y_col].diff().fillna(0)
+    diff_z = accelerometer_data[z_col].diff().fillna(0)
     return np.sqrt(diff_x**2 + diff_y**2 + diff_z**2)
 
 
@@ -760,19 +678,19 @@ def smooth_spectrogram_peaks(
     """
     Smooth the spectrogram peaks using a Gaussian filter,
     then enforce a maximum allowable rate of change per second.
-    
+
     Parameters:
         spectrogram_peaks: array of peak values (e.g., heart rate in BPM)
         max_change_per_sec: maximum allowed delta in BPM per second
         sampling_rate: frequency at which spectrogram peaks are sampled (Hz)
         filter_sigma: standard deviation for Gaussian filter
-        
+
     Returns:
         np.ndarray: smoothed peak signal
     """
     # Smooth using Gaussian filter
     smoothed = ndimage.gaussian_filter1d(spectrogram_peaks, sigma=filter_sigma)
-    
+
     # Apply maximum change constraint (clamp derivative)
     max_delta = max_change_per_sec / sampling_rate
     constrained = smoothed.copy()
@@ -784,103 +702,91 @@ def smooth_spectrogram_peaks(
 
 
 def align_trim(
-    accelerometer_data: pl.DataFrame,
-    psg_data: pl.DataFrame,
+    accelerometer_data: pd.DataFrame,
+    psg_data: pd.DataFrame,
     timestamp_col: str = TIMESTAMP_COL,
-) -> Tuple[pl.DataFrame, pl.DataFrame]:
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """
     Align and trim accelerometer and PSG data based on their timestamps.
     This function finds the overlapping time section between the two datasets and trims them accordingly.
     """
     # Sort both datasets by timestamp
-    accelerometer_data = accelerometer_data.sort(timestamp_col)
-    psg_data = psg_data.sort(timestamp_col)
+    accelerometer_data = accelerometer_data.sort_values(by=timestamp_col)
+    psg_data = psg_data.sort_values(by=timestamp_col)
     # Trim data to common time range
-    start_time = max(accelerometer_data[0, timestamp_col], psg_data[0, timestamp_col])
-    end_time = min(accelerometer_data[-1, timestamp_col], psg_data[-1, timestamp_col])
+    start_time = max(
+        accelerometer_data[timestamp_col].iloc[0], psg_data[timestamp_col].iloc[0]
+    )
+    end_time = min(
+        accelerometer_data[timestamp_col].iloc[-1], psg_data[timestamp_col].iloc[-1]
+    )
 
-    accelerometer_data = accelerometer_data.filter(
-        (pl.col(timestamp_col) >= start_time) & (pl.col(timestamp_col) <= end_time)
-    )
-    psg_data = psg_data.filter(
-        (pl.col(timestamp_col) >= start_time) & (pl.col(timestamp_col) <= end_time)
-    )
+    accelerometer_data = accelerometer_data[
+        (accelerometer_data[timestamp_col] >= start_time)
+        & (accelerometer_data[timestamp_col] <= end_time)
+    ]
+    psg_data = psg_data[
+        (psg_data[timestamp_col] >= start_time) & (psg_data[timestamp_col] <= end_time)
+    ]
 
     return accelerometer_data, psg_data
 
 
 def mask_data(
-    accelerometer_data: pl.DataFrame,
-    psg_data: pl.DataFrame,
+    accelerometer_data: pd.DataFrame,
+    psg_data: pd.DataFrame,
     timestamp_col: str = TIMESTAMP_COL,
     psg_dt: int = PSG_DT,  # seconds, the duration of each PSG sample
     minimum_accel_samples_per_psg: int = MINIMUM_ACCEL_SAMPLES_PER_PSG,
     psg_col: str = PSG_COL,  # column in psg_data to mask
-) -> pl.DataFrame:
+) -> pd.DataFrame:
     """
     Mask accelerometer data based on PSG data.
     Assumes that PSG and accelerometer data have been aligned and trimmed.
     """
     masks_added = 0
     for tidx, psg_time in enumerate(psg_data[timestamp_col]):
-        accel_window = accelerometer_data.filter(
-            (pl.col(timestamp_col) >= psg_time)
-            & (pl.col(timestamp_col) < psg_time + psg_dt)
-        )
+        accel_window = accelerometer_data[
+            (accelerometer_data[timestamp_col] >= psg_time)
+            & (accelerometer_data[timestamp_col] < psg_time + psg_dt)
+        ]
         if len(accel_window) < minimum_accel_samples_per_psg:
-            psg_data[tidx, psg_col] = PSG_MASK
+            psg_data.at[tidx, psg_col] = PSG_MASK
             masks_added += 1
     print(f"Added {masks_added} masks to PSG data.")
     return psg_data
 
 
 def psg_to_sleep_wake(
-    psg_data: pl.DataFrame,
+    psg_data: pd.DataFrame,
     psg_col: str = PSG_COL,  # column in psg_data to mask
     psg_mask: int = PSG_MASK,  # value used to mask PSG data
     sleep_class_label: int = SLEEP_CLASS_LABEL,  # class label for sleep
     wake_class_label: int = WAKE_CLASS_LABEL,  # class label for wake
-) -> pl.DataFrame:
+) -> pd.DataFrame:
     """
     Convert PSG data to sleep/wake labels.
     Assumes that PSG data has been masked.
     """
     # any value larger or equal than 1 is sleep, if 0 is wake, if psg_mask then value stays
-    psg_data = psg_data.with_columns(
-        pl.when(pl.col(psg_col) >= 1)
-        .then(sleep_class_label)
-        .when(pl.col(psg_col) == 0)
-        .then(wake_class_label)
-        .otherwise(psg_mask)
-        .alias(psg_col)
+    psg_data[psg_col] = np.where(
+        psg_data[psg_col] >= 1,
+        sleep_class_label,
+        np.where(psg_data[psg_col] == 0, wake_class_label, psg_mask),
     )
     return psg_data
 
 
 def map_psg_to_numeric_dreamt(
-    psg_raw: pl.DataFrame,
+    psg_raw: pd.DataFrame,
     psg_col: str = PSG_COL,
     psg_mask: int = PSG_MASK,
-) -> pl.DataFrame:
+    mapping_dict: Dict[str, int] = PSG_MAPPING_DREAMT,
+) -> pd.DataFrame:
     """
     Map the PSG data to numeric values.
     """
-    psg_raw = psg_raw.with_columns(
-        pl.when(pl.col(psg_col) == "Missing")
-        .then(psg_mask)
-        .when(pl.col(psg_col).is_in(["P", "W"]))
-        .then(0)
-        .when(pl.col(psg_col) == "N1")
-        .then(1)
-        .when(pl.col(psg_col) == "N2")
-        .then(2)
-        .when(pl.col(psg_col) == "N3")
-        .then(3)
-        .when(pl.col(psg_col) == "R")
-        .then(4)
-        .otherwise(-1)
-        .alias(psg_col)
-    )
+    psg_raw[psg_col] = psg_raw[psg_col].map(mapping_dict).fillna(psg_mask).astype(int)
     return psg_raw
 
 

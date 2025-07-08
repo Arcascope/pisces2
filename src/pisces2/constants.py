@@ -16,6 +16,15 @@ MINIMUM_ACCEL_SAMPLES_PER_PSG = (
 )  # Minimum number of accelerometer samples per PSG file
 PSG_MASK = -1  # Mask value for PSG data, used to indicate missing or invalid data
 PSG_COL = "PSG"  # The name of the PSG column in the data files
+PSG_MAPPING_DREAMT = {
+    "Missing": PSG_MASK,
+    "P": 0,
+    "W": 0,
+    "N1": 1,
+    "N2": 2,
+    "N3": 3,
+    "R": 4,
+}
 
 SLEEP_CLASS_LABEL = 0  # The class label for sleep in the dataset
 WAKE_CLASS_LABEL = 1  # The class label for wake in the dataset
