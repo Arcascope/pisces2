@@ -25,6 +25,13 @@ PSG_MAPPING_DREAMT = {
     "N3": 3,
     "R": 4,
 }
-
+PSG_TO_WLDR_DREAMT = {
+    PSG_MASK: PSG_MASK,
+    0: 0,  # Sleep
+    1: 1,  # Light sleep
+    2: 1,  # Light sleep
+    3: 2,  # Deep sleep
+    4: 3,  # REM sleep
+}
 SLEEP_CLASS_LABEL = 0  # The class label for sleep in the dataset
 WAKE_CLASS_LABEL = 1  # The class label for wake in the dataset
