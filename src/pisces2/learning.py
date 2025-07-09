@@ -1,7 +1,7 @@
 import tensorflow as tf
 from typing import List
-from tensorflow import keras
 from .constants import PSG_CLASS_TO_NAME
+from sklearn.metrics import f1_score, confusion_matrix, accuracy_score
 
 
 class MaskedMetrics:
@@ -159,38 +159,127 @@ class MaskedMetrics:
             return mean_loss
 
 
-def find_optimal_threshold(y_true, y_pred_logits, target_metric='sleep', target_value=0.95, num_classes=2):
+def find_optimal_threshold(
+    y_true, y_pred_logits, target_metric="sleep", target_value=0.95, num_classes=2
+):
     """Find threshold that achieves target performance on specified metric (binary only)."""
     if num_classes != 2:
         return None  # Not applicable for multi-class
-    
+
     # Convert logits to probabilities
     y_pred_prob = tf.sigmoid(y_pred_logits).numpy().flatten()
-    
+
     # Filter out masked values
     mask = y_true != -1
     y_true_filtered = y_true[mask]
     y_pred_filtered = y_pred_prob[mask]
-    
+
     # Define which class we're optimizing for
-    target_class = 1 if target_metric == 'sleep' else 0
-    
+    target_class = 1 if target_metric == "sleep" else 0
+
     # Try different thresholds
     thresholds = np.linspace(0.01, 0.99, 299)
     best_threshold = 0.5
-    best_diff = float('inf')
-    
+    best_diff = float("inf")
+
     for thresh in thresholds:
         y_pred_binary = (y_pred_filtered > thresh).astype(int)
-        
+
         # Calculate accuracy for target class
         target_mask = y_true_filtered == target_class
         if np.sum(target_mask) > 0:
-            target_accuracy = np.mean(y_pred_binary[target_mask] == y_true_filtered[target_mask])
-            
+            target_accuracy = np.mean(
+                y_pred_binary[target_mask] == y_true_filtered[target_mask]
+            )
+
             diff = abs(target_accuracy - target_value)
             if diff < best_diff:
                 best_diff = diff
                 best_threshold = thresh
-    
+
     return best_threshold
+
+
+def evaluate_model(model, X_test, y_test, num_classes, class_names, threshold=0.5):
+    """Evaluate model performance."""
+    # Get predictions (logits)
+    y_pred_logits = model.predict(X_test, verbose=0)
+
+    if num_classes == 2:
+        # Binary classification
+        y_pred_logits_flat = y_pred_logits.flatten()
+        y_test_flat = y_test.flatten() if y_test.ndim > 1 else y_test
+
+        # Convert to probabilities
+        y_pred_prob = 1 / (1 + np.exp(-y_pred_logits_flat))
+
+        # Apply threshold
+        y_pred_binary = (y_pred_prob > threshold).astype(int)
+
+        # Filter out masked values
+        mask = y_test_flat != -1
+        y_true_filtered = y_test_flat[mask]
+        y_pred_filtered = y_pred_binary[mask]
+
+        # Calculate metrics
+        sleep_mask = y_true_filtered == 1
+        wake_mask = y_true_filtered == 0
+
+        metrics = {
+            "sleep_accuracy": (
+                np.mean(y_pred_filtered[sleep_mask] == y_true_filtered[sleep_mask])
+                if np.sum(sleep_mask) > 0
+                else 0
+            ),
+            "wake_accuracy": (
+                np.mean(y_pred_filtered[wake_mask] == y_true_filtered[wake_mask])
+                if np.sum(wake_mask) > 0
+                else 0
+            ),
+            "overall_accuracy": accuracy_score(y_true_filtered, y_pred_filtered),
+            "f1_score": f1_score(y_true_filtered, y_pred_filtered, average="weighted"),
+            "threshold": threshold,
+        }
+
+    else:
+        # Multi-class classification
+        y_pred_prob = tf.nn.softmax(y_pred_logits, axis=-1).numpy()
+        y_pred_class = np.argmax(y_pred_prob, axis=-1)
+
+        y_test_flat = y_test.flatten() if y_test.ndim > 1 else y_test
+        y_pred_class_flat = y_pred_class.flatten()
+
+        # Filter out masked values
+        mask = y_test_flat != -1
+        y_true_filtered = y_test_flat[mask].astype(int)
+        y_pred_filtered = y_pred_class_flat[mask]
+
+        metrics = {
+            "overall_accuracy": (
+                accuracy_score(y_true_filtered, y_pred_filtered)
+                if len(y_true_filtered) > 0
+                else 0
+            )
+        }
+
+        # Per-class accuracies
+        for i, class_name in enumerate(class_names):
+            class_mask = y_true_filtered == i
+            if np.sum(class_mask) > 0:
+                class_acc = np.mean(
+                    y_pred_filtered[class_mask] == y_true_filtered[class_mask]
+                )
+                metrics[f"{class_name.lower()}_accuracy"] = class_acc
+            else:
+                metrics[f"{class_name.lower()}_accuracy"] = 0.0
+
+        # Confusion matrix
+        if len(y_true_filtered) > 0:
+            cm = confusion_matrix(
+                y_true_filtered, y_pred_filtered, labels=list(range(num_classes))
+            )
+            metrics["confusion_matrix"] = cm
+
+    print(json.dumps(metrics, indent=2))
+
+    return metrics, y_pred_prob
