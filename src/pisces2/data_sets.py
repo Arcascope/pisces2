@@ -756,6 +756,25 @@ def mask_data(
     print(f"Added {masks_added} masks to PSG data.")
     return psg_data
 
+def psg_to_wldr(
+    psg_data: pd.DataFrame,
+    psg_col: str = PSG_COL,  # column in psg_data to mask
+    psg_mask: int = PSG_MASK,  # value used to mask PSG data
+    mapping_dict: Dict[str, int] = PSG_MAPPING_WLDR,
+) -> pd.DataFrame:
+    """
+    Convert PSG data to Wake Light Deep REM labels.
+    - Wake => Wake
+    - (1, 2) N1, N2 => Light
+    - (3) N3 => Deep
+    - (5) REM => REM
+    - PSG_MASK => PSG_MASK (masked data)
+    Assumes that PSG data has been masked.
+    """
+
+    psg_data[psg_col] = psg_data[psg_col].map(mapping_dict).fillna(psg_mask).astype(int)
+    return psg_data
+
 
 def psg_to_sleep_wake(
     psg_data: pd.DataFrame,
