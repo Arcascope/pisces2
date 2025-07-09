@@ -3,11 +3,12 @@ import re
 import warnings
 import logging
 
+from .constants import *
+from pathlib import Path
+from copy import deepcopy
+from dataclasses import dataclass
 from scipy import signal, ndimage
 from collections import defaultdict
-from .constants import *
-from copy import deepcopy
-from pathlib import Path
 from typing import DefaultDict, Dict, Iterable, List, Optional, Tuple
 
 import pandas as pd
@@ -796,6 +797,26 @@ def psg_to_sleep_wake(
     return psg_data
 
 
+def psg_to_wldr(
+    psg_data: pd.DataFrame,
+    psg_col: str = PSG_COL,  # column in psg_data to mask
+    psg_mask: int = PSG_MASK,  # value used to mask PSG data
+    mapping_dict: Dict[str, int] = PSG_MAPPING_WLDR,
+) -> pd.DataFrame:
+    """
+    Convert PSG data to Wake Light Deep REM labels.
+    - Wake => Wake
+    - (1, 2) N1, N2 => Light
+    - (3) N3 => Deep
+    - (5) REM => REM
+    - PSG_MASK => PSG_MASK (masked data)
+    Assumes that PSG data has been masked.
+    """
+
+    psg_data[psg_col] = psg_data[psg_col].map(mapping_dict).fillna(psg_mask).astype(int)
+    return psg_data
+
+
 def map_psg_to_numeric_dreamt(
     psg_raw: pd.DataFrame,
     psg_col: str = PSG_COL,
@@ -905,3 +926,175 @@ def compute_motion_rates(
         "hr_range": hr_range,
         "fs": data_sampling_frequency,
     }
+
+
+def calculate_motion_std(
+    HR: np.ndarray,
+    BR: np.ndarray,
+    window_minutes: float = 5.0,
+    seconds_per_window: float = 30.0,
+) -> Dict[str, np.ndarray]:
+    """
+    Calculate the standard deviation of heart rate and breathing rate.
+    """
+    window_idx = int(window_minutes * 60 / seconds_per_window)
+    BR_std = np.array(
+        [np.std(BR[max(0, i - window_idx) : i + window_idx]) for i in range(len(BR))]
+    )
+    HR_std = np.array(
+        [np.std(HR[max(0, i - window_idx) : i + window_idx]) for i in range(len(HR))]
+    )
+    return {"HR_std": HR_std, "BR_std": BR_std}
+
+
+def align_labels(
+    num_class_resolved_psg: pd.DataFrame,
+    t_spec: np.ndarray,
+    num_classes: int = 2,
+) -> np.ndarray:
+    aligned_labels = []
+    psg_times = num_class_resolved_psg[TIMESTAMP_COL].to_numpy()
+    mapped_labels = num_class_resolved_psg[PSG_COL].to_numpy()
+
+    non_masked_labels = mapped_labels != PSG_MASK
+    for idx, ft in enumerate(t_spec):
+        # See how many PSG labels are between the current feature time and the next one, if idx is < end
+        if idx < len(t_spec) - 1:
+            next_ft = t_spec[idx + 1]
+            # Find the indices of PSG labels that fall within this range
+            mask = (psg_times >= ft) & (psg_times < next_ft)
+            # print("Feature time:", ft, "Next time:", next_ft, "# Mask:", sum(mask))
+            if np.any(mask):
+                # If there are any labels, take the most common one
+                label_counts = np.bincount(
+                    mapped_labels[mask & non_masked_labels], minlength=num_classes
+                )
+                aligned_labels.append(np.argmax(label_counts))
+            elif (insert_time := np.searchsorted(psg_times, ft, side="right")) < len(
+                psg_times
+            ):
+                # If no labels, take the label at the next time point
+                next_label = mapped_labels[insert_time]
+                aligned_labels.append(next_label if next_label != PSG_MASK else -1)
+            else:
+                # If no labels, append -1 (masked)
+                aligned_labels.append(-1)
+        else:
+            # For the last feature time, take the tail
+            mask = psg_times >= ft
+            if np.any(mask):
+                label_counts = np.bincount(
+                    mapped_labels[mask & non_masked_labels], minlength=num_classes
+                )
+                aligned_labels.append(np.argmax(label_counts))
+            else:
+                aligned_labels.append(-1)
+    return np.array(aligned_labels, dtype=int)
+
+
+@dataclass
+class MotionExtraction:
+    features: np.ndarray
+    labels: np.ndarray
+    feature_time: np.ndarray
+    psg_df: pd.DataFrame
+    accel_df: pd.DataFrame
+
+
+def extract_motion(
+    raw_accelerometer_data: pd.DataFrame,
+    raw_psg_data: pd.DataFrame,
+    acc_g_factor: float = ACC_G_FACTOR,
+    mask_psg: bool = True,
+    resampling_frequency: float = 50.0,
+    seconds_per_window: float = 30,
+    sleep_class_label: int = SLEEP_CLASS_LABEL,
+    num_classes: int = 2,
+) -> MotionExtraction:
+    sleep_class = (
+        sleep_class_label if sleep_class_label is not None else SLEEP_CLASS_LABEL
+    )
+    wake_class = 1 - sleep_class
+    # Align, trim, and resample accelerometer and PSG data
+    trimmed_accelerometer_data, trimmed_psg_data = align_trim(
+        raw_accelerometer_data,
+        raw_psg_data,
+    )
+    start_resampling = trimmed_psg_data[TIMESTAMP_COL].min()
+    end_resampling = trimmed_psg_data[TIMESTAMP_COL].max()
+    resampled_accelerometer_data = resample_accelerometer_data(
+        trimmed_accelerometer_data,
+        every_ms=int(1000 * 1 / resampling_frequency),
+        acc_g_factor=acc_g_factor,
+        start_timestamp=start_resampling,
+        end_timestamp=end_resampling,
+    )
+    # Mask PSG data and convert to class labels
+    masked_psg_data = (
+        mask_data(
+            raw_accelerometer_data,
+            trimmed_psg_data,
+        )
+        if mask_psg
+        else trimmed_psg_data
+    )
+
+    num_class_resolved_psg = (
+        psg_to_sleep_wake(
+            masked_psg_data,
+            sleep_class_label=sleep_class,
+            wake_class_label=wake_class,
+        )
+        if num_classes == 2
+        else psg_to_wldr(masked_psg_data)
+    )
+
+    scored_psg = np.sum(num_class_resolved_psg[PSG_COL] >= 0)
+    klasses, counts = np.unique_counts(num_class_resolved_psg[PSG_COL])
+
+    for klass, count in zip(klasses, counts):
+        if klass == PSG_MASK:
+            continue
+        if klass >= num_classes:
+            raise ValueError(
+                f"PSG label {klass} exceeds NUM_CLASSES {num_classes}. "
+                f"Please adjust the NUM_CLASSES constant."
+            )
+        print(
+            f"PSG label {klass} count: {count} / {scored_psg} ({count/scored_psg:.2%})"
+        )
+
+    results = compute_motion_rates(
+        resampled_accelerometer_data,
+        data_sampling_frequency=resampling_frequency,
+        time_resolution=seconds_per_window,
+    )
+    std_dict = calculate_motion_std(
+        results["HR_smooth"],
+        results["BR_smooth"],
+    )
+    features = np.column_stack(
+        (
+            results["BR_smooth"],
+            results["HR_smooth"],
+            results["freq_sum"],
+            std_dict["BR_std"],
+            std_dict["HR_std"],
+        )
+    )
+    features = np.nan_to_num(features, nan=0.0)
+    aligned_labels = align_labels(
+        num_class_resolved_psg,
+        results["t_spec"],
+        num_classes=num_classes,
+    )
+
+    return MotionExtraction(
+        **{
+            "features": features,
+            "labels": aligned_labels,
+            "feature_time": results["t_spec"],
+            "psg_df": num_class_resolved_psg,
+            "accel_df": resampled_accelerometer_data,
+        }
+    )
