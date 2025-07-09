@@ -1,11 +1,11 @@
-from collections import defaultdict
-from datetime import datetime
 import os
 import pickle
-from pathlib import Path
-from typing import Dict, List, Tuple
-import pandas as pd
 import numpy as np
+import pandas as pd
+from pathlib import Path
+from datetime import datetime
+from collections import defaultdict
+from typing import Dict, List, Tuple
 import matplotlib.pyplot as plt
 import seaborn as sns
 from tqdm import tqdm
@@ -133,7 +133,7 @@ class SleepClassifier:
                         resampling_frequency=get_base_freq(dataset_name),
                         mask_psg=should_mask_psg(dataset_name),
                         acc_g_factor=get_acc_g_factor(dataset_name),
-                        sleep_class=sleep_class_label,
+                        sleep_class_label=sleep_class_label,
                         seconds_per_window=60,
                     )
 
@@ -707,7 +707,11 @@ class SleepClassifier:
 
     def summarize_results(self, cv_results, save_path=None):
         """Summarize cross-validation results with dataset breakdown."""
-        all_metrics = [r["metrics"] for r in cv_results]
+        all_metrics = []
+        for r in cv_results:
+            metrics = r["metrics"]
+            metrics["dataset"] = r["test_dataset"]
+            all_metrics.append(metrics)
 
         # Plot performance histograms
         hist_path = self.output_dir / "performance_histograms.png"
@@ -936,20 +940,30 @@ def run_multi_dataset_analysis(
 # Example usage
 if __name__ == "__main__":
     # Example 1: Run analysis on multiple datasets
+    pisces_dir = Path(__file__).parent.parent if __file__ else Path.cwd()
     dataset_configs = [
-        ("walch_et_al", "/home/eric/Engineering/Work/pisces/data/walch_et_al"),
-        ("dreamt", "/home/eric/Engineering/Work/pisces/data/dreamt"),
+        ("walch_et_al", pisces_dir / "data/walch_et_al"),
+        ("dreamt", pisces_dir / "data/dreamt"),
     ]
 
     # Optional: Specify which subjects to use from each dataset
     # If None, all subjects will be used
     walch_ignored = ["7749105", "8258170", "5383425"]
-    # dreamt_ignored = ["S004"]
-    dreamt_ignored = [f"S00{i:02d}" for i in range(1, 100)]
+    dreamt_ignored = ["S004"]
     dataset_ignore_ids = {
         "walch_et_al": walch_ignored,
         "dreamt": dreamt_ignored,
     }
+    # For debugging purposes, we can ignore most of the subjects
+    # so the pipeline runs faster 
+    # dreamt_ignored = [f"S0{i:02d}" for i in range(1, 100)]
+    # walch_ignored = [
+    #     "46343", "759667", "781756", "844359", "1066528", "1360686", "1449548", "1455390",
+    #     "1818471", "2598705", "2638030", "3509524", "3997827", "4018081", "4314139", "4426783",
+    #     "5132496", "5383425", "5498603", "5797046", "6220552", "7749105", "8000685", "8173033",
+    #     "8258170", "8530312", "8686948", "8692923", 
+    #     # "9106476", "9618981", "9961348"
+    # ]
 
     # Or you can specify specific subjects:
     # dataset_subject_ids = {
