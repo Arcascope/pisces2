@@ -3,9 +3,8 @@ import pickle
 import numpy as np
 import pandas as pd
 from pathlib import Path
-from datetime import datetime
 from collections import defaultdict
-from typing import Dict, List, Tuple
+from typing import Dict, List
 import matplotlib.pyplot as plt
 import seaborn as sns
 from tqdm import tqdm
@@ -15,7 +14,6 @@ from keras import layers
 import tensorflow as tf
 
 import pisces2.data_sets as pds
-import pisces2.utils as putils
 import pisces2.learning as plearn
 import pisces2.plotting as plotting
 
@@ -814,133 +812,11 @@ class SleepClassifier:
         return pd.DataFrame(all_metrics)
 
 
-def main(
-    datasets: List[pds.DataSetObject], dataset_ignore_ids: Dict[str, List[str]] = None
-):
-    """Main pipeline execution for multiple datasets."""
-    # Build output directory
-    if NUM_CLASSES == 2:
-        results_dir = Path(__file__).parent / "sleep_wake_results_multi"
-    else:
-        results_dir = Path(__file__).parent / "sleep_stage_results_multi"
-    results_dir.mkdir(exist_ok=True)
-
-    # Get run metadata
-    commit_hash = putils.get_git_commit_hash()
-    dataset_names_combined = "+".join([ds.name for ds in datasets])
-
-    # Check for existing directories
-    existing_dirs = list(results_dir.glob(f"{dataset_names_combined}/*_{commit_hash}"))
-    if existing_dirs:
-        # Extract the start time from the existing directory name
-        start_time = "_".join(existing_dirs[0].name.split("_")[:2])
-        print(f"FOUND EXISTING DIR, setting 'start_time' to existing name {start_time}")
-    else:
-        start_time = datetime.now().strftime("%Y-%m-%d_%H-%M")
-
-    run_metadata = {
-        "data_set_names": dataset_names_combined,
-        "commit_hash": commit_hash,
-        "start_time": start_time,
-    }
-
-    run_dir = results_dir / dataset_names_combined / f"{start_time}_{commit_hash}"
-    classifier = SleepClassifier(
-        datasets, output_dir=run_dir, run_metadata=run_metadata
-    )
-
-    # Extract features
-    print(f"Extracting features from {len(datasets)} datasets...")
-    all_features_cache = run_dir / "all_features"
-
-    # Extract features for all subjects from all datasets
-    all_features = classifier.extract_all_features_multi_dataset(
-        dataset_ignore_ids=dataset_ignore_ids,
-        cache_dir=all_features_cache,
-        sleep_class_label=1,
-    )
-
-    if len(all_features) == 0:
-        print("No valid subjects found!")
-        return None, None, None
-
-    print(
-        f"Successfully extracted features for {len(all_features)} subjects across {len(datasets)} datasets"
-    )
-
-    # Run cross-validation
-    print("\nRunning leave-one-out cross-validation...")
-    cv_results = classifier.leave_one_out_cv(
-        all_features, epochs=500, batch=8, initial_lr=5e-4
-    )
-
-    # Summarize results
-    print("\nSummarizing results...")
-    summary_df = classifier.summarize_results(
-        cv_results, save_path=run_dir / "cv_results_summary.csv"
-    )
-
-    print("\nPipeline complete! Results saved to:", classifier.output_dir)
-
-    return classifier, cv_results, summary_df
-
-
-def run_multi_dataset_analysis(
-    dataset_configs: List[Tuple[str, str]],
-    dataset_ignore_ids: Dict[str, List[str]] = None,
-):
-    """
-    Run the complete multi-dataset sleep-wake analysis pipeline.
-
-    Args:
-        dataset_configs: List of tuples (dataset_name, data_dir_path)
-        dataset_subject_ids: Optional dict mapping dataset names to lists of subject IDs to use
-    """
-    datasets = []
-
-    # Load all datasets
-    for dataset_name, data_dir in dataset_configs:
-        data_dir_path = Path(data_dir)
-        print(f"Loading dataset {dataset_name} from {data_dir_path}")
-
-        dataset_objs = pds.DataSetObject.find_data_sets(data_dir_path)
-        dataset = dataset_objs.get(dataset_name)
-
-        if dataset is None:
-            raise ValueError(f"Dataset {dataset_name} not found in {data_dir_path}")
-
-        # Parse the data
-        dataset.parse_data()
-        print(f"Loaded dataset {dataset_name} with {len(dataset.ids)} subjects")
-
-        datasets.append(dataset)
-
-    # Run the main pipeline
-    try:
-        classifier, cv_results, summary = main(datasets, dataset_ignore_ids)
-
-        print("\n" + "=" * 50)
-        print("MULTI-DATASET ANALYSIS COMPLETE!")
-        print("=" * 50)
-        print(f"Results saved to: {classifier.output_dir}")
-        print(f"Number of subjects analyzed: {len(cv_results)}")
-        print(f"Datasets combined: {[ds.name for ds in datasets]}")
-
-        # Print summary statistics
-        print("\nSummary Statistics:")
-        print(summary.describe())
-
-        return classifier, cv_results, summary
-
-    except Exception as e:
-        print(f"Error during analysis: {e}")
-        raise
-
-
 # Example usage
 if __name__ == "__main__":
     # Example 1: Run analysis on multiple datasets
     pisces_dir = Path(__file__).parent.parent if __file__ else Path.cwd()
+    results_base_dir = pisces_dir / "results"
     dataset_configs = [
         ("walch_et_al", pisces_dir / "data/walch_et_al"),
         ("dreamt", pisces_dir / "data/dreamt"),
@@ -955,15 +831,43 @@ if __name__ == "__main__":
         "dreamt": dreamt_ignored,
     }
     # For debugging purposes, we can ignore most of the subjects
-    # so the pipeline runs faster 
-    # dreamt_ignored = [f"S0{i:02d}" for i in range(1, 100)]
-    # walch_ignored = [
-    #     "46343", "759667", "781756", "844359", "1066528", "1360686", "1449548", "1455390",
-    #     "1818471", "2598705", "2638030", "3509524", "3997827", "4018081", "4314139", "4426783",
-    #     "5132496", "5383425", "5498603", "5797046", "6220552", "7749105", "8000685", "8173033",
-    #     "8258170", "8530312", "8686948", "8692923", 
-    #     # "9106476", "9618981", "9961348"
-    # ]
+    # so the pipeline runs faster
+    dreamt_ignored = [f"S0{i:02d}" for i in range(1, 100)]
+    walch_ignored = [
+        "46343",
+        "759667",
+        "781756",
+        "844359",
+        "1066528",
+        "1360686",
+        "1449548",
+        "1455390",
+        "1818471",
+        "2598705",
+        "2638030",
+        "3509524",
+        "3997827",
+        "4018081",
+        "4314139",
+        "4426783",
+        "5132496",
+        "5383425",
+        "5498603",
+        "5797046",
+        "6220552",
+        "7749105",
+        "8000685",
+        "8173033",
+        "8258170",
+        "8530312",
+        "8686948",
+        "8692923",
+        # "9106476", "9618981", "9961348"
+    ]
+    dataset_ignore_ids = {
+        "walch_et_al": walch_ignored,
+        "dreamt": dreamt_ignored,
+    }
 
     # Or you can specify specific subjects:
     # dataset_subject_ids = {
@@ -972,6 +876,10 @@ if __name__ == "__main__":
     # }
 
     # Run the multi-dataset analysis
-    classifier, results, summary = run_multi_dataset_analysis(
-        dataset_configs=dataset_configs, dataset_ignore_ids=dataset_ignore_ids
+    classifier, results, summary = plearn.run_multi_dataset_analysis(
+        dataset_configs,
+        SleepClassifier,
+        NUM_CLASSES,
+        dataset_ignore_ids=dataset_ignore_ids,
+        results_base_dir=results_base_dir,
     )
