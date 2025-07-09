@@ -23,15 +23,41 @@ PSG_MAPPING_DREAMT = {
     "N1": 1,
     "N2": 2,
     "N3": 3,
-    "R": 4,
+    "R": 5,
 }
-PSG_TO_WLDR_DREAMT = {
+PSG_STAGING_LEGEND = {
+    "Mask": PSG_MASK,
+    "Wake": 0,
+    "Light": 1,
+    "Deep": 2,
+    "REM": 3,
+}
+
+PSG_CLASS_TO_NAME = {
+    PSG_MASK: "Mask",
+    0: "Wake",
+    1: "Light",  # N1 and N2 are combined into Light
+    2: "Deep",  # N3 is considered Deep
+    3: "REM",
+}
+
+WALCH_PSG_LABELS = {
+    "Mask": -1,
+    "Wake": 0,
+    "N1": 1,
+    "N2": 2,
+    "N3": 3,
+    "N4": 4,  # nb: this is no longer accepted, rescore as N3/Deep
+    "REM": 5,
+}
+
+PSG_MAPPING_WLDR = {
     PSG_MASK: PSG_MASK,
-    0: 0,  # Sleep
-    1: 1,  # Light sleep
-    2: 1,  # Light sleep
-    3: 2,  # Deep sleep
-    4: 3,  # REM sleep
+    0: 0,  # Wake
+    1: 1,  # N1 => Light
+    2: 1,  # N2 => Light
+    3: 2,  # N3 => Deep
+    5: 3,  # REM
 }
 SLEEP_CLASS_LABEL = 0  # The class label for sleep in the dataset
 WAKE_CLASS_LABEL = 1  # The class label for wake in the dataset
