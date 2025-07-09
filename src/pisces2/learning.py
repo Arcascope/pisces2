@@ -1,6 +1,7 @@
 import tensorflow as tf
 from typing import List
 from tensorflow import keras
+from .constants import PSG_CLASS_TO_NAME
 
 
 class MaskedMetrics:
@@ -26,7 +27,7 @@ class MaskedMetrics:
             num_valid = tf.reduce_sum(true_class)
             return tf.reduce_sum(masked_correct) / num_valid
 
-        class_accuracy.__name__ = f"{pds.PSG_CLASS_TO_NAME[class_idx]}_acc"
+        class_accuracy.__name__ = f"{PSG_CLASS_TO_NAME[class_idx]}_acc"
         return class_accuracy
 
     @staticmethod
@@ -156,3 +157,40 @@ class MaskedMetrics:
             )
 
             return mean_loss
+
+
+def find_optimal_threshold(y_true, y_pred_logits, target_metric='sleep', target_value=0.95, num_classes=2):
+    """Find threshold that achieves target performance on specified metric (binary only)."""
+    if num_classes != 2:
+        return None  # Not applicable for multi-class
+    
+    # Convert logits to probabilities
+    y_pred_prob = tf.sigmoid(y_pred_logits).numpy().flatten()
+    
+    # Filter out masked values
+    mask = y_true != -1
+    y_true_filtered = y_true[mask]
+    y_pred_filtered = y_pred_prob[mask]
+    
+    # Define which class we're optimizing for
+    target_class = 1 if target_metric == 'sleep' else 0
+    
+    # Try different thresholds
+    thresholds = np.linspace(0.01, 0.99, 299)
+    best_threshold = 0.5
+    best_diff = float('inf')
+    
+    for thresh in thresholds:
+        y_pred_binary = (y_pred_filtered > thresh).astype(int)
+        
+        # Calculate accuracy for target class
+        target_mask = y_true_filtered == target_class
+        if np.sum(target_mask) > 0:
+            target_accuracy = np.mean(y_pred_binary[target_mask] == y_true_filtered[target_mask])
+            
+            diff = abs(target_accuracy - target_value)
+            if diff < best_diff:
+                best_diff = diff
+                best_threshold = thresh
+    
+    return best_threshold
