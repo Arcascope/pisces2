@@ -781,7 +781,9 @@ def psg_to_sleep_wake(
 def psg_to_wldr(
     psg_data: pd.DataFrame,
 ) -> pd.DataFrame:
-    # TODO
+    psg_data[PSG_COL] = (
+        psg_data[PSG_COL].map(PSG_TO_WLDR_DREAMT).fillna(PSG_MASK).astype(int)
+    )
     return psg_data
 
 
@@ -916,13 +918,15 @@ def calculate_motion_std(
 
 
 def align_labels(
-    num_class_resolved_psg: pd.DataFrame, t_spec: np.ndarray
+    num_class_resolved_psg: pd.DataFrame,
+    t_spec: np.ndarray,
+    num_classes: int = 2,
 ) -> np.ndarray:
     aligned_labels = []
     psg_times = num_class_resolved_psg[TIMESTAMP_COL].to_numpy()
     mapped_labels = num_class_resolved_psg[PSG_COL].to_numpy()
 
-    non_masked_labels = mapped_labels != pds.PSG_MASK
+    non_masked_labels = mapped_labels != PSG_MASK
     for idx, ft in enumerate(t_spec):
         # See how many PSG labels are between the current feature time and the next one, if idx is < end
         if idx < len(t_spec) - 1:
@@ -933,13 +937,13 @@ def align_labels(
             if np.any(mask):
                 # If there are any labels, take the most common one
                 label_counts = np.bincount(
-                    mapped_labels[mask & non_masked_labels], minlength=NUM_CLASSES
+                    mapped_labels[mask & non_masked_labels], minlength=num_classes
                 )
                 aligned_labels.append(np.argmax(label_counts))
             elif (insert_time := np.searchsorted(psg_times, ft)) < len(psg_times):
                 # If no labels, take the label at the next time point
                 next_label = mapped_labels[insert_time]
-                aligned_labels.append(next_label if next_label != pds.PSG_MASK else -1)
+                aligned_labels.append(next_label if next_label != PSG_MASK else -1)
             else:
                 # If no labels, append -1 (masked)
                 aligned_labels.append(-1)
@@ -948,7 +952,7 @@ def align_labels(
             mask = psg_times >= ft
             if np.any(mask):
                 label_counts = np.bincount(
-                    mapped_labels[mask & non_masked_labels], minlength=NUM_CLASSES
+                    mapped_labels[mask & non_masked_labels], minlength=num_classes
                 )
                 aligned_labels.append(np.argmax(label_counts))
             else:
@@ -1009,7 +1013,7 @@ def extract_motion(
             sleep_class_label=sleep_class,
             wake_class_label=wake_class,
         )
-        if NUM_CLASSES == 2
+        if num_classes == 2
         else psg_to_wldr(masked_psg_data)
     )
 
@@ -1019,9 +1023,9 @@ def extract_motion(
     for klass, count in zip(klasses, counts):
         if klass == PSG_MASK:
             continue
-        if klass >= NUM_CLASSES:
+        if klass >= num_classes:
             raise ValueError(
-                f"PSG label {klass} exceeds NUM_CLASSES {NUM_CLASSES}. "
+                f"PSG label {klass} exceeds NUM_CLASSES {num_classes}. "
                 f"Please adjust the NUM_CLASSES constant."
             )
         print(
@@ -1050,6 +1054,7 @@ def extract_motion(
     aligned_labels = align_labels(
         num_class_resolved_psg,
         results["t_spec"],
+        num_classes=num_classes,
     )
 
     return MotionExtraction(
