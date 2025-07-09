@@ -64,7 +64,5 @@ SLEEP_CLASS_LABEL = 0  # The class label for sleep in the dataset
 WAKE_CLASS_LABEL = 1  # The class label for wake in the dataset
 EXCLUDED_SUBJECTS_DREAMT = [
     f"S0{num:02d}" for num in range(1, 100)
-] # For testing purposes
-EXCLUDED_SUBJECTS_WALCH = [
-    "7749105", "8258170", "5383425"
-]
+]  # For testing purposes
+EXCLUDED_SUBJECTS_WALCH = ["7749105", "8258170", "5383425"]
