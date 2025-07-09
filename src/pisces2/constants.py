@@ -25,7 +25,6 @@ PSG_MAPPING_DREAMT = {
     "N3": 3,
     "R": 5,
 }
-
 PSG_STAGING_LEGEND = {
     "Mask": PSG_MASK,
     "Wake": 0,
@@ -38,7 +37,7 @@ PSG_CLASS_TO_NAME = {
     PSG_MASK: "Mask",
     0: "Wake",
     1: "Light",  # N1 and N2 are combined into Light
-    2: "Deep",   # N3 is considered Deep
+    2: "Deep",  # N3 is considered Deep
     3: "REM",
 }
 
@@ -60,6 +59,5 @@ PSG_MAPPING_WLDR = {
     3: 2,  # N3 => Deep
     5: 3,  # REM
 }
-
 SLEEP_CLASS_LABEL = 0  # The class label for sleep in the dataset
 WAKE_CLASS_LABEL = 1  # The class label for wake in the dataset
