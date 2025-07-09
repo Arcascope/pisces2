@@ -25,7 +25,6 @@ PSG_MAPPING_DREAMT = {
     "N3": 3,
     "R": 5,
 }
-
 PSG_STAGING_LEGEND = {
     "Mask": PSG_MASK,
     "Wake": 0,
