@@ -2,8 +2,10 @@ import os
 import sys
 import numpy as np
 import pandas as pd
+import seaborn as sns
 from .constants import *
 import matplotlib.pyplot as plt
+from collections import defaultdict
 from .data_sets import rescale_spectrogram
 
 
@@ -622,10 +624,10 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
                 np.mean(overall_acc), color=color, linestyle=linestyle, alpha=alpha
             )
 
-        sleep_acc = np.concatenate([m["sleep_accuracy"] for m in all_metrics])
-        wake_acc = np.concatenate([m["wake_accuracy"] for m in all_metrics])
-        f1_scores = np.concatenate([m["f1_score"] for m in all_metrics])
-        overall_acc = np.concatenate([m["overall_accuracy"] for m in all_metrics])
+        sleep_acc = np.array([m["sleep_accuracy"] for m in all_metrics])
+        wake_acc = np.array([m["wake_accuracy"] for m in all_metrics])
+        f1_scores = np.array([m["f1_score"] for m in all_metrics])
+        overall_acc = np.array([m["overall_accuracy"] for m in all_metrics])
 
         axes[0, 0].set_xlabel("Sleep Accuracy")
         axes[0, 0].set_ylabel("Count")
