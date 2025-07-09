@@ -383,6 +383,7 @@ def plot_subject_results(subject_id,
                          num_classes: int,
                          class_names: list,
                          save_path=None,
+                         dataset_name=None,
                          ):
     """Create time series plots for a single subject."""
     current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -493,7 +494,10 @@ def plot_subject_results(subject_id,
             axes[5].grid(True, alpha=0.3)
     
     axes[-1].set_xlabel('Time (s)', fontsize=10)
-    plt.suptitle(f'Sleep Analysis - Subject {subject_id}', fontsize=14)
+    title = f'Sleep Analysis - Subject {subject_id}'
+    if dataset_name:
+        title += f' (Dataset: {dataset_name})'
+    plt.suptitle(title, fontsize=14)
     plt.tight_layout()
     
     if save_path:
@@ -508,29 +512,57 @@ def plot_performance_histograms(all_metrics,
                                 class_names,
                                 save_path=None):
     """Create histograms of performance metrics across all cross-validation folds."""
+    # Group metrics by dataset
+    metrics_by_dataset = defaultdict(list)
+    for m in all_metrics:
+        dataset_name = m.get('dataset', 'unknown')
+        metrics_by_dataset[dataset_name].append(m)
+    
+    dataset_colors = sns.color_palette("husl", len(metrics_by_dataset))  # Generate distinct colors for datasets
+    dataset_color_map = {dataset: color for dataset, color in zip(metrics_by_dataset.keys(), dataset_colors)}
+    
     if num_classes == 2:
         # Binary classification histograms
         fig, axes = plt.subplots(2, 2, figsize=(12, 10))
         
-        sleep_acc = [m['sleep_accuracy'] for m in all_metrics]
-        wake_acc = [m['wake_accuracy'] for m in all_metrics]
-        f1_scores = [m['f1_score'] for m in all_metrics]
-        overall_acc = [m['overall_accuracy'] for m in all_metrics]
         bins_to_use = np.linspace(0, 1, 15)
         
-        axes[0, 0].hist(sleep_acc, bins=bins_to_use, alpha=0.7, color='blue', edgecolor='black')
+        for dataset_name, metrics in metrics_by_dataset.items():
+            sleep_acc = [m['sleep_accuracy'] for m in metrics]
+            wake_acc = [m['wake_accuracy'] for m in metrics]
+            f1_scores = [m['f1_score'] for m in metrics]
+            overall_acc = [m['overall_accuracy'] for m in metrics]
+            color = dataset_color_map[dataset_name]
+            
+            dataset_label = f"{dataset_name} mean {np.mean(overall_acc):.2f} ± {np.std(overall_acc):.2f}"
+            axes[0, 0].hist(sleep_acc, bins=bins_to_use, alpha=0.5, color=color, edgecolor='black', label=dataset_label)
+            axes[0, 1].hist(wake_acc, bins=bins_to_use, alpha=0.5, color=color, edgecolor='black', label=dataset_label)
+            axes[1, 0].hist(f1_scores, bins=bins_to_use, alpha=0.5, color=color, edgecolor='black', label=dataset_label)
+            axes[1, 1].hist(overall_acc, bins=bins_to_use, alpha=0.5, color=color, edgecolor='black', label=dataset_label)
+
+            # plot the mean as a vertical dashed line at 60% opacity
+            alpha = 0.6
+            linestyle = '--'
+            axes[0, 0].axvline(np.mean(sleep_acc), color=color, linestyle=linestyle, alpha=alpha)
+            axes[0, 1].axvline(np.mean(wake_acc), color=color, linestyle=linestyle, alpha=alpha)
+            axes[1, 0].axvline(np.mean(f1_scores), color=color, linestyle=linestyle, alpha=alpha)
+            axes[1, 1].axvline(np.mean(overall_acc), color=color, linestyle=linestyle, alpha=alpha)
+
+        sleep_acc = np.concatenate([m['sleep_accuracy'] for m in all_metrics])
+        wake_acc = np.concatenate([m['wake_accuracy'] for m in all_metrics])
+        f1_scores = np.concatenate([m['f1_score'] for m in all_metrics])
+        overall_acc = np.concatenate([m['overall_accuracy'] for m in all_metrics])
+        
         axes[0, 0].set_xlabel('Sleep Accuracy')
         axes[0, 0].set_ylabel('Count')
         axes[0, 0].set_title(f'Sleep Accuracy Distribution\nMean: {np.mean(sleep_acc):.3f} ± {np.std(sleep_acc):.3f}')
         axes[0, 0].grid(True, alpha=0.3)
-        
-        axes[0, 1].hist(wake_acc, bins=bins_to_use, alpha=0.7, color='orange', edgecolor='black')
+
         axes[0, 1].set_xlabel('Wake Accuracy')
         axes[0, 1].set_ylabel('Count')
         axes[0, 1].set_title(f'Wake Accuracy Distribution\nMean: {np.mean(wake_acc):.3f} ± {np.std(wake_acc):.3f}')
         axes[0, 1].grid(True, alpha=0.3)
         
-        axes[1, 0].hist(f1_scores, bins=bins_to_use, alpha=0.7, color='green', edgecolor='black')
         axes[1, 0].set_xlabel('F1 Score')
         axes[1, 0].set_ylabel('Count')
         axes[1, 0].set_title(f'F1 Score Distribution\nMean: {np.mean(f1_scores):.3f} ± {np.std(f1_scores):.3f}')
@@ -541,6 +573,9 @@ def plot_performance_histograms(all_metrics,
         axes[1, 1].set_ylabel('Count')
         axes[1, 1].set_title(f'Overall Accuracy Distribution\nMean: {np.mean(overall_acc):.3f} ± {np.std(overall_acc):.3f}')
         axes[1, 1].grid(True, alpha=0.3)
+        
+        for ax in axes.flatten():
+            ax.legend(loc='upper right')
     else:
         # Multi-class histograms
         n_metrics = 1 + len(class_names)
@@ -553,28 +588,39 @@ def plot_performance_histograms(all_metrics,
         bins_to_use = np.linspace(0, 1, 15)
         
         # Overall accuracy
-        overall_acc = [m['overall_accuracy'] for m in all_metrics]
-        axes[0].hist(overall_acc, bins=bins_to_use, alpha=0.7, color='black', edgecolor='black')
+        for dataset_name, metrics in metrics_by_dataset.items():
+            overall_acc = [m['overall_accuracy'] for m in metrics]
+            color = dataset_color_map[dataset_name]
+            dataset_label = f"{dataset_name} mean {np.mean(overall_acc):.2f} ± {np.std(overall_acc):.2f}"
+            axes[0].hist(overall_acc, bins=bins_to_use, alpha=0.5, color=color, edgecolor='black', label=dataset_label)
+            axes[0].axvline(np.mean(overall_acc), color=color, linestyle='--', alpha=0.6)
+
+        overall_acc = np.concatenate([m['overall_accuracy'] for m in all_metrics])
         axes[0].set_xlabel('Overall Accuracy')
         axes[0].set_ylabel('Count')
-        axes[0].set_title(f'Overall Accuracy\nMean: {np.mean(overall_acc):.3f} ± {np.std(overall_acc):.3f}')
+        axes[0].set_title(f'Overall Accuracy Distribution\nMean: {np.mean(overall_acc):.3f} ± {np.std(overall_acc):.3f}')
         axes[0].grid(True, alpha=0.3)
         
         # Per-class accuracies
-        colors = ['yellow', 'lightblue', 'darkblue', 'red']
-        for i, (class_name, color) in enumerate(zip(class_names, colors)):
+        for i, class_name in enumerate(class_names):
             metric_key = f'{class_name.lower()}_accuracy'
-            class_acc = [m[metric_key] for m in all_metrics]
-            
-            axes[i+1].hist(class_acc, bins=bins_to_use, alpha=0.7, color=color, edgecolor='black')
+            for dataset_name, metrics in metrics_by_dataset.items():
+                class_acc = [m[metric_key] for m in metrics]
+                color = dataset_color_map[dataset_name]
+                dataset_label = f"{dataset_name} mean {np.mean(class_acc):.2f} ± {np.std(class_acc):.2f}"
+                axes[i+1].hist(class_acc, bins=bins_to_use, alpha=0.5, color=color, edgecolor='black', label=dataset_label)
+
             axes[i+1].set_xlabel(f'{class_name} Accuracy')
             axes[i+1].set_ylabel('Count')
-            axes[i+1].set_title(f'{class_name} Accuracy\nMean: {np.mean(class_acc):.3f} ± {np.std(class_acc):.3f}')
+            axes[i+1].set_title(f'{class_name} Accuracy Distribution')
             axes[i+1].grid(True, alpha=0.3)
         
         # Hide unused subplots
         for i in range(n_metrics, len(axes)):
             axes[i].set_visible(False)
+        
+        for ax in axes[:n_metrics]:
+            ax.legend(loc='upper right')
     
     plt.suptitle('Cross-Validation Performance Metrics', fontsize=14)
     plt.tight_layout()
