@@ -799,10 +799,21 @@ def psg_to_sleep_wake(
 
 def psg_to_wldr(
     psg_data: pd.DataFrame,
+    psg_col: str = PSG_COL,  # column in psg_data to mask
+    psg_mask: int = PSG_MASK,  # value used to mask PSG data
+    mapping_dict: Dict[str, int] = PSG_MAPPING_WLDR,
 ) -> pd.DataFrame:
-    psg_data[PSG_COL] = (
-        psg_data[PSG_COL].map(PSG_TO_WLDR_DREAMT).fillna(PSG_MASK).astype(int)
-    )
+    """
+    Convert PSG data to Wake Light Deep REM labels.
+    - Wake => Wake
+    - (1, 2) N1, N2 => Light
+    - (3) N3 => Deep
+    - (5) REM => REM
+    - PSG_MASK => PSG_MASK (masked data)
+    Assumes that PSG data has been masked.
+    """
+
+    psg_data[psg_col] = psg_data[psg_col].map(mapping_dict).fillna(psg_mask).astype(int)
     return psg_data
 
 
@@ -959,7 +970,9 @@ def align_labels(
                     mapped_labels[mask & non_masked_labels], minlength=num_classes
                 )
                 aligned_labels.append(np.argmax(label_counts))
-            elif (insert_time := np.searchsorted(psg_times, ft)) < len(psg_times):
+            elif (insert_time := np.searchsorted(psg_times, ft, side="right")) < len(
+                psg_times
+            ):
                 # If no labels, take the label at the next time point
                 next_label = mapped_labels[insert_time]
                 aligned_labels.append(next_label if next_label != PSG_MASK else -1)
