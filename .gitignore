@@ -3,3 +3,4 @@ src/pisces2/__pycache__/
 data/*
 .DS_Store
 figures/*
+scripts/sleep_wake_results_multi/
