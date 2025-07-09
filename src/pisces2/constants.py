@@ -23,7 +23,7 @@ PSG_MAPPING_DREAMT = {
     "N1": 1,
     "N2": 2,
     "N3": 3,
-    "R": 4,
+    "R": 5,
 }
 
 SLEEP_CLASS_LABEL = 0  # The class label for sleep in the dataset
