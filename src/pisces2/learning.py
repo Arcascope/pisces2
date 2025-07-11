@@ -7,8 +7,8 @@ from datetime import datetime
 from typing import List, Tuple, Dict
 from .data_sets import DataSetObject
 from .utils import get_git_commit_hash
-from .constants import PSG_CLASS_TO_NAME
 from sklearn.metrics import f1_score, confusion_matrix, accuracy_score
+from .constants import PSG_CLASS_TO_NAME, SLEEP_CLASS_LABEL, WAKE_CLASS_LABEL
 
 
 class MaskedMetrics:
@@ -167,8 +167,12 @@ class MaskedMetrics:
 
 
 def find_optimal_threshold(
-    y_true, y_pred_logits, target_metric="sleep", target_value=0.95, num_classes=2
-):
+    y_true: np.ndarray,
+    y_pred_logits: np.ndarray,
+    target_class: int,
+    target_value: float = 0.95,
+    num_classes: int = 2,
+) -> float | None:
     """Find threshold that achieves target performance on specified metric (binary only)."""
     if num_classes != 2:
         return None  # Not applicable for multi-class
@@ -180,9 +184,6 @@ def find_optimal_threshold(
     mask = y_true != -1
     y_true_filtered = y_true[mask]
     y_pred_filtered = y_pred_prob[mask]
-
-    # Define which class we're optimizing for
-    target_class = 1 if target_metric == "sleep" else 0
 
     # Try different thresholds
     thresholds = np.linspace(0.01, 0.99, 299)
@@ -207,8 +208,33 @@ def find_optimal_threshold(
     return best_threshold
 
 
-def evaluate_model(model, X_test, y_test, num_classes, class_names, threshold=0.5):
+def print_metrics(metrics: Dict[str, float | np.ndarray]):
+    """Pretty print metrics, handle confusion matrix nicely."""
+    metrics_to_print = {}
+    for k, v in metrics.items():
+        if k == "confusion_matrix" and isinstance(v, np.ndarray):
+            print("\nConfusion Matrix:")
+            print(v)
+            metrics_to_print[k] = v.tolist()
+        elif isinstance(v, np.ndarray):
+            metrics_to_print[k] = v.tolist()
+        else:
+            metrics_to_print[k] = v
+    print(json.dumps(metrics_to_print, indent=2))
+
+
+def evaluate_model(
+    model: tf.keras.Model,
+    X_test: np.ndarray,
+    y_test: np.ndarray,
+    class_info: Dict[int, str],  # {class_index: class_name}
+    threshold: float = 0.5,
+    sleep_class_label: int = SLEEP_CLASS_LABEL,
+    wake_class_label: int = WAKE_CLASS_LABEL,
+) -> Tuple[Dict[str, float | np.ndarray], np.ndarray]:
     """Evaluate model performance."""
+    num_classes = len(class_info)
+    class_names = list(class_info.values())
     # Get predictions (logits)
     y_pred_logits = model.predict(X_test, verbose=0)
 
@@ -229,10 +255,10 @@ def evaluate_model(model, X_test, y_test, num_classes, class_names, threshold=0.
         y_pred_filtered = y_pred_binary[mask]
 
         # Calculate metrics
-        sleep_mask = y_true_filtered == 1
-        wake_mask = y_true_filtered == 0
+        sleep_mask = y_true_filtered == sleep_class_label
+        wake_mask = y_true_filtered == wake_class_label
 
-        metrics = {
+        metrics: Dict[str, float | np.ndarray] = {
             "sleep_accuracy": (
                 np.mean(y_pred_filtered[sleep_mask] == y_true_filtered[sleep_mask])
                 if np.sum(sleep_mask) > 0
@@ -261,7 +287,7 @@ def evaluate_model(model, X_test, y_test, num_classes, class_names, threshold=0.
         y_true_filtered = y_test_flat[mask].astype(int)
         y_pred_filtered = y_pred_class_flat[mask]
 
-        metrics = {
+        metrics: Dict[str, float | np.ndarray] = {
             "overall_accuracy": (
                 accuracy_score(y_true_filtered, y_pred_filtered)
                 if len(y_true_filtered) > 0
@@ -287,7 +313,7 @@ def evaluate_model(model, X_test, y_test, num_classes, class_names, threshold=0.
             )
             metrics["confusion_matrix"] = cm
 
-    print(json.dumps(metrics, indent=2))
+    print_metrics(metrics)
 
     return metrics, y_pred_prob
 
