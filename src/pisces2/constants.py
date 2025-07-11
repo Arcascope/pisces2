@@ -6,13 +6,15 @@ X_COL = "ACC_X"  # The name of the X-axis accelerometer column
 Y_COL = "ACC_Y"  # The name of the Y-axis accelerometer column
 Z_COL = "ACC_Z"  # The name of the Z-axis accelerometer column
 DELTA_T_COL = "DELTA_T"  # The name of the delta time column in the data files
-ACC_G_FACTOR = (
-    1 / 64
+WALCH_ACC_G_FACTOR = 1.0
+DREAMT_ACC_G_FACTOR = (
+    1.0 / 64.0
 )  # The factor to convert accelerometer data to g's, assuming 64Hz sampling rate
 PSG_DT = 30  # seconds
 ACC_HZ = 50  # Hz, the expected sampling frequency of the accelerometer data
+FRACTION_OF_PSG = 0.75  # Fraction of PSG data to consider for accelerometer data
 MINIMUM_ACCEL_SAMPLES_PER_PSG = (
-    ACC_HZ * PSG_DT * 0.75
+    ACC_HZ * PSG_DT * FRACTION_OF_PSG
 )  # Minimum number of accelerometer samples per PSG file
 PSG_MASK = -1  # Mask value for PSG data, used to indicate missing or invalid data
 PSG_COL = "PSG"  # The name of the PSG column in the data files

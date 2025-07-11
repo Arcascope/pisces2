@@ -44,6 +44,47 @@ def plot_accelerometer_data_summary(
     original_psg_dt=PSG_DT,
     expected_psg_dt=PSG_DT,
 ):
+    """
+        Plot a summary of accelerometer and PSG data for a subject.
+        This function creates a series of subplots to visualize raw and resampled accelerometer data, as well as raw and resampled PSG data.
+        It also includes the norm and jerk calculations, their spectrograms, and delta time plots for both accelerometer and PSG data.
+    Parameters:
+        - raw_accelerometer_data: DataFrame containing raw accelerometer data.
+        - raw_accelerometer_data_delta_t: DataFrame containing delta time for raw accelerometer data.
+        - resampled_accelerometer_data: DataFrame containing resampled accelerometer data.
+        - resampled_accelerometer_data_delta_t: DataFrame containing delta time for resampled accelerometer data.
+        - raw_psg_data: DataFrame containing raw PSG data.
+        - raw_psg_data_delta_t: DataFrame containing delta time for raw PSG data.
+        - sleep_wake_psg_data: DataFrame containing sleep/wake PSG data.
+        - sleep_wake_psg_data_delta_t: DataFrame containing delta time for sleep/wake PSG data.
+        - norm: Array of norm values calculated from the accelerometer data.
+        - jerk: Array of jerk values calculated from the accelerometer data.
+        - freq_norm: Frequencies for the norm spectrogram.
+        - t_norm: Time vector for the norm spectrogram.
+        - Sxx_norm: Spectrogram of the norm values.
+        - freq_jerk: Frequencies for the jerk spectrogram.
+        - t_jerk: Time vector for the jerk spectrogram.
+        - Sxx_jerk: Spectrogram of the jerk values.
+        - mksize: Marker size for the plots.
+        - original_frequency_accel: Original sampling frequency of the accelerometer data.
+        - expected_frequency_accel: Expected sampling frequency of the resampled accelerometer data.
+        - figsize: Size of the figure for the plots.
+        - save_fig: Boolean indicating whether to save the figure.
+        - show_fig: Boolean indicating whether to display the figure.
+        - fig_name: Name of the file to save the figure.
+        - timestamp_col: Name of the timestamp column in the DataFrame.
+        - x_col: Name of the X-axis column in the DataFrame.
+        - y_col: Name of the Y-axis column in the DataFrame.
+        - z_col: Name of the Z-axis column in the DataFrame.
+        - delta_t_col: Name of the delta time column in the DataFrame.
+        - psg_col: Name of the PSG column in the DataFrame.
+        - sleep_class_label: Label for the sleep class in the PSG data.
+        - wake_class_label: Label for the wake class in the PSG data.
+        - original_psg_dt: Original delta time for the PSG data.
+        - expected_psg_dt: Expected delta time for the resampled PSG data.
+    Returns:
+        - None: Displays or saves the figure with the plots.
+    """
     fig, axs = plt.subplots(14, 1, figsize=figsize, sharex=True)
 
     # Raw accelerometer data
@@ -370,6 +411,251 @@ def plot_accelerometer_data_summary(
         fig.savefig(fig_name, bbox_inches="tight", dpi=350)
         print(f"Figure saved as {fig_name}")
 
+    if show_fig:
+        plt.show()
+
+    plt.close(fig)
+
+
+def plot_smoothing_effects(
+    resampled_accelerometer_data_no_smoothing,
+    motion_result_no_smoothing,
+    resampled_accelerometer_data_smoothing,
+    motion_result_smoothing,
+    subject_id,
+    fig_save_location,
+    save_fig=True,
+    show_fig=False,
+):
+    """
+    Plot the effects of smoothing on motion extraction.
+
+    Parameters:
+    -----------
+    resampled_accelerometer_data_no_smoothing : pd.DataFrame
+        Accelerometer data without smoothing
+    motion_result_no_smoothing : dict
+        Motion analysis results without smoothing
+    resampled_accelerometer_data_smoothing : pd.DataFrame
+        Accelerometer data with smoothing
+    motion_result_smoothing : dict
+        Motion analysis results with smoothing
+    subject_id : str
+        Subject identifier
+    fig_save_location : str
+        Directory to save the figure
+    save_fig : bool, optional
+        Whether to save the figure (default: True)
+    show_fig : bool, optional
+        Whether to display the figure (default: False)
+    """
+    fig, axs = plt.subplots(6, 2, figsize=(12 * 2, 2 * 4), sharex=True)
+
+    # Left column - No smoothing
+    axs[0, 0].plot(
+        resampled_accelerometer_data_no_smoothing[TIMESTAMP_COL],
+        resampled_accelerometer_data_no_smoothing[X_COL],
+        label="X",
+        alpha=0.7,
+    )
+    axs[0, 0].plot(
+        resampled_accelerometer_data_no_smoothing[TIMESTAMP_COL],
+        resampled_accelerometer_data_no_smoothing[Y_COL],
+        label="Y",
+        alpha=0.7,
+    )
+    axs[0, 0].plot(
+        resampled_accelerometer_data_no_smoothing[TIMESTAMP_COL],
+        resampled_accelerometer_data_no_smoothing[Z_COL],
+        label="Z",
+        alpha=0.7,
+    )
+    axs[0, 0].set_title("Accelerometer resampling without smoothing")
+    axs[0, 0].set_ylabel("Acceleration (g)")
+    axs[0, 0].legend()
+
+    # Full spectrogram
+    axs[1, 0].pcolormesh(
+        motion_result_no_smoothing["t_spec"],
+        motion_result_no_smoothing["f_full"],
+        motion_result_no_smoothing["p_full"],
+        shading="gouraud",
+        cmap="YlOrBr_r",
+    )
+    axs[1, 0].set_ylabel("Frequency (Hz)")
+    axs[1, 0].set_xlabel("Time (s)")
+    axs[1, 0].set_title("Full Spectrogram")
+
+    # HR spectrogram
+    axs[2, 0].pcolormesh(
+        motion_result_no_smoothing["t_spec"],
+        motion_result_no_smoothing["f_hr"],
+        motion_result_no_smoothing["p_hr"],
+        shading="gouraud",
+        cmap="YlOrBr_r",
+    )
+    axs[2, 0].set_ylabel("Frequency (Hz)")
+    axs[2, 0].set_xlabel("Time (s)")
+    axs[2, 0].set_title("HR Spectrogram")
+
+    # HR spectrogram + found peaks
+    axs[3, 0].pcolormesh(
+        motion_result_no_smoothing["t_spec"],
+        motion_result_no_smoothing["f_hr"],
+        motion_result_no_smoothing["p_hr"],
+        shading="gouraud",
+        cmap="YlOrBr_r",
+    )
+    axs[3, 0].scatter(
+        motion_result_no_smoothing["t_spec"],
+        motion_result_no_smoothing["HR_smooth"] / 60,  # Convert to Hz
+        c="deepskyblue",
+        s=10,
+        label="HR Peaks",
+        alpha=0.5,
+    )
+    axs[3, 0].set_ylabel("Frequency (Hz)")
+    axs[3, 0].set_xlabel("Time (s)")
+    axs[3, 0].set_title("HR Spectrogram + Peaks")
+
+    # BR spectrogram
+    axs[4, 0].pcolormesh(
+        motion_result_no_smoothing["t_spec"],
+        motion_result_no_smoothing["f_breathing"],
+        motion_result_no_smoothing["p_breathing"],
+        shading="gouraud",
+        cmap="YlOrBr_r",
+    )
+    axs[4, 0].set_ylabel("Frequency (Hz)")
+    axs[4, 0].set_xlabel("Time (s)")
+    axs[4, 0].set_title("BR Spectrogram")
+
+    # BR spectrogram + found peaks
+    axs[5, 0].pcolormesh(
+        motion_result_no_smoothing["t_spec"],
+        motion_result_no_smoothing["f_breathing"],
+        motion_result_no_smoothing["p_breathing"],
+        shading="gouraud",
+        cmap="YlOrBr_r",
+    )
+    axs[5, 0].scatter(
+        motion_result_no_smoothing["t_spec"],
+        motion_result_no_smoothing["BR_smooth"] / 60,  # Convert to Hz
+        c="deepskyblue",
+        s=10,
+        label="BR Peaks",
+        alpha=0.5,
+    )
+    axs[5, 0].set_ylabel("Frequency (Hz)")
+    axs[5, 0].set_xlabel("Time (s)")
+    axs[5, 0].set_title("BR Spectrogram + Peaks")
+
+    # Right column - With smoothing
+    axs[0, 1].plot(
+        resampled_accelerometer_data_smoothing[TIMESTAMP_COL],
+        resampled_accelerometer_data_smoothing[X_COL],
+        label="X",
+        alpha=0.7,
+    )
+    axs[0, 1].plot(
+        resampled_accelerometer_data_smoothing[TIMESTAMP_COL],
+        resampled_accelerometer_data_smoothing[Y_COL],
+        label="Y",
+        alpha=0.7,
+    )
+    axs[0, 1].plot(
+        resampled_accelerometer_data_smoothing[TIMESTAMP_COL],
+        resampled_accelerometer_data_smoothing[Z_COL],
+        label="Z",
+        alpha=0.7,
+    )
+    axs[0, 1].set_title("Accelerometer resampling with smoothing")
+    axs[0, 1].set_xlabel("Time (s)")
+    axs[0, 1].set_ylabel("Acceleration (g)")
+    axs[0, 1].legend()
+
+    # Full spectrogram
+    axs[1, 1].pcolormesh(
+        motion_result_smoothing["t_spec"],
+        motion_result_smoothing["f_full"],
+        motion_result_smoothing["p_full"],
+        shading="gouraud",
+        cmap="YlOrBr_r",
+    )
+    axs[1, 1].set_ylabel("Frequency (Hz)")
+    axs[1, 1].set_xlabel("Time (s)")
+    axs[1, 1].set_title("Full Spectrogram")
+
+    # HR spectrogram
+    axs[2, 1].pcolormesh(
+        motion_result_smoothing["t_spec"],
+        motion_result_smoothing["f_hr"],
+        motion_result_smoothing["p_hr"],
+        shading="gouraud",
+        cmap="YlOrBr_r",
+    )
+    axs[2, 1].set_ylabel("Frequency (Hz)")
+    axs[2, 1].set_xlabel("Time (s)")
+    axs[2, 1].set_title("HR Spectrogram")
+
+    # HR spectrogram + found peaks
+    axs[3, 1].pcolormesh(
+        motion_result_smoothing["t_spec"],
+        motion_result_smoothing["f_hr"],
+        motion_result_smoothing["p_hr"],
+        shading="gouraud",
+        cmap="YlOrBr_r",
+    )
+    axs[3, 1].scatter(
+        motion_result_smoothing["t_spec"],
+        motion_result_smoothing["HR_smooth"] / 60,  # Convert to Hz
+        c="deepskyblue",
+        s=10,
+        label="HR Peaks",
+        alpha=0.5,
+    )
+    axs[3, 1].set_ylabel("Frequency (Hz)")
+    axs[3, 1].set_xlabel("Time (s)")
+    axs[3, 1].set_title("HR Spectrogram + Peaks")
+
+    # BR spectrogram
+    axs[4, 1].pcolormesh(
+        motion_result_smoothing["t_spec"],
+        motion_result_smoothing["f_breathing"],
+        motion_result_smoothing["p_breathing"],
+        shading="gouraud",
+        cmap="YlOrBr_r",
+    )
+    axs[4, 1].set_ylabel("Frequency (Hz)")
+    axs[4, 1].set_xlabel("Time (s)")
+    axs[4, 1].set_title("BR Spectrogram")
+
+    # BR spectrogram + found peaks
+    axs[5, 1].pcolormesh(
+        motion_result_smoothing["t_spec"],
+        motion_result_smoothing["f_breathing"],
+        motion_result_smoothing["p_breathing"],
+        shading="gouraud",
+        cmap="YlOrBr_r",
+    )
+    axs[5, 1].scatter(
+        motion_result_smoothing["t_spec"],
+        motion_result_smoothing["BR_smooth"] / 60,  # Convert to Hz
+        c="deepskyblue",
+        s=10,
+        label="BR Peaks",
+        alpha=0.5,
+    )
+    axs[5, 1].set_ylabel("Frequency (Hz)")
+    axs[5, 1].set_xlabel("Time (s)")
+    axs[5, 1].set_title("BR Spectrogram + Peaks")
+
+    plt.tight_layout()
+
+    if save_fig:
+        plt.savefig(
+            f"{fig_save_location}/subject_{subject_id}_smoothing_effects.png", dpi=350
+        )
     if show_fig:
         plt.show()
 
