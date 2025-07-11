@@ -16,10 +16,25 @@ import tensorflow as tf
 import pisces2.data_sets as pds
 import pisces2.learning as plearn
 import pisces2.plotting as plotting
+from pisces2.constants import WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL
 
 # Global configuration
 NUM_CLASSES = 2  # Wake, Sleep (can be changed to 4 for full stages)
 CLASS_NAMES = {4: ["Wake", "Light", "Deep", "REM"], 2: ["Wake", "Sleep"]}[NUM_CLASSES]
+CLASS_INFO = {
+    4: {
+        0: "Wake",
+        1: "Light",
+        2: "Deep",
+        3: "REM",
+    },
+    2: {
+        WAKE_CLASS_LABEL: "Wake",
+        SLEEP_CLASS_LABEL: "Sleep",
+    },
+}[
+    NUM_CLASSES
+]  # {class_index: class_name}
 
 CLASS_WEIGHTS = {4: [0.25] * 4, 2: [9.0, 1.0]}[  # equal weights, to fine-tune per split
     NUM_CLASSES
@@ -63,13 +78,20 @@ def get_acc_g_factor(data_set_name):
 
 class SleepClassifier:
 
-    def __init__(self, datasets: List[pds.DataSetObject], output_dir, run_metadata):
+    def __init__(
+        self,
+        datasets: List[pds.DataSetObject],
+        output_dir,
+        run_metadata,
+        sleep_class_label: int = SLEEP_CLASS_LABEL,
+    ):
         self.datasets = datasets  # List of datasets
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(exist_ok=True, parents=True)
         self.cache_dir = self.output_dir / "cache"
         self.cache_dir.mkdir(exist_ok=True)
         self.run_metadata = run_metadata
+        self.sleep_class_label = sleep_class_label
 
     def extract_all_features_multi_dataset(
         self,
@@ -551,7 +573,7 @@ class SleepClassifier:
                 optimal_threshold = plearn.find_optimal_threshold(
                     y_train.flatten(),
                     y_train_pred_logits.flatten(),
-                    target_metric="sleep",
+                    target_class=self.sleep_class_label,
                     target_value=0.95,
                 )
                 print(f"Optimal threshold: {optimal_threshold:.3f}")
@@ -563,8 +585,7 @@ class SleepClassifier:
                 model,
                 X_test[None, ...],
                 y_test,
-                NUM_CLASSES,
-                CLASS_NAMES,
+                CLASS_INFO,
                 optimal_threshold,
             )
 
@@ -832,19 +853,42 @@ if __name__ == "__main__":
     }
     # For debugging purposes, we can ignore most of the subjects
     # so the pipeline runs faster
-    # dreamt_ignored = [f"S0{i:02d}" for i in range(1, 100)]
-    # walch_ignored = [
-    #     "46343", "759667", "781756", "844359", "1066528", "1360686",
-    #     "1449548", "1455390", "1818471", "2598705", "2638030", "3509524",
-    #     "3997827", "4018081", "4314139", "4426783", "5132496", "5383425",
-    #     "5498603", "5797046", "6220552", "7749105", "8000685", "8173033",
-    #     "8258170", "8530312", "8686948", "8692923",
-    #     # "9106476", "9618981", "9961348"
-    # ]
-    # dataset_ignore_ids = {
-    #     "walch_et_al": walch_ignored,
-    #     "dreamt": dreamt_ignored,
-    # }
+    dreamt_ignored = [f"S0{i:02d}" for i in range(1, 100)]
+    walch_ignored = [
+        "46343",
+        "759667",
+        "781756",
+        "844359",
+        "1066528",
+        "1360686",
+        "1449548",
+        "1455390",
+        "1818471",
+        "2598705",
+        "2638030",
+        "3509524",
+        "3997827",
+        "4018081",
+        "4314139",
+        "4426783",
+        "5132496",
+        "5383425",
+        "5498603",
+        "5797046",
+        "6220552",
+        "7749105",
+        "8000685",
+        "8173033",
+        "8258170",
+        "8530312",
+        "8686948",
+        "8692923",
+        # "9106476", "9618981", "9961348"
+    ]
+    dataset_ignore_ids = {
+        "walch_et_al": walch_ignored,
+        "dreamt": dreamt_ignored,
+    }
 
     # Or you can specify specific subjects:
     # dataset_subject_ids = {
