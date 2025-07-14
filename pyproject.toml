@@ -7,7 +7,7 @@ name = "pisces2"
 dynamic = ["version"]
 description = 'Tools for Sleep Classification'
 readme = "README.md"
-requires-python = "<=3.12"
+requires-python = ">=3.12"
 license = "MIT"
 keywords = []
 authors = [
@@ -18,11 +18,7 @@ authors = [
 classifiers = [
   "Development Status :: 4 - Beta",
   "Programming Language :: Python",
-  "Programming Language :: Python :: 3.8",
-  "Programming Language :: Python :: 3.9",
-  "Programming Language :: Python :: 3.10",
-  "Programming Language :: Python :: 3.11",
-  "Programming Language :: Python :: 3.12dea",
+  "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: Implementation :: CPython",
   "Programming Language :: Python :: Implementation :: PyPy",
 ]
@@ -47,9 +43,7 @@ Source = "https://github.com/Arcascope/pisces2"
 path = "src/pisces2/__about__.py"
 
 [tool.hatch.envs.types]
-extra-dependencies = [
-  "mypy>=1.0.0",
-]
+extra-dependencies = ["mypy>=1.0.0"]
 [tool.hatch.envs.types.scripts]
 check = "mypy --install-types --non-interactive {args:src/pisces2 tests}"
 
@@ -57,17 +51,11 @@ check = "mypy --install-types --non-interactive {args:src/pisces2 tests}"
 source_pkgs = ["pisces2", "tests"]
 branch = true
 parallel = true
-omit = [
-  "src/pisces2/__about__.py",
-]
+omit = ["src/pisces2/__about__.py"]
 
 [tool.coverage.paths]
 pisces2 = ["src/pisces2", "*/pisces2/src/pisces2"]
 tests = ["tests", "*/pisces2/tests"]
 
 [tool.coverage.report]
-exclude_lines = [
-  "no cov",
-  "if __name__ == .__main__.:",
-  "if TYPE_CHECKING:",
-]
+exclude_lines = ["no cov", "if __name__ == .__main__.:", "if TYPE_CHECKING:"]
