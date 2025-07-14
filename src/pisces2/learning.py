@@ -216,8 +216,6 @@ def print_metrics(metrics: Dict[str, float | np.ndarray]):
             print("\nConfusion Matrix:")
             print(v)
             metrics_to_print[k] = v.tolist()
-        elif isinstance(v, np.ndarray):
-            metrics_to_print[k] = v.tolist()
         else:
             metrics_to_print[k] = v
     print(json.dumps(metrics_to_print, indent=2))
