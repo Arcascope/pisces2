@@ -55,7 +55,8 @@ CLASS_WEIGHTS = {
     # 4: [.25] * 4,  # equal weights, to fine-tune per split
     # tuned weights based on class accuracy, to balance the class outcome.
     4: [0.25 * 1.52 / x for x in [0.67, 0.37, 0.33, 0.15]],
-    3: [0.33] * 3,  # equal weights for 3 classes
+    # 3: [0.33] * 3,  # equal weights for 3 classes
+    3: [0.33 * 1.205 / x for x in [0.23, 0.43, 0.545]],
     2: [9.0, 1.0]
 }[NUM_CLASSES]
 
