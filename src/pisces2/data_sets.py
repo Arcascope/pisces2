@@ -876,15 +876,15 @@ def extract_motion(
 
     num_class_resolved_psg: np.ndarray
     if num_classes == 2:
-        psg_to_sleep_wake(
+        num_class_resolved_psg = psg_to_sleep_wake(
             masked_psg_data,
             sleep_class_label=sleep_class,
             wake_class_label=wake_class,
         )
     elif num_classes == 3:
-        psg_to_wnr(masked_psg_data)
+        num_class_resolved_psg = psg_to_wnr(masked_psg_data)
     elif num_classes == 4:
-        psg_to_wldr(masked_psg_data)
+        num_class_resolved_psg = psg_to_wldr(masked_psg_data)
     else:
         raise ValueError(
             f"Unsupported number of classes: {num_classes}. "
