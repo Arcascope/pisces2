@@ -720,13 +720,15 @@ def align_trim(
     end_time = min(
         accelerometer_data[timestamp_col].iloc[-1], psg_data[timestamp_col].iloc[-1]
     )
-
-    accelerometer_data = accelerometer_data[
-        (accelerometer_data[timestamp_col] >= start_time)
-        & (accelerometer_data[timestamp_col] <= end_time)
-    ]
     psg_data = psg_data[
         (psg_data[timestamp_col] >= start_time) & (psg_data[timestamp_col] <= end_time)
+    ]
+    psg_start_time = psg_data[timestamp_col].iloc[0]
+    psg_end_time = psg_data[timestamp_col].iloc[-1]
+
+    accelerometer_data = accelerometer_data[
+        (accelerometer_data[timestamp_col] >= psg_start_time)
+        & (accelerometer_data[timestamp_col] <= psg_end_time)
     ]
 
     return accelerometer_data, psg_data
