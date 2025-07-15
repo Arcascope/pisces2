@@ -397,7 +397,7 @@ class SleepClassifier:
         gc.collect()
 
         training_metrics = [plearn.MaskedMetrics.masked_accuracy]
-        if NUM_CLASSES == 4:
+        if NUM_CLASSES > 2:
             # Add per-class accuracy metrics for multi-class
             for idx in range(NUM_CLASSES):
                 training_metrics.append(plearn.MaskedMetrics.get_class_accuracy(idx))
