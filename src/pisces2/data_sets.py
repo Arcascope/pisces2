@@ -766,7 +766,7 @@ def align_labels(
     psg_times -= psg_times[0]  # Normalize to start at 0
     t_spec -= t_spec[0]  # Normalize feature times to start at 0
     t_spec_dt = t_spec[1] - t_spec[0]
-    aligned_labels = np.full_like(t_spec, fill_value=pds.PSG_MASK, dtype=int)
+    aligned_labels = np.full_like(t_spec, fill_value=PSG_MASK, dtype=int)
     if psg_dt % t_spec_dt == 0:
         n_repeat = psg_dt // t_spec_dt
         print(f"PSG dt {psg_dt}={n_repeat} * {t_spec_dt}, aligning labels by repeating {n_repeat}x")
