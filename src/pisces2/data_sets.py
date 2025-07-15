@@ -562,6 +562,47 @@ def mask_data(
     return psg_data
 
 
+def psg_map(
+    psg_data: pd.DataFrame,
+    mapping_dict: Dict[str, int],
+    psg_col: str = PSG_COL,  # column in psg_data to mask
+    psg_mask: int = PSG_MASK,  # value used to mask PSG data
+) -> pd.DataFrame:
+    """
+    Convert PSG data to Wake Light Deep REM labels.
+    - Wake => Wake
+    - (1, 2) N1, N2 => Light
+    - (3) N3 => Deep
+    - (5) REM => REM
+    - PSG_MASK => PSG_MASK (masked data)
+    Assumes that PSG data has been masked.
+    """
+    psg_data[psg_col] = psg_data[psg_col].map(mapping_dict).fillna(psg_mask).astype(int)
+    return psg_data
+
+def psg_to_wnr(
+    psg_data: pd.DataFrame,
+    psg_col: str = PSG_COL,  # column in psg_data to mask
+    psg_mask: int = PSG_MASK,  # value used to mask PSG data
+    mapping_dict: Dict[str, int] = PSG_MAPPING_WNR,
+) -> pd.DataFrame:
+    """
+    Convert PSG data to Wake Light Deep REM labels.
+    - Wake => Wake
+    - (1, 2) N1, N2 => Light
+    - (3) N3 => Deep
+    - (5) REM => REM
+    - PSG_MASK => PSG_MASK (masked data)
+    Assumes that PSG data has been masked.
+    """
+    return psg_map(
+        psg_data,
+        mapping_dict=mapping_dict,
+        psg_col=psg_col,
+        psg_mask=psg_mask,
+    )
+
+
 def psg_to_wldr(
     psg_data: pd.DataFrame,
     psg_col: str = PSG_COL,  # column in psg_data to mask
@@ -577,9 +618,12 @@ def psg_to_wldr(
     - PSG_MASK => PSG_MASK (masked data)
     Assumes that PSG data has been masked.
     """
-
-    psg_data[psg_col] = psg_data[psg_col].map(mapping_dict).fillna(psg_mask).astype(int)
-    return psg_data
+    return psg_map(
+        psg_data,
+        mapping_dict=mapping_dict,
+        psg_col=psg_col,
+        psg_mask=psg_mask,
+    )
 
 
 def psg_to_sleep_wake(
@@ -602,26 +646,6 @@ def psg_to_sleep_wake(
     return psg_data
 
 
-def psg_to_wldr(
-    psg_data: pd.DataFrame,
-    psg_col: str = PSG_COL,  # column in psg_data to mask
-    psg_mask: int = PSG_MASK,  # value used to mask PSG data
-    mapping_dict: Dict[str, int] = PSG_MAPPING_WLDR,
-) -> pd.DataFrame:
-    """
-    Convert PSG data to Wake Light Deep REM labels.
-    - Wake => Wake
-    - (1, 2) N1, N2 => Light
-    - (3) N3 => Deep
-    - (5) REM => REM
-    - PSG_MASK => PSG_MASK (masked data)
-    Assumes that PSG data has been masked.
-    """
-
-    psg_data[psg_col] = psg_data[psg_col].map(mapping_dict).fillna(psg_mask).astype(int)
-    return psg_data
-
-
 def map_psg_to_numeric_dreamt(
     psg_raw: pd.DataFrame,
     psg_col: str = PSG_COL,
@@ -631,8 +655,12 @@ def map_psg_to_numeric_dreamt(
     """
     Map the PSG data to numeric values.
     """
-    psg_raw[psg_col] = psg_raw[psg_col].map(mapping_dict).fillna(psg_mask).astype(int)
-    return psg_raw
+    return psg_map(
+        psg_raw,
+        mapping_dict=mapping_dict,
+        psg_col=psg_col,
+        psg_mask=psg_mask,
+    )
 
 
 def compute_motion_rates(
@@ -846,15 +874,22 @@ def extract_motion(
         else trimmed_psg_data
     )
 
-    num_class_resolved_psg = (
+    num_class_resolved_psg: np.ndarray
+    if num_classes == 2:
         psg_to_sleep_wake(
             masked_psg_data,
             sleep_class_label=sleep_class,
             wake_class_label=wake_class,
         )
-        if num_classes == 2
-        else psg_to_wldr(masked_psg_data)
-    )
+    elif num_classes == 3:
+        psg_to_wnr(masked_psg_data)
+    elif num_classes == 4:
+        psg_to_wldr(masked_psg_data)
+    else:
+        raise ValueError(
+            f"Unsupported number of classes: {num_classes}. "
+            "Supported values are 2 (Sleep/Wake), 3 (Wake/Non-REM/REM), and 4 (Wake/Light/Deep/REM)."
+        )
 
     scored_psg = np.sum(num_class_resolved_psg[PSG_COL] >= 0)
     klasses, counts = np.unique_counts(num_class_resolved_psg[PSG_COL])
