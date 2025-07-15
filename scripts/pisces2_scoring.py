@@ -24,9 +24,10 @@ import pisces2.plotting as plotting
 from pisces2.constants import WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL, TIMESTAMP_COL, X_COL, Y_COL, Z_COL, PSG_COL
 
 # Global configuration
-NUM_CLASSES = 4  # Wake, Sleep (can be changed to 4 for full stages)
+NUM_CLASSES = 3  # Wake, Sleep (can be changed to 4 for full stages)
 CLASS_NAMES = {
     4: ['Wake', 'Light', 'Deep', 'REM'],
+    3: ['Wake', 'Non-REM', 'REM'],
     2: ['Wake', 'Sleep']
 }[NUM_CLASSES]
 
@@ -36,6 +37,11 @@ CLASS_INFO = {
         1: "Light",
         2: "Deep",
         3: "REM",
+    },
+    3: {
+        0: "Wake",
+        1: "Non-REM",
+        2: "REM",
     },
     2: {
         WAKE_CLASS_LABEL: "Wake",
@@ -49,6 +55,7 @@ CLASS_WEIGHTS = {
     # 4: [.25] * 4,  # equal weights, to fine-tune per split
     # tuned weights based on class accuracy, to balance the class outcome.
     4: [0.25 * 1.52 / x for x in [0.67, 0.37, 0.33, 0.15]],
+    3: [0.33] * 3,  # equal weights for 3 classes
     2: [9.0, 1.0]
 }[NUM_CLASSES]
 
