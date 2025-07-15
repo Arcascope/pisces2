@@ -34,7 +34,7 @@ class MaskedMetrics:
             num_valid = tf.reduce_sum(true_class)
             return tf.reduce_sum(masked_correct) / num_valid
 
-        class_accuracy.__name__ = f"{PSG_CLASS_TO_NAME[class_idx]}_acc"
+        class_accuracy.__name__ = f"{class_idx}_{PSG_CLASS_TO_NAME[class_idx]}_acc"
         return class_accuracy
 
     @staticmethod
@@ -215,7 +215,6 @@ def print_metrics(metrics: Dict[str, float | np.ndarray]):
         if k == "confusion_matrix" and isinstance(v, np.ndarray):
             print("\nConfusion Matrix:")
             print(v)
-            metrics_to_print[k] = v.tolist()
         else:
             metrics_to_print[k] = v
     print(json.dumps(metrics_to_print, indent=2))
