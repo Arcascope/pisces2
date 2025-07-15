@@ -76,7 +76,7 @@ ACC_G = {
     "dreamt": 1/64,  # g factor for Dreamt dataset
 }
 
-BALANCE_WEIGHTS = False 
+BALANCE_WEIGHTS = True
 
 def get_base_freq(data_set_name):
     for key in BASE_FREQUENCY:
@@ -885,6 +885,8 @@ def run_multi_dataset_analysis(dataset_configs: List[Tuple[str, str]],
         print(f"Results saved to: {classifier.output_dir}")
         print(f"Number of subjects analyzed: {len(cv_results)}")
         print(f"Datasets combined: {[ds.name for ds in datasets]}")
+        print("Focal Alpha:", plearn.MaskedMetrics.focal_alpha)
+        print(f"Balance weights: {BALANCE_WEIGHTS}")
         
         # Print summary statistics
         print("\nSummary Statistics:")
