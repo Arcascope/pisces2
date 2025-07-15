@@ -720,6 +720,7 @@ def plot_subject_results(
     true_psg: np.ndarray,
     num_classes: int,
     class_names: list,
+    optimal_threshold=None,
     save_path=None,
     dataset_name=None,
 ):
@@ -818,6 +819,17 @@ def plot_subject_results(
                 label="PSG Label",
             )
             axes[4].legend(loc="upper right")
+        if optimal_threshold is not None:
+            axes[4].axhline(optimal_threshold,
+                            color='tab:orange',
+                            linestyle='--',
+                            linewidth=1.5,
+                            label='Training set best threshold')
+            axes[4].step(feature_times,
+                         y_pred_prob > optimal_threshold,
+                         where='post',
+                         color='orange', linewidth=1.5, label='Prediction')
+            axes[4].legend(loc='upper right')
     else:
         # Multi-class: stacked probability plot
         colors = ["yellow", "lightblue", "darkblue", "red"]
