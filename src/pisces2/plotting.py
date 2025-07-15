@@ -897,7 +897,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
     # Group metrics by dataset
     metrics_by_dataset = defaultdict(list)
     for m in all_metrics:
-        dataset_name = m.get("dataset", "unknown")
+        dataset_name = m.get("test_dataset", "unknown")
         metrics_by_dataset[dataset_name].append(m)
 
     dataset_colors = sns.color_palette(
@@ -1037,7 +1037,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
                 np.mean(overall_acc), color=color, linestyle="--", alpha=0.6
             )
 
-        overall_acc = np.concatenate([m["overall_accuracy"] for m in all_metrics])
+        overall_acc = np.array([m["overall_accuracy"] for m in all_metrics])
         axes[0].set_xlabel("Overall Accuracy")
         axes[0].set_ylabel("Count")
         axes[0].set_title(
