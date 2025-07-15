@@ -59,7 +59,18 @@ PSG_MAPPING_WLDR = {
     1: 1,  # N1 => Light
     2: 1,  # N2 => Light
     3: 2,  # N3 => Deep
+    4: 2,  # N4 => Deep
     5: 3,  # REM
+}
+
+PSG_MAPPING_WNR = {
+    PSG_MASK: PSG_MASK,
+    0: 0,  # Wake
+    1: 1,  # N1 => Non-rem
+    2: 1,  # N2 => Non-rem
+    3: 1,  # N3 => Non-rem
+    4: 1,  # N4 => Non-rem
+    5: 2,  # REM
 }
 SLEEP_CLASS_LABEL = 0  # The class label for sleep in the dataset
 WAKE_CLASS_LABEL = 1  # The class label for wake in the dataset

@@ -32,6 +32,7 @@ dependencies = [
   "tensorflow",
   "seaborn",
   "tqdm",
+  "psutil",
 ]
 
 [project.urls]

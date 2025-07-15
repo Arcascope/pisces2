@@ -523,13 +523,15 @@ def align_trim(
     end_time = min(
         accelerometer_data[timestamp_col].iloc[-1], psg_data[timestamp_col].iloc[-1]
     )
-
-    accelerometer_data = accelerometer_data[
-        (accelerometer_data[timestamp_col] >= start_time)
-        & (accelerometer_data[timestamp_col] <= end_time)
-    ]
     psg_data = psg_data[
         (psg_data[timestamp_col] >= start_time) & (psg_data[timestamp_col] <= end_time)
+    ]
+    psg_start_time = psg_data[timestamp_col].iloc[0]
+    psg_end_time = psg_data[timestamp_col].iloc[-1]
+
+    accelerometer_data = accelerometer_data[
+        (accelerometer_data[timestamp_col] >= psg_start_time)
+        & (accelerometer_data[timestamp_col] <= psg_end_time)
     ]
 
     return accelerometer_data, psg_data
@@ -560,6 +562,47 @@ def mask_data(
     return psg_data
 
 
+def psg_map(
+    psg_data: pd.DataFrame,
+    mapping_dict: Dict[str, int],
+    psg_col: str = PSG_COL,  # column in psg_data to mask
+    psg_mask: int = PSG_MASK,  # value used to mask PSG data
+) -> pd.DataFrame:
+    """
+    Convert PSG data to Wake Light Deep REM labels.
+    - Wake => Wake
+    - (1, 2) N1, N2 => Light
+    - (3) N3 => Deep
+    - (5) REM => REM
+    - PSG_MASK => PSG_MASK (masked data)
+    Assumes that PSG data has been masked.
+    """
+    psg_data[psg_col] = psg_data[psg_col].map(mapping_dict).fillna(psg_mask).astype(int)
+    return psg_data
+
+def psg_to_wnr(
+    psg_data: pd.DataFrame,
+    psg_col: str = PSG_COL,  # column in psg_data to mask
+    psg_mask: int = PSG_MASK,  # value used to mask PSG data
+    mapping_dict: Dict[str, int] = PSG_MAPPING_WNR,
+) -> pd.DataFrame:
+    """
+    Convert PSG data to Wake Light Deep REM labels.
+    - Wake => Wake
+    - (1, 2) N1, N2 => Light
+    - (3) N3 => Deep
+    - (5) REM => REM
+    - PSG_MASK => PSG_MASK (masked data)
+    Assumes that PSG data has been masked.
+    """
+    return psg_map(
+        psg_data,
+        mapping_dict=mapping_dict,
+        psg_col=psg_col,
+        psg_mask=psg_mask,
+    )
+
+
 def psg_to_wldr(
     psg_data: pd.DataFrame,
     psg_col: str = PSG_COL,  # column in psg_data to mask
@@ -575,9 +618,12 @@ def psg_to_wldr(
     - PSG_MASK => PSG_MASK (masked data)
     Assumes that PSG data has been masked.
     """
-
-    psg_data[psg_col] = psg_data[psg_col].map(mapping_dict).fillna(psg_mask).astype(int)
-    return psg_data
+    return psg_map(
+        psg_data,
+        mapping_dict=mapping_dict,
+        psg_col=psg_col,
+        psg_mask=psg_mask,
+    )
 
 
 def psg_to_sleep_wake(
@@ -600,26 +646,6 @@ def psg_to_sleep_wake(
     return psg_data
 
 
-def psg_to_wldr(
-    psg_data: pd.DataFrame,
-    psg_col: str = PSG_COL,  # column in psg_data to mask
-    psg_mask: int = PSG_MASK,  # value used to mask PSG data
-    mapping_dict: Dict[str, int] = PSG_MAPPING_WLDR,
-) -> pd.DataFrame:
-    """
-    Convert PSG data to Wake Light Deep REM labels.
-    - Wake => Wake
-    - (1, 2) N1, N2 => Light
-    - (3) N3 => Deep
-    - (5) REM => REM
-    - PSG_MASK => PSG_MASK (masked data)
-    Assumes that PSG data has been masked.
-    """
-
-    psg_data[psg_col] = psg_data[psg_col].map(mapping_dict).fillna(psg_mask).astype(int)
-    return psg_data
-
-
 def map_psg_to_numeric_dreamt(
     psg_raw: pd.DataFrame,
     psg_col: str = PSG_COL,
@@ -629,8 +655,12 @@ def map_psg_to_numeric_dreamt(
     """
     Map the PSG data to numeric values.
     """
-    psg_raw[psg_col] = psg_raw[psg_col].map(mapping_dict).fillna(psg_mask).astype(int)
-    return psg_raw
+    return psg_map(
+        psg_raw,
+        mapping_dict=mapping_dict,
+        psg_col=psg_col,
+        psg_mask=psg_mask,
+    )
 
 
 def compute_motion_rates(
@@ -760,39 +790,41 @@ def align_labels(
     mapped_labels = num_class_resolved_psg[PSG_COL].to_numpy()
 
     non_masked_labels = mapped_labels != PSG_MASK
-    for idx, ft in enumerate(t_spec):
-        # See how many PSG labels are between the current feature time and the next one, if idx is < end
-        if idx < len(t_spec) - 1:
-            next_ft = t_spec[idx + 1]
-            # Find the indices of PSG labels that fall within this range
-            mask = (psg_times >= ft) & (psg_times < next_ft)
-            # print("Feature time:", ft, "Next time:", next_ft, "# Mask:", sum(mask))
-            if np.any(mask):
-                # If there are any labels, take the most common one
-                label_counts = np.bincount(
-                    mapped_labels[mask & non_masked_labels], minlength=num_classes
-                )
-                aligned_labels.append(np.argmax(label_counts))
-            elif (insert_time := np.searchsorted(psg_times, ft, side="right")) < len(
-                psg_times
-            ):
-                # If no labels, take the label at the next time point
-                next_label = mapped_labels[insert_time]
-                aligned_labels.append(next_label if next_label != PSG_MASK else -1)
+    psg_dt = psg_times[1] - psg_times[0]
+    psg_times -= psg_times[0]  # Normalize to start at 0
+    t_spec -= t_spec[0]  # Normalize feature times to start at 0
+    t_spec_dt = t_spec[1] - t_spec[0]
+    aligned_labels = np.full_like(t_spec, fill_value=PSG_MASK, dtype=int)
+    if psg_dt % t_spec_dt == 0:
+        n_repeat = psg_dt // t_spec_dt
+        print(f"PSG dt {psg_dt}={n_repeat} * {t_spec_dt}, aligning labels by repeating {n_repeat}x")
+        aligned_labels = np.repeat(mapped_labels, n_repeat)
+        aligned_labels = aligned_labels[:len(t_spec)]  # Trim to match feature length, repeat might not be exactly divisible
+    else:
+        for idx, ft in enumerate(t_spec):
+            # See how many PSG labels are between the current feature time and the next one, if idx is < end
+            if idx < len(t_spec) - 1:
+                next_ft = t_spec[idx + 1]
+                # Find the indices of PSG labels that fall within this range
+                mask = (psg_times >= ft) & (psg_times < next_ft)
+                if np.any(mask):
+                    # If there are any labels, take the most common one
+                    label_counts = np.bincount(mapped_labels[mask & non_masked_labels], minlength=NUM_CLASSES)
+                    aligned_labels[idx] = np.argmax(label_counts)
+                elif (insert_time := np.searchsorted(psg_times, ft, side='right')) < len(psg_times):
+                    # If no labels, take the label at the next time point
+                    next_label = mapped_labels[insert_time]
+                    aligned_labels[idx] = next_label
             else:
-                # If no labels, append -1 (masked)
-                aligned_labels.append(-1)
-        else:
-            # For the last feature time, take the tail
-            mask = psg_times >= ft
-            if np.any(mask):
-                label_counts = np.bincount(
-                    mapped_labels[mask & non_masked_labels], minlength=num_classes
-                )
-                aligned_labels.append(np.argmax(label_counts))
-            else:
-                aligned_labels.append(-1)
-    return np.array(aligned_labels, dtype=int)
+                # For the last feature time, take the tail
+                mask = (psg_times >= ft)
+                if np.any(mask):
+                    label_counts = np.bincount(mapped_labels[mask & non_masked_labels], minlength=NUM_CLASSES)
+                    aligned_labels[idx] = np.argmax(label_counts)
+                elif (insert_time := np.searchsorted(psg_times, ft, side='right')) < len(psg_times):
+                    next_label = mapped_labels[insert_time]
+                    aligned_labels[idx] = next_label
+    return aligned_labels
 
 
 @dataclass
@@ -842,15 +874,22 @@ def extract_motion(
         else trimmed_psg_data
     )
 
-    num_class_resolved_psg = (
-        psg_to_sleep_wake(
+    num_class_resolved_psg: np.ndarray
+    if num_classes == 2:
+        num_class_resolved_psg = psg_to_sleep_wake(
             masked_psg_data,
             sleep_class_label=sleep_class,
             wake_class_label=wake_class,
         )
-        if num_classes == 2
-        else psg_to_wldr(masked_psg_data)
-    )
+    elif num_classes == 3:
+        num_class_resolved_psg = psg_to_wnr(masked_psg_data)
+    elif num_classes == 4:
+        num_class_resolved_psg = psg_to_wldr(masked_psg_data)
+    else:
+        raise ValueError(
+            f"Unsupported number of classes: {num_classes}. "
+            "Supported values are 2 (Sleep/Wake), 3 (Wake/Non-REM/REM), and 4 (Wake/Light/Deep/REM)."
+        )
 
     scored_psg = np.sum(num_class_resolved_psg[PSG_COL] >= 0)
     klasses, counts = np.unique_counts(num_class_resolved_psg[PSG_COL])

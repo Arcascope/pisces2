@@ -34,7 +34,7 @@ class MaskedMetrics:
             num_valid = tf.reduce_sum(true_class)
             return tf.reduce_sum(masked_correct) / num_valid
 
-        class_accuracy.__name__ = f"{PSG_CLASS_TO_NAME[class_idx]}_acc"
+        class_accuracy.__name__ = f"{class_idx}_{PSG_CLASS_TO_NAME[class_idx]}_acc"
         return class_accuracy
 
     @staticmethod
@@ -215,7 +215,6 @@ def print_metrics(metrics: Dict[str, float | np.ndarray]):
         if k == "confusion_matrix" and isinstance(v, np.ndarray):
             print("\nConfusion Matrix:")
             print(v)
-            metrics_to_print[k] = v.tolist()
         else:
             metrics_to_print[k] = v
     print(json.dumps(metrics_to_print, indent=2))
@@ -320,8 +319,10 @@ def main_pipeline(
     datasets: List[DataSetObject],
     sleep_classifier_class,
     num_classes: int,
+    focal_alpha: List[float],
     dataset_ignore_ids: Dict[str, List[str]] = None,
     results_base_dir: Path = None,
+    feature_cache_dir: Path = None,
 ):
     """Main pipeline execution for multiple datasets."""
     # Build output directory
@@ -332,6 +333,7 @@ def main_pipeline(
     else:
         results_dir = results_base_dir / "sleep_stage_results_multi"
     results_dir.mkdir(parents=True, exist_ok=True)
+
 
     # Get run metadata
     commit_hash = get_git_commit_hash()
@@ -353,18 +355,20 @@ def main_pipeline(
     }
 
     run_dir = results_dir / dataset_names_combined / f"{start_time}_{commit_hash}"
+    if feature_cache_dir is None:
+        feature_cache_dir = results_dir / dataset_names_combined / "all_features"
+    feature_cache_dir.mkdir(parents=True, exist_ok=True)
     classifier = sleep_classifier_class(
-        datasets, output_dir=run_dir, run_metadata=run_metadata
+        datasets, output_dir=run_dir, run_metadata=run_metadata,
+        feature_cache_dir=feature_cache_dir,
     )
 
     # Extract features
     print(f"Extracting features from {len(datasets)} datasets...")
-    all_features_cache = run_dir / "all_features"
 
     # Extract features for all subjects from all datasets
     all_features = classifier.extract_all_features_multi_dataset(
         dataset_ignore_ids=dataset_ignore_ids,
-        cache_dir=all_features_cache,
         sleep_class_label=1,
     )
 
@@ -378,6 +382,8 @@ def main_pipeline(
 
     # Run cross-validation
     print("\nRunning leave-one-out cross-validation...")
+    MaskedMetrics.num_classes = num_classes
+    MaskedMetrics.focal_alpha = focal_alpha
     cv_results = classifier.leave_one_out_cv(
         all_features, epochs=500, batch=8, initial_lr=5e-4
     )
@@ -397,8 +403,10 @@ def run_multi_dataset_analysis(
     dataset_configs: List[Tuple[str, str]],
     sleep_classifier_class,
     num_classes: int,
+    focal_alpha: List[float],
     dataset_ignore_ids: Dict[str, List[str]] = None,
     results_base_dir: Path = None,
+    feature_cache_dir: Path = None,
 ):
     """
     Run the complete multi-dataset sleep-wake analysis pipeline.
@@ -434,6 +442,8 @@ def run_multi_dataset_analysis(
             num_classes,
             dataset_ignore_ids=dataset_ignore_ids,
             results_base_dir=results_base_dir,
+            focal_alpha=focal_alpha,
+            feature_cache_dir=feature_cache_dir
         )
 
         print("\n" + "=" * 50)
