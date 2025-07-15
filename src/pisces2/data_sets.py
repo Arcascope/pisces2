@@ -762,39 +762,41 @@ def align_labels(
     mapped_labels = num_class_resolved_psg[PSG_COL].to_numpy()
 
     non_masked_labels = mapped_labels != PSG_MASK
-    for idx, ft in enumerate(t_spec):
-        # See how many PSG labels are between the current feature time and the next one, if idx is < end
-        if idx < len(t_spec) - 1:
-            next_ft = t_spec[idx + 1]
-            # Find the indices of PSG labels that fall within this range
-            mask = (psg_times >= ft) & (psg_times < next_ft)
-            # print("Feature time:", ft, "Next time:", next_ft, "# Mask:", sum(mask))
-            if np.any(mask):
-                # If there are any labels, take the most common one
-                label_counts = np.bincount(
-                    mapped_labels[mask & non_masked_labels], minlength=num_classes
-                )
-                aligned_labels.append(np.argmax(label_counts))
-            elif (insert_time := np.searchsorted(psg_times, ft, side="right")) < len(
-                psg_times
-            ):
-                # If no labels, take the label at the next time point
-                next_label = mapped_labels[insert_time]
-                aligned_labels.append(next_label if next_label != PSG_MASK else -1)
+    psg_dt = psg_times[1] - psg_times[0]
+    psg_times -= psg_times[0]  # Normalize to start at 0
+    t_spec -= t_spec[0]  # Normalize feature times to start at 0
+    t_spec_dt = t_spec[1] - t_spec[0]
+    aligned_labels = np.full_like(t_spec, fill_value=pds.PSG_MASK, dtype=int)
+    if psg_dt % t_spec_dt == 0:
+        n_repeat = psg_dt // t_spec_dt
+        print(f"PSG dt {psg_dt}={n_repeat} * {t_spec_dt}, aligning labels by repeating {n_repeat}x")
+        aligned_labels = np.repeat(mapped_labels, n_repeat)
+        aligned_labels = aligned_labels[:len(t_spec)]  # Trim to match feature length, repeat might not be exactly divisible
+    else:
+        for idx, ft in enumerate(t_spec):
+            # See how many PSG labels are between the current feature time and the next one, if idx is < end
+            if idx < len(t_spec) - 1:
+                next_ft = t_spec[idx + 1]
+                # Find the indices of PSG labels that fall within this range
+                mask = (psg_times >= ft) & (psg_times < next_ft)
+                if np.any(mask):
+                    # If there are any labels, take the most common one
+                    label_counts = np.bincount(mapped_labels[mask & non_masked_labels], minlength=NUM_CLASSES)
+                    aligned_labels[idx] = np.argmax(label_counts)
+                elif (insert_time := np.searchsorted(psg_times, ft, side='right')) < len(psg_times):
+                    # If no labels, take the label at the next time point
+                    next_label = mapped_labels[insert_time]
+                    aligned_labels[idx] = next_label
             else:
-                # If no labels, append -1 (masked)
-                aligned_labels.append(-1)
-        else:
-            # For the last feature time, take the tail
-            mask = psg_times >= ft
-            if np.any(mask):
-                label_counts = np.bincount(
-                    mapped_labels[mask & non_masked_labels], minlength=num_classes
-                )
-                aligned_labels.append(np.argmax(label_counts))
-            else:
-                aligned_labels.append(-1)
-    return np.array(aligned_labels, dtype=int)
+                # For the last feature time, take the tail
+                mask = (psg_times >= ft)
+                if np.any(mask):
+                    label_counts = np.bincount(mapped_labels[mask & non_masked_labels], minlength=NUM_CLASSES)
+                    aligned_labels[idx] = np.argmax(label_counts)
+                elif (insert_time := np.searchsorted(psg_times, ft, side='right')) < len(psg_times):
+                    next_label = mapped_labels[insert_time]
+                    aligned_labels[idx] = next_label
+    return aligned_labels
 
 
 @dataclass

@@ -320,6 +320,7 @@ def main_pipeline(
     datasets: List[DataSetObject],
     sleep_classifier_class,
     num_classes: int,
+    focal_alpha: List[float],
     dataset_ignore_ids: Dict[str, List[str]] = None,
     results_base_dir: Path = None,
 ):
@@ -378,6 +379,8 @@ def main_pipeline(
 
     # Run cross-validation
     print("\nRunning leave-one-out cross-validation...")
+    MaskedMetrics.num_classes = num_classes
+    MaskedMetrics.focal_alpha = focal_alpha
     cv_results = classifier.leave_one_out_cv(
         all_features, epochs=500, batch=8, initial_lr=5e-4
     )
@@ -397,6 +400,7 @@ def run_multi_dataset_analysis(
     dataset_configs: List[Tuple[str, str]],
     sleep_classifier_class,
     num_classes: int,
+    focal_alpha: List[float],
     dataset_ignore_ids: Dict[str, List[str]] = None,
     results_base_dir: Path = None,
 ):
@@ -408,6 +412,8 @@ def run_multi_dataset_analysis(
         dataset_subject_ids: Optional dict mapping dataset names to lists of subject IDs to use
     """
     datasets = []
+
+
 
     # Load all datasets
     for dataset_name, data_dir in dataset_configs:
@@ -434,6 +440,7 @@ def run_multi_dataset_analysis(
             num_classes,
             dataset_ignore_ids=dataset_ignore_ids,
             results_base_dir=results_base_dir,
+            focal_alpha=focal_alpha,
         )
 
         print("\n" + "=" * 50)
