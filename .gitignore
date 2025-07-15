@@ -1,0 +1,6 @@
+*.pyc
+src/pisces2/__pycache__/
+data/*
+.DS_Store
+figures/*
+results/*
