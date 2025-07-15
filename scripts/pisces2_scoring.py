@@ -101,7 +101,7 @@ class SleepClassifier:
         datasets: List[pds.DataSetObject],
         output_dir,
         run_metadata,
-        consistent_cache_dir: str,  # New parameter for consistent caching
+        feature_cache_dir: str,
         sleep_class_label: int = SLEEP_CLASS_LABEL,
     ):
         self.datasets = datasets  # List of datasets
@@ -111,8 +111,8 @@ class SleepClassifier:
         self.cache_dir.mkdir(exist_ok=True)
         
         # Consistent cache directory for preprocessed features
-        if consistent_cache_dir:
-            self.features_cache_dir = Path(consistent_cache_dir)
+        if feature_cache_dir:
+            self.features_cache_dir = Path(feature_cache_dir)
         else:
             # Default to run-specific if not specified (backward compatibility)
             self.features_cache_dir = self.cache_dir
