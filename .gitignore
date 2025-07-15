@@ -4,3 +4,4 @@ data/*
 .DS_Store
 figures/*
 results/*
+!results/**/cv_results*.csv
