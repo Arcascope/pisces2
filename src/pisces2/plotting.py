@@ -720,6 +720,7 @@ def plot_subject_results(
     true_psg: np.ndarray,
     num_classes: int,
     class_names: list,
+    optimal_threshold=None,
     save_path=None,
     dataset_name=None,
 ):
@@ -818,6 +819,17 @@ def plot_subject_results(
                 label="PSG Label",
             )
             axes[4].legend(loc="upper right")
+        if optimal_threshold is not None:
+            axes[4].axhline(optimal_threshold,
+                            color='tab:orange',
+                            linestyle='--',
+                            linewidth=1.5,
+                            label='Training set best threshold')
+            axes[4].step(feature_times,
+                         y_pred_prob > optimal_threshold,
+                         where='post',
+                         color='orange', linewidth=1.5, label='Prediction')
+            axes[4].legend(loc='upper right')
     else:
         # Multi-class: stacked probability plot
         colors = ["yellow", "lightblue", "darkblue", "red"]
@@ -885,7 +897,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
     # Group metrics by dataset
     metrics_by_dataset = defaultdict(list)
     for m in all_metrics:
-        dataset_name = m.get("dataset", "unknown")
+        dataset_name = m.get("test_dataset", "unknown")
         metrics_by_dataset[dataset_name].append(m)
 
     dataset_colors = sns.color_palette(
@@ -1025,7 +1037,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
                 np.mean(overall_acc), color=color, linestyle="--", alpha=0.6
             )
 
-        overall_acc = np.concatenate([m["overall_accuracy"] for m in all_metrics])
+        overall_acc = np.array([m["overall_accuracy"] for m in all_metrics])
         axes[0].set_xlabel("Overall Accuracy")
         axes[0].set_ylabel("Count")
         axes[0].set_title(
