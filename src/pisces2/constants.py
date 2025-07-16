@@ -8,7 +8,6 @@ Z_COL = "ACC_Z"  # The name of the Z-axis accelerometer column
 DELTA_T_COL = "DELTA_T"  # The name of the delta time column in the data files
 WALCH_ACC_G_FACTOR = 1.0
 DREAMT_ACC_G_FACTOR = 1.0 / 64.0
-WALCH_ACC_G_FACTOR = 1.0
 PSG_DT = 30  # seconds
 ACC_HZ = 50  # Hz, the expected sampling frequency of the accelerometer data
 FRACTION_OF_PSG = 0.75  # Fraction of PSG data to consider for accelerometer data
