@@ -61,6 +61,7 @@ PSG_MAPPING_WLDR = {
     4: 2,  # N4 => Deep
     5: 3,  # REM
 }
+
 PSG_MAPPING_WNR = {
     PSG_MASK: PSG_MASK,
     0: 0,  # Wake
