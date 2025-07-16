@@ -165,6 +165,267 @@ class MaskedMetrics:
 
             return mean_loss
 
+import tensorflow as tf
+import numpy as np
+from typing import List, Optional, Tuple
+from dataclasses import dataclass
+
+@dataclass
+class AdaptiveFocalConfig:
+    """Configuration for adaptive focal loss with confusion matrix weighting."""
+    num_classes: int = 3
+    focal_alpha: List[float] = None
+    focal_gamma: float = 2.0
+    penalty_update_rule: str = "inverse_freq"  # "inverse_freq", "log", "power"
+    penalty_alpha: float = 1.0  # Power for power law rule
+    smoothing_epsilon: float = 1e-6
+    momentum: float = 0.9  # For penalty matrix momentum
+    penalty_clip_min: float = 0.1
+    penalty_clip_max: float = 10.0
+    
+    def __post_init__(self):
+        if self.focal_alpha is None:
+            self.focal_alpha = [1.0] * self.num_classes
+
+class AdaptiveFocalLoss:
+    """Adaptive focal loss with confusion matrix based penalty weighting."""
+    
+    def __init__(self, config: AdaptiveFocalConfig):
+        self.config = config
+        self.num_classes = config.num_classes
+        
+        # Initialize penalty matrix as identity (no bias initially)
+        self.penalty_matrix = tf.Variable(
+            tf.eye(self.num_classes, dtype=tf.float32),
+            trainable=False,
+            name="penalty_matrix"
+        )
+        
+        # Momentum buffer for penalty matrix
+        self.penalty_momentum = tf.Variable(
+            tf.zeros((self.num_classes, self.num_classes), dtype=tf.float32),
+            trainable=False,
+            name="penalty_momentum"
+        )
+        
+        # Track confusion matrix for updates
+        self.confusion_accumulator = tf.Variable(
+            tf.zeros((self.num_classes, self.num_classes), dtype=tf.float32),
+            trainable=False,
+            name="confusion_accumulator"
+        )
+        
+        # Counter for samples processed
+        self.sample_counter = tf.Variable(0, trainable=False, dtype=tf.int64)
+        
+    @tf.function
+    def compute_penalty_weights(self, confusion_matrix: tf.Tensor) -> tf.Tensor:
+        """Compute penalty weights from confusion matrix."""
+        # Normalize confusion matrix to get error probabilities
+        row_sums = tf.reduce_sum(confusion_matrix, axis=1, keepdims=True)
+        normalized_confusion = tf.where(
+            row_sums > 0,
+            confusion_matrix / (row_sums + self.config.smoothing_epsilon),
+            tf.zeros_like(confusion_matrix)
+        )
+        
+        # Apply penalty update rule
+        if self.config.penalty_update_rule == "inverse_freq":
+            # Higher penalty for less frequent errors
+            penalty_weights = 1.0 / (normalized_confusion + self.config.smoothing_epsilon)
+        elif self.config.penalty_update_rule == "log":
+            # Logarithmic penalty scaling
+            penalty_weights = -tf.math.log(normalized_confusion + self.config.smoothing_epsilon)
+        elif self.config.penalty_update_rule == "power":
+            # Power law penalty scaling
+            penalty_weights = tf.pow(
+                normalized_confusion + self.config.smoothing_epsilon,
+                -self.config.penalty_alpha
+            )
+        else:
+            raise ValueError(f"Unknown penalty update rule: {self.config.penalty_update_rule}")
+        
+        # Set diagonal to 1.0 (no penalty for correct predictions)
+        penalty_weights = tf.linalg.set_diag(penalty_weights, tf.ones(self.num_classes))
+        
+        # Clip penalty weights to prevent instability
+        penalty_weights = tf.clip_by_value(
+            penalty_weights,
+            self.config.penalty_clip_min,
+            self.config.penalty_clip_max
+        )
+        
+        return penalty_weights
+    
+    @tf.function
+    def update_penalty_matrix(self, y_true: tf.Tensor, y_pred_logits: tf.Tensor):
+        """Update penalty matrix based on current predictions."""
+        # Flatten inputs
+        y_true_flat = tf.reshape(y_true, [-1])
+        y_pred_logits_flat = tf.reshape(y_pred_logits, [-1, self.num_classes])
+        
+        # Create mask for valid labels
+        mask = tf.cast(tf.not_equal(y_true_flat, -1), tf.float32)
+        
+        # Get valid samples
+        valid_indices = tf.where(mask > 0)[:, 0]
+        y_true_valid = tf.gather(y_true_flat, valid_indices)
+        y_pred_logits_valid = tf.gather(y_pred_logits_flat, valid_indices)
+        
+        # Get predicted classes
+        y_pred_classes = tf.argmax(y_pred_logits_valid, axis=-1)
+        
+        # Update confusion matrix accumulator
+        y_true_valid = tf.cast(y_true_valid, tf.int32)
+        y_pred_classes = tf.cast(y_pred_classes, tf.int32)
+        
+        # Create confusion matrix update
+        confusion_update = tf.zeros((self.num_classes, self.num_classes), dtype=tf.float32)
+        if tf.size(y_true_valid) > 0:
+            confusion_indices = tf.stack([y_true_valid, y_pred_classes], axis=1)
+            confusion_update = tf.tensor_scatter_nd_add(
+                confusion_update,
+                confusion_indices,
+                tf.ones(tf.shape(y_true_valid), dtype=tf.float32)
+            )
+        
+        # Accumulate confusion matrix
+        self.confusion_accumulator.assign_add(confusion_update)
+        self.sample_counter.assign_add(tf.cast(tf.size(y_true_valid), tf.int64))
+    
+    @tf.function
+    def apply_penalty_update(self, min_samples: int = 1000):
+        """Apply penalty matrix update if enough samples have been processed."""
+        def update_penalties():
+            # Compute new penalty weights
+            new_penalty_weights = self.compute_penalty_weights(self.confusion_accumulator)
+            
+            # Apply momentum
+            momentum_update = (
+                self.config.momentum * self.penalty_momentum +
+                (1.0 - self.config.momentum) * (new_penalty_weights - self.penalty_matrix)
+            )
+            
+            # Update penalty matrix
+            self.penalty_matrix.assign_add(momentum_update)
+            self.penalty_momentum.assign(momentum_update)
+            
+            # Reset accumulators
+            self.confusion_accumulator.assign(tf.zeros_like(self.confusion_accumulator))
+            self.sample_counter.assign(0)
+        
+        tf.cond(
+            self.sample_counter >= min_samples,
+            update_penalties,
+            lambda: None
+        )
+    
+    @tf.function
+    def __call__(self, y_true: tf.Tensor, y_pred_logits: tf.Tensor) -> tf.Tensor:
+        """Compute adaptive focal loss with confusion matrix weighting."""
+        # Flatten inputs
+        y_true_flat = tf.reshape(y_true, [-1])
+        y_pred_logits_flat = tf.reshape(y_pred_logits, [-1, self.num_classes])
+        
+        # Create mask for valid labels
+        mask = tf.cast(tf.not_equal(y_true_flat, -1), tf.float32)
+        
+        # Replace -1 labels with 0 (will be masked out)
+        y_true_safe = tf.cast(y_true_flat, tf.int32)
+        y_true_safe = tf.clip_by_value(y_true_safe, 0, self.num_classes - 1)
+        
+        # Get softmax probabilities
+        y_pred_softmax = tf.nn.softmax(y_pred_logits_flat, axis=-1)
+        
+        # Convert true labels to one-hot
+        y_true_onehot = tf.one_hot(y_true_safe, self.num_classes, dtype=tf.float32)
+        
+        # Apply penalty matrix weighting
+        # P[i,j] * y_true[i] * log(y_pred[j])
+        penalty_weighted_loss = -tf.reduce_sum(
+            tf.expand_dims(y_true_onehot, -1) * 
+            tf.expand_dims(self.penalty_matrix, 0) * 
+            tf.expand_dims(tf.math.log(y_pred_softmax + 1e-7), 1),
+            axis=[1, 2]
+        )
+        
+        # Apply focal loss modifications
+        # Get probability of true class
+        p_t = tf.reduce_sum(y_pred_softmax * y_true_onehot, axis=-1)
+        p_t = tf.clip_by_value(p_t, 1e-7, 1.0 - 1e-7)
+        
+        # Get alpha values for true classes
+        alpha_tensor = tf.constant(self.config.focal_alpha, dtype=tf.float32)
+        alpha_t = tf.gather(alpha_tensor, y_true_safe)
+        
+        # Calculate focal weight
+        focal_weight = tf.pow(1.0 - p_t, self.config.focal_gamma)
+        
+        # Combine penalty weighting with focal loss
+        focal_loss = alpha_t * focal_weight * penalty_weighted_loss
+        
+        # Apply mask
+        masked_focal_loss = focal_loss * mask
+        
+        # Calculate mean loss over valid samples
+        num_valid = tf.reduce_sum(mask)
+        mean_loss = tf.cond(
+            num_valid > 0,
+            lambda: tf.reduce_sum(masked_focal_loss) / num_valid,
+            lambda: tf.constant(0.0)
+        )
+        
+        return mean_loss
+
+# Usage example and training loop integration
+class AdaptiveFocalTrainer:
+    """Training helper for adaptive focal loss."""
+    
+    def __init__(self, loss_fn: AdaptiveFocalLoss, update_frequency: int = 1000):
+        self.loss_fn = loss_fn
+        self.update_frequency = update_frequency
+        self.step_counter = 0
+    
+    def train_step(self, model, x_batch, y_batch, optimizer):
+        """Single training step with adaptive loss updates."""
+        with tf.GradientTape() as tape:
+            y_pred_logits = model(x_batch, training=True)
+            loss = self.loss_fn(y_batch, y_pred_logits)
+        
+        # Update confusion matrix tracking
+        self.loss_fn.update_penalty_matrix(y_batch, y_pred_logits)
+        
+        # Apply penalty updates periodically
+        if self.step_counter % self.update_frequency == 0:
+            self.loss_fn.apply_penalty_update()
+        
+        # Compute gradients and update model
+        gradients = tape.gradient(loss, model.trainable_variables)
+        optimizer.apply_gradients(zip(gradients, model.trainable_variables))
+        
+        self.step_counter += 1
+        return loss
+    
+    def get_current_penalty_matrix(self) -> np.ndarray:
+        """Get current penalty matrix for inspection."""
+        return self.loss_fn.penalty_matrix.numpy()
+
+# Example usage
+def create_adaptive_focal_loss(num_classes: int = 3) -> AdaptiveFocalLoss:
+    """Create an adaptive focal loss instance."""
+    config = AdaptiveFocalConfig(
+        num_classes=num_classes,
+        focal_alpha=[1., 1., 1.],
+        focal_gamma=2.0,
+        penalty_update_rule="inverse_freq",
+        smoothing_epsilon=1e-6,
+        momentum=0.9,
+        penalty_clip_min=0.1,
+        penalty_clip_max=10.0
+    )
+    
+    return AdaptiveFocalLoss(config)
+
 
 def find_optimal_threshold(
     y_true: np.ndarray,
@@ -323,6 +584,7 @@ def main_pipeline(
     dataset_ignore_ids: Dict[str, List[str]] = None,
     results_base_dir: Path = None,
     feature_cache_dir: Path = None,
+    adaptive_alpha_tuning: bool = False,
 ):
     """Main pipeline execution for multiple datasets."""
     # Build output directory
@@ -385,7 +647,8 @@ def main_pipeline(
     MaskedMetrics.num_classes = num_classes
     MaskedMetrics.focal_alpha = focal_alpha
     cv_results = classifier.leave_one_out_cv(
-        all_features, epochs=500, batch=8, initial_lr=5e-4
+        all_features, epochs=500, batch=8, initial_lr=5e-4,
+        adaptive_alpha_tuning=adaptive_alpha_tuning,
     )
 
     # Summarize results
@@ -407,6 +670,7 @@ def run_multi_dataset_analysis(
     dataset_ignore_ids: Dict[str, List[str]] = None,
     results_base_dir: Path = None,
     feature_cache_dir: Path = None,
+    adaptive_alpha_tuning: bool = False,
 ):
     """
     Run the complete multi-dataset sleep-wake analysis pipeline.
@@ -414,6 +678,13 @@ def run_multi_dataset_analysis(
     Args:
         dataset_configs: List of tuples (dataset_name, data_dir_path)
         dataset_subject_ids: Optional dict mapping dataset names to lists of subject IDs to use
+        sleep_classifier_class: Class implementing the sleep classifier
+        num_classes: Number of sleep stages (2 for sleep/wake, 3 for NREM/REM, 4 for full stages)
+        focal_alpha: List of focal alpha values for adaptive focal loss
+        dataset_ignore_ids: Optional dict mapping dataset names to lists of subject IDs to ignore
+        results_base_dir: Base directory to save results
+        feature_cache_dir: Directory to cache extracted features
+        adaptive_alpha_tuning: Whether to use adaptive alpha tuning for focal loss. This adds an additional training step to fine-tune the focal alpha values based on the confusion matrix of the model.
     """
     datasets = []
 
@@ -443,7 +714,8 @@ def run_multi_dataset_analysis(
             dataset_ignore_ids=dataset_ignore_ids,
             results_base_dir=results_base_dir,
             focal_alpha=focal_alpha,
-            feature_cache_dir=feature_cache_dir
+            feature_cache_dir=feature_cache_dir,
+            adaptive_alpha_tuning=adaptive_alpha_tuning,
         )
 
         print("\n" + "=" * 50)

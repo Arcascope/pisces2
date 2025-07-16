@@ -54,9 +54,9 @@ CLASS_WEIGHTS = {
     # 4: [.25] * 4,  # equal weights, to fine-tune per split
     # tuned weights based on class accuracy, to balance the class outcome.
     4: [0.25 * 1.52 / x for x in [0.67, 0.37, 0.33, 0.15]],
-    # 3: [0.33] * 3,  # equal weights for 3 classes
+    3: [1.0] * 3,  # equal weights for 3 classes
     # 3: [0.33 * 1.205 / x for x in [0.23, 0.43, 0.545]],
-    3: [0.33 / x for x in [0.556, 0.487, 0.157]],
+    # 3: [0.33 / x for x in [0.556, 0.487, 0.157]],
     2: [9.0, 1.0]
 }[NUM_CLASSES]
 
@@ -293,6 +293,7 @@ class SleepClassifier:
         epochs=50,
         batch=8,
         initial_lr=1e-3,
+        adaptive_alpha_tuning=False,
     ):
         """Perform leave-one-out cross-validation over union of all subjects."""
         unique_keys = list(all_features.keys())
@@ -516,6 +517,38 @@ class SleepClassifier:
                 callbacks=callbacks,
                 verbose=1
             )
+
+            if adaptive_alpha_tuning:
+                # Replace your existing loss function
+                config = plearn.AdaptiveFocalConfig(
+                    num_classes=NUM_CLASSES,
+                    focal_alpha=plearn.MaskedMetrics.focal_alpha,  # Your existing alpha values
+                    focal_gamma=2.0,
+                    penalty_update_rule="inverse_freq",
+                    momentum=0.9
+                )
+
+                adaptive_loss = plearn.AdaptiveFocalLoss(config)
+                trainer = plearn.AdaptiveFocalTrainer(adaptive_loss, update_frequency=500)
+                optimizer = keras.optimizers.AdamW(learning_rate=initial_lr)
+
+                # set up a batch splitter on X_train, y_train
+                train_dataset = tf.data.Dataset.from_tensor_slices((X_train, y_train))
+                train_dataset = train_dataset.batch(batch).shuffle(buffer_size=1024)
+
+                # In your training loop:
+                step = 0
+                step_report_freq = 10
+                for batch in train_dataset:
+                    x_batch, y_batch = batch
+                    loss = trainer.train_step(model, x_batch, y_batch, optimizer)
+                    
+                    # Monitor penalty matrix evolution
+                    if step % step_report_freq== 0:
+                        penalty_matrix = trainer.get_current_penalty_matrix()
+                        print(f"Current penalty matrix:\n{penalty_matrix}")
+                        print(f"Loss at step {step}: {loss:.4f}")
+                    step += 1
 
             # contextualize the results, compare stats of train and test sets
             print(f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\tstd: {np.std(X_train, axis=(0, 1))}")
@@ -830,4 +863,5 @@ if __name__ == "__main__":
         focal_alpha=CLASS_WEIGHTS,
         dataset_ignore_ids=dataset_ignore_ids,
         results_base_dir=results_base_dir,
+        adaptive_alpha_tuning=True,
     )
