@@ -534,13 +534,13 @@ class SleepClassifier:
 
                 # set up a batch splitter on X_train, y_train
                 train_dataset = tf.data.Dataset.from_tensor_slices((X_train, y_train))
-                train_dataset = train_dataset.batch(batch).shuffle(buffer_size=1024)
+                train_dataset = train_dataset.batch(batch // 2).shuffle(buffer_size=1024)
 
                 # In your training loop:
                 step = 0
-                step_report_freq = 10
-                for batch in train_dataset:
-                    x_batch, y_batch = batch
+                step_report_freq = 2 
+                for train_batch in train_dataset:
+                    x_batch, y_batch = train_batch
                     loss = trainer.train_step(model, x_batch, y_batch, optimizer)
                     
                     # Monitor penalty matrix evolution
