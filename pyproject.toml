@@ -32,6 +32,7 @@ dependencies = [
   "polars",
   "scipy",
   "pyarrow",
+  "matplotlib",
 ]
 
 [project.urls]
