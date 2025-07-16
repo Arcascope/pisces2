@@ -1,0 +1,268 @@
+import numpy as np
+from .constants import *
+import matplotlib.pyplot as plt
+from .data_sets import rescale_spectrogram
+
+
+def plot_accelerometer_data_summary(
+    raw_accelerometer_data,
+    raw_accelerometer_data_delta_t,
+    resampled_accelerometer_data,
+    resampled_accelerometer_data_delta_t,
+    norm,
+    jerk,
+    freq_norm,
+    t_norm,
+    Sxx_norm,
+    freq_jerk,
+    t_jerk,
+    Sxx_jerk,
+    mksize=1,
+    expected_frequency=50,
+    figsize=(15, 1.5 * 10),
+    save_fig=False,
+    show_fig=True,
+    fig_name="accelerometer_data_plot.pdf",
+    timestamp_col=TIMESTAMP_COL,
+    x_col=X_COL,
+    y_col=Y_COL,
+    z_col=Z_COL,
+    delta_t_col=DELTA_T_COL,
+):
+    fig, axs = plt.subplots(10, 1, figsize=figsize, sharex=True)
+
+    # Raw accelerometer data
+    axs[0].plot(
+        raw_accelerometer_data[timestamp_col],
+        raw_accelerometer_data[x_col],
+        label="X-axis",
+        color="tab:red",
+        linestyle="None",
+        marker="o",
+        markersize=mksize,
+    )
+    axs[0].plot(
+        raw_accelerometer_data[timestamp_col],
+        raw_accelerometer_data[y_col],
+        label="Y-axis",
+        color="tab:green",
+        linestyle="None",
+        marker="o",
+        markersize=mksize,
+    )
+    axs[0].plot(
+        raw_accelerometer_data[timestamp_col],
+        raw_accelerometer_data[z_col],
+        label="Z-axis",
+        color="tab:blue",
+        linestyle="None",
+        marker="o",
+        markersize=mksize,
+    )
+    axs[0].set_ylabel("Acceleration (g)")
+    axs[0].legend(ncols=3, loc="upper right", bbox_to_anchor=(0.995, 1.4))
+    axs[0].set_title(f"Raw Accelerometer Data")
+    axs[0].set_xlabel("Time (s)")
+
+    # Delta time
+    axs[1].plot(
+        raw_accelerometer_data_delta_t[timestamp_col],
+        raw_accelerometer_data_delta_t[delta_t_col],
+        color="k",
+        linestyle="None",
+        marker="o",
+        markersize=mksize,
+    )
+    axs[1].set_ylabel("Delta Time (s)")
+    axs[1].axhline(
+        y=1 / expected_frequency,
+        color="r",
+        linestyle="--",
+        label=r"Expected $\Delta t$",
+    )
+    axs[1].legend(loc="upper right")
+    axs[1].set_title(f"Raw Delta Time")
+    axs[1].set_xlabel("Time (s)")
+
+    # Resampled accelerometer data
+    axs[2].plot(
+        resampled_accelerometer_data[timestamp_col],
+        resampled_accelerometer_data[x_col],
+        label="X-axis",
+        color="tab:red",
+        linestyle="None",
+        marker="o",
+        markersize=mksize,
+    )
+    axs[2].plot(
+        resampled_accelerometer_data[timestamp_col],
+        resampled_accelerometer_data[y_col],
+        label="Y-axis",
+        color="tab:green",
+        linestyle="None",
+        marker="o",
+        markersize=mksize,
+    )
+    axs[2].plot(
+        resampled_accelerometer_data[timestamp_col],
+        resampled_accelerometer_data[z_col],
+        label="Z-axis",
+        color="tab:blue",
+        linestyle="None",
+        marker="o",
+        markersize=mksize,
+    )
+    axs[2].set_ylabel("Acceleration (g)")
+    axs[2].set_title(f"Resampled Accelerometer Data at {expected_frequency} Hz")
+
+    # Delta time for resampled data
+    axs[3].plot(
+        resampled_accelerometer_data_delta_t[timestamp_col],
+        resampled_accelerometer_data_delta_t[delta_t_col],
+        color="k",
+        linestyle="None",
+        marker="o",
+        markersize=mksize,
+    )
+    axs[3].set_xlabel("Time (s)")
+    axs[3].set_ylabel("Delta Time (s)")
+    axs[3].axhline(
+        y=1 / expected_frequency,
+        color="r",
+        linestyle="--",
+        label=r"Expected $\Delta t$",
+    )
+    if (
+        not resampled_accelerometer_data_delta_t[delta_t_col]
+        .is_between(0.8 * (1 / expected_frequency), 1.2 * (1 / expected_frequency))
+        .all()
+    ):
+        print("Warning: Some delta_t values are outside the expected range.")
+    else:
+        axs[3].set_ylim(0.8 * (1 / expected_frequency), 1.2 * (1 / expected_frequency))
+    axs[3].set_title(f"Resampled Delta Time at {expected_frequency} Hz")
+
+    # axs[0].set_xlim(10350, 10380)  # Zoom in on the first 1000 seconds
+
+    # Norm
+    axs[4].plot(
+        resampled_accelerometer_data[timestamp_col],
+        norm,
+        color="mediumseagreen",
+        linestyle="None",
+        marker="o",
+        markersize=mksize,
+    )
+    axs[4].set_ylabel("Norm (g)")
+    axs[4].set_xlabel("Time (s)")
+    axs[4].axhline(y=1.0, color="r", linestyle="--", label="Norm = 1g")
+    axs[4].legend(loc="upper right")
+    axs[4].set_title(f"Norm of Resampled Accelerometer Data")
+
+    # Spectrogram of norm
+    logPS_norm = rescale_spectrogram(Sxx_norm)
+    vmin = np.percentile(logPS_norm, 25)
+    vmax = np.percentile(logPS_norm, 99)
+
+    axs[5].pcolormesh(
+        t_norm,
+        freq_norm,
+        logPS_norm,
+        shading="gouraud",
+        cmap="YlOrBr_r",
+        vmin=vmin,
+        vmax=vmax,
+    )
+    axs[5].set_ylabel("Frequency (Hz)")
+    axs[5].set_xlabel("Time (s)")
+    axs[5].set_title(f"Spectrogram of Norm")
+
+    # Spectrogram of norm but focused between 0 and 2 Hz
+    focused_freq_mask = (freq_norm >= 0) & (freq_norm <= 2)
+    logPS_norm = logPS_norm[focused_freq_mask, :]
+    freq_norm = freq_norm[focused_freq_mask]
+    t_norm = t_norm[
+        : logPS_norm.shape[1]
+    ]  # Ensure time vector matches the spectrogram shape
+    vmin = np.percentile(logPS_norm, 25)
+    vmax = np.percentile(logPS_norm, 99)
+
+    axs[6].pcolormesh(
+        t_norm,
+        freq_norm,
+        logPS_norm,
+        shading="gouraud",
+        cmap="YlOrBr_r",
+        vmin=vmin,
+        vmax=vmax,
+    )
+    axs[6].set_ylabel("Frequency (Hz)")
+    axs[6].set_xlabel("Time (s)")
+    axs[6].set_ylim(0, 2)  # Focus on low frequencies
+    axs[6].set_title(f"Spectrogram of Norm (0-2 Hz)")
+
+    # Jerk
+    axs[7].plot(
+        resampled_accelerometer_data[timestamp_col],
+        jerk,
+        color="mediumpurple",
+        linestyle="None",
+        marker="o",
+        markersize=mksize,
+    )
+    axs[7].set_ylabel("Jerk (g/s)")
+    axs[7].set_xlabel("Time (s)")
+    axs[7].set_title(f"Jerk of Resampled Accelerometer Data")
+
+    # Spectrogram of jerk
+    logPS_jerk = rescale_spectrogram(Sxx_jerk)
+    vmin = np.percentile(logPS_jerk, 25)
+    vmax = np.percentile(logPS_jerk, 99)
+
+    axs[8].pcolormesh(
+        t_jerk,
+        freq_jerk,
+        logPS_jerk,
+        shading="gouraud",
+        cmap="YlOrBr_r",
+        vmin=vmin,
+        vmax=vmax,
+    )
+    axs[8].set_ylabel("Frequency (Hz)")
+    axs[8].set_xlabel("Time (s)")
+    axs[8].set_title(f"Spectrogram of Jerk")
+
+    # Spectrogram of jerk but focused between 0 and 2 Hz
+    focused_freq_mask = (freq_jerk >= 0) & (freq_jerk <= 2)
+    logPS_jerk = logPS_jerk[focused_freq_mask, :]
+    freq_jerk = freq_jerk[focused_freq_mask]
+    t_jerk = t_jerk[
+        : logPS_jerk.shape[1]
+    ]  # Ensure time vector matches the spectrogram shape
+    vmin = np.percentile(logPS_jerk, 25)
+    vmax = np.percentile(logPS_jerk, 99)
+
+    axs[9].pcolormesh(
+        t_jerk,
+        freq_jerk,
+        logPS_jerk,
+        shading="gouraud",
+        cmap="YlOrBr_r",
+        vmin=vmin,
+        vmax=vmax,
+    )
+    axs[9].set_ylabel("Frequency (Hz)")
+    axs[9].set_xlabel("Time (s)")
+    axs[9].set_ylim(0, 2)  # Focus on low frequencies
+    axs[9].set_title(f"Spectrogram of Jerk (0-2 Hz)")
+
+    plt.tight_layout()
+
+    if save_fig:
+        fig.savefig(fig_name, bbox_inches="tight", dpi=500)
+        print(f"Figure saved as {fig_name}")
+
+    if show_fig:
+        plt.show()
+    
+    plt.close(fig)
