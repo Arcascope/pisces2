@@ -126,5 +126,5 @@ for subject_id in data.ids:
         Sxx_jerk,
         save_fig=True,
         show_fig=False,
-        fig_name=f"../figures/{dataset_name}/accelerometer_data_{dataset_name}_plot_{subject_id}.png",
+        fig_name=f"../figures/{dataset_name}/accelerometer_data/accelerometer_data_{dataset_name}_plot_{subject_id}.png",
     )
