@@ -129,5 +129,5 @@ for subject_id in data.ids:
         expected_psg_dt=1.0 / resampling_frequency,
         save_fig=True,
         show_fig=False,
-        fig_name=f"../figures/{dataset_name}/accelerometer_data_{dataset_name}_plot_{subject_id}.png",
+        fig_name=f"../figures/{dataset_name}/accelerometer_data/accelerometer_data_{dataset_name}_plot_{subject_id}.png",
     )
