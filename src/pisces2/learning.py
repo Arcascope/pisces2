@@ -230,7 +230,8 @@ class AdaptiveFocalLoss:
             tf.zeros_like(confusion_matrix)
         )
         mistakes = normalized_confusion - tf.linalg.eye(self.num_classes, dtype=tf.float32)        
-        normalized_penalty = tf.maximum(mistakes, 0.0)  # Ensure no negative values
+        normalized_penalty = tf.abs(mistakes)  # Ensure no negative values
+        # normalized_penalty = normalized_confusion
 
         # Normalize to sum to 1 across each row
         row_sums = tf.reduce_sum(normalized_penalty, axis=1, keepdims=True)
@@ -265,8 +266,9 @@ class AdaptiveFocalLoss:
             self.config.penalty_clip_max
         )
         
-        # Set diagonal to 0.0 (no penalty for correct predictions)
-        penalty_weights = tf.linalg.set_diag(penalty_weights, tf.zeros(self.num_classes))
+        # Set diagonal to no penalty for correct predictions
+        # penalty_weights = tf.linalg.set_diag(penalty_weights, tf.zeros(self.num_classes))
+        penalty_weights = tf.linalg.set_diag(penalty_weights, tf.ones(self.num_classes))
         
         return penalty_weights
     
