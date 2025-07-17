@@ -545,7 +545,8 @@ class SleepClassifier:
                 for epoch in range(adaptive_alpha_epochs):
                     print(f"Epoch {epoch + 1}/{adaptive_alpha_epochs}")
                     # Reset the penalty matrix at the start of each epoch
-                    trainer.reset_penalty_matrix()
+                    y_train_pred = model.predict(X_train, verbose=0)
+                    trainer.initialize_penalty_matrix(y_true=y_train, y_pred_logits=y_train_pred)
                     step_report_freq = 2 
                     trainer.step_counter = 0  # Reset step counter for each epoch
                     epoch_loss = tf.zeros(shape=(), dtype=tf.float32)

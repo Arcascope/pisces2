@@ -386,6 +386,11 @@ class AdaptiveFocalTrainer:
         self.update_frequency = update_frequency
         self.step_counter = 0
     
+    def initialize_penalty_matrix(self, y_true: tf.Tensor, y_pred_logits: tf.Tensor):
+        """Initialize penalty matrix based on initial predictions."""
+        self.loss_fn.update_penalty_matrix(y_true, y_pred_logits)
+        self.loss_fn.apply_penalty_update(min_samples=1)
+    
     def train_step(self, model, x_batch, y_batch, optimizer):
         """Single training step with adaptive loss updates."""
         with tf.GradientTape() as tape:
