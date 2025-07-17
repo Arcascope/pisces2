@@ -194,9 +194,10 @@ class AdaptiveFocalLoss:
         self.config = config
         self.num_classes = config.num_classes
         
-        # Initialize penalty matrix as identity (no bias initially)
+        # Initialize penalty matrix as ones - eye
+        # i.e. equal weight to all mistakes, zero penalty for correct predictions
         self.penalty_matrix = tf.Variable(
-            tf.eye(self.num_classes, dtype=tf.float32),
+            tf.ones([self.num_classes, self.num_classes]) - tf.eye(self.num_classes, dtype=tf.float32),
             trainable=False,
             name="penalty_matrix"
         )
@@ -225,23 +226,35 @@ class AdaptiveFocalLoss:
         true_counts = tf.reduce_sum(confusion_matrix, axis=1, keepdims=True)
         normalized_confusion = tf.where(
             true_counts > 0,
-            1 - (confusion_matrix / (true_counts + self.config.smoothing_epsilon)),
+            confusion_matrix / (true_counts + self.config.smoothing_epsilon),
             tf.zeros_like(confusion_matrix)
         )
-        
+        mistakes = normalized_confusion - tf.linalg.eye(self.num_classes, dtype=tf.float32)        
+        normalized_penalty = tf.maximum(mistakes, 0.0)  # Ensure no negative values
+
+        # Normalize to sum to 1 across each row
+        row_sums = tf.reduce_sum(normalized_penalty, axis=1, keepdims=True)
+        normalized_penalty = tf.where(
+            row_sums > 0,
+            normalized_penalty / (row_sums + self.config.smoothing_epsilon),
+            tf.zeros_like(normalized_penalty)
+        )
+
         # Apply penalty update rule
         if self.config.penalty_update_rule == "inverse_freq":
             # Higher penalty for less frequent errors
-            penalty_weights = 1.0 / (normalized_confusion + self.config.smoothing_epsilon)
+            penalty_weights = 1.0 / (normalized_penalty + self.config.smoothing_epsilon)
         elif self.config.penalty_update_rule == "log":
             # Logarithmic penalty scaling
-            penalty_weights = -tf.math.log(normalized_confusion + self.config.smoothing_epsilon)
+            penalty_weights = -tf.math.log(normalized_penalty + self.config.smoothing_epsilon)
         elif self.config.penalty_update_rule == "power":
             # Power law penalty scaling
             penalty_weights = tf.pow(
-                normalized_confusion + self.config.smoothing_epsilon,
+                normalized_penalty + self.config.smoothing_epsilon,
                 -self.config.penalty_alpha
             )
+        elif self.config.penalty_update_rule == "confusion":
+            penalty_weights = normalized_penalty
         else:
             raise ValueError(f"Unknown penalty update rule: {self.config.penalty_update_rule}")
 
@@ -258,7 +271,7 @@ class AdaptiveFocalLoss:
         return penalty_weights
     
     @tf.function
-    def update_penalty_matrix(self, y_true: tf.Tensor, y_pred_logits: tf.Tensor):
+    def update_confusion_matrix(self, y_true: tf.Tensor, y_pred_logits: tf.Tensor):
         """Update penalty matrix based on current predictions."""
         # Flatten inputs
         y_true_flat = tf.reshape(y_true, [-1])
@@ -293,7 +306,7 @@ class AdaptiveFocalLoss:
             )
         
         # Accumulate confusion matrix
-        self.confusion_accumulator.assign_add(confusion_matrix)
+        self.confusion_accumulator.assign(confusion_matrix)
         self.sample_counter.assign_add(tf.cast(tf.size(y_true_valid), tf.int64))
     
     @tf.function
@@ -344,7 +357,8 @@ class AdaptiveFocalLoss:
         y_true_onehot = tf.one_hot(y_true_safe, self.num_classes, dtype=tf.float32)
         
         # Apply penalty matrix weighting
-        # P[i,j] * y_true[i] * log(y_pred[j])
+        # y_true[i] * P[i,j] * log(y_pred[j])
+        # something like "-sum(y_true.T @ P @ log(y_pred))"
         penalty_weighted_loss = -tf.reduce_sum(
             tf.expand_dims(y_true_onehot, -1) * 
             tf.expand_dims(self.penalty_matrix, 0) * 
@@ -358,14 +372,14 @@ class AdaptiveFocalLoss:
         p_t = tf.clip_by_value(p_t, 1e-7, 1.0 - 1e-7)
         
         # Get alpha values for true classes
-        alpha_tensor = tf.constant(self.config.focal_alpha, dtype=tf.float32)
-        alpha_t = tf.gather(alpha_tensor, y_true_safe)
+        # alpha_tensor = tf.constant(self.config.focal_alpha, dtype=tf.float32)
+        # alpha_t = tf.gather(alpha_tensor, y_true_safe)
         
         # Calculate focal weight
         focal_weight = tf.pow(1.0 - p_t, self.config.focal_gamma)
         
         # Combine penalty weighting with focal loss
-        focal_loss = alpha_t * focal_weight * penalty_weighted_loss
+        focal_loss = focal_weight * penalty_weighted_loss
         
         # Apply mask
         masked_focal_loss = focal_loss * mask
@@ -391,7 +405,7 @@ class AdaptiveFocalTrainer:
     
     def initialize_penalty_matrix(self, y_true: tf.Tensor, y_pred_logits: tf.Tensor):
         """Initialize penalty matrix based on initial predictions."""
-        self.loss_fn.update_penalty_matrix(y_true, y_pred_logits)
+        self.loss_fn.update_confusion_matrix(y_true, y_pred_logits)
         self.loss_fn.apply_penalty_update(min_samples=1)
     
     def train_step(self, model, x_batch, y_batch, optimizer):
@@ -401,7 +415,7 @@ class AdaptiveFocalTrainer:
             loss = self.loss_fn(y_batch, y_pred_logits)
         
         # Update confusion matrix tracking
-        self.loss_fn.update_penalty_matrix(y_batch, y_pred_logits)
+        self.loss_fn.update_confusion_matrix(y_batch, y_pred_logits)
         
         # Apply penalty updates periodically
         if self.step_counter % self.update_frequency == 0:

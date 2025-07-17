@@ -527,7 +527,8 @@ class SleepClassifier:
                     focal_alpha=plearn.MaskedMetrics.focal_alpha,  # Your existing alpha values
                     focal_gamma=2.0,
                     # penalty_update_rule="inverse_freq",
-                    penalty_update_rule="log",
+                    # penalty_update_rule="log",
+                    penalty_update_rule="confusion",
                     momentum=0.9
                 )
 
