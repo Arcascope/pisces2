@@ -24,7 +24,7 @@ from pisces2.constants import WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL
 NUM_CLASSES = 3  # Wake, Sleep (can be changed to 4 for full stages)
 CLASS_NAMES = {
     4: ['Wake', 'Light', 'Deep', 'REM'],
-    3: ['Wake', 'Non-REM', 'REM'],
+    3: ['Wake', 'NREM', 'REM'],
     2: ['Wake', 'Sleep']
 }[NUM_CLASSES]
 
@@ -37,7 +37,7 @@ CLASS_INFO = {
     },
     3: {
         0: "Wake",
-        1: "Non-REM",
+        1: "NREM",
         2: "REM",
     },
     2: {
@@ -301,7 +301,7 @@ class SleepClassifier:
         results = []
 
         # Initialize CSV file with headers if it doesn't exist
-        csv_path = self.output_dir.parent / f"cv_results_{NUM_CLASSES}_stages_dataset.csv"
+        csv_path = self.output_dir.parent / f"cv_results_{NUM_CLASSES}_stages.csv"
         if not csv_path.exists():
             # Create header
             if NUM_CLASSES == 2:

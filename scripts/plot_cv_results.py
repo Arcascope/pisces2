@@ -28,12 +28,14 @@ for i, col in enumerate(plot_columns):
     for subject in subjects:
         sub_df = df[df['subject'] == subject]
         ax.plot(sub_df['commit_short'], sub_df[col],
-                label=str(subject), 
+                # label=str(subject), 
                 color=subject_colors[subject],
-                alpha=0.7)
+                alpha=0.5)
     # add plot from median for each time stamp
     median_values = df.groupby('commit_short')[col].median()
-    ax.plot(sub_df['commit_short'], median_values.values, color='black', linestyle='--', label='Median', linewidth=2)
+    mean_values = df.groupby('commit_short')[col].mean()
+    ax.plot(sub_df['commit_short'], median_values.values, color='black', linestyle='--', label='Commit Median', linewidth=2)
+    ax.plot(sub_df['commit_short'], mean_values.values, color='red', linestyle='--', label='Commit Mean', linewidth=2)
     line_to_beat = 0.65
     ax.axhline(y=line_to_beat, color='red', linestyle='--', label=f'Baseline ({line_to_beat})', linewidth=1)
 
