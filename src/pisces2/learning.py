@@ -222,10 +222,10 @@ class AdaptiveFocalLoss:
     def compute_penalty_weights(self, confusion_matrix: tf.Tensor) -> tf.Tensor:
         """Compute penalty weights from confusion matrix."""
         # Normalize confusion matrix to get error probabilities
-        row_sums = tf.reduce_sum(confusion_matrix, axis=1, keepdims=True)
+        true_counts = tf.reduce_sum(confusion_matrix, axis=1, keepdims=True)
         normalized_confusion = tf.where(
-            row_sums > 0,
-            confusion_matrix / (row_sums + self.config.smoothing_epsilon),
+            true_counts > 0,
+            1 - (confusion_matrix / (true_counts + self.config.smoothing_epsilon)),
             tf.zeros_like(confusion_matrix)
         )
         
@@ -244,16 +244,16 @@ class AdaptiveFocalLoss:
             )
         else:
             raise ValueError(f"Unknown penalty update rule: {self.config.penalty_update_rule}")
-        
-        # Set diagonal to 1.0 (no penalty for correct predictions)
-        penalty_weights = tf.linalg.set_diag(penalty_weights, tf.ones(self.num_classes))
-        
+
         # Clip penalty weights to prevent instability
         penalty_weights = tf.clip_by_value(
             penalty_weights,
             self.config.penalty_clip_min,
             self.config.penalty_clip_max
         )
+        
+        # Set diagonal to 0.0 (no penalty for correct predictions)
+        penalty_weights = tf.linalg.set_diag(penalty_weights, tf.zeros(self.num_classes))
         
         return penalty_weights
     
@@ -279,18 +279,21 @@ class AdaptiveFocalLoss:
         y_true_valid = tf.cast(y_true_valid, tf.int32)
         y_pred_classes = tf.cast(y_pred_classes, tf.int32)
         
-        # Create confusion matrix update
-        confusion_update = tf.zeros((self.num_classes, self.num_classes), dtype=tf.float32)
+        # compute confusion matrix
+        confusion_matrix = tf.zeros((self.num_classes, self.num_classes), dtype=tf.float32)
         if tf.size(y_true_valid) > 0:
             confusion_indices = tf.stack([y_true_valid, y_pred_classes], axis=1)
-            confusion_update = tf.tensor_scatter_nd_add(
-                confusion_update,
+            # tensor_scatter_nd_add = GPU way of saying:
+            #   confusion_matrix[y_true_valid[i], predicting y_pred_classes[i]] += 1
+            # i.e. confusion_matrix[a, b] == number of times true label a was predicted as b
+            confusion_matrix = tf.tensor_scatter_nd_add(
+                confusion_matrix,
                 confusion_indices,
                 tf.ones(tf.shape(y_true_valid), dtype=tf.float32)
             )
         
         # Accumulate confusion matrix
-        self.confusion_accumulator.assign_add(confusion_update)
+        self.confusion_accumulator.assign_add(confusion_matrix)
         self.sample_counter.assign_add(tf.cast(tf.size(y_true_valid), tf.int64))
     
     @tf.function
