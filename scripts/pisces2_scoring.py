@@ -473,8 +473,9 @@ class SleepClassifier:
             # always print the weights, to verify
             print("class weights (focal alpha):", plearn.MaskedMetrics.focal_alpha)
 
+            optimizer = keras.optimizers.AdamW(learning_rate=initial_lr)
             model.compile(
-                optimizer=keras.optimizers.AdamW(learning_rate=initial_lr),
+                optimizer=optimizer,
                 loss=plearn.MaskedMetrics.masked_focal_loss,
                 metrics=training_metrics,
             )
@@ -529,8 +530,7 @@ class SleepClassifier:
                 )
 
                 adaptive_loss = plearn.AdaptiveFocalLoss(config)
-                trainer = plearn.AdaptiveFocalTrainer(adaptive_loss, update_frequency=500)
-                optimizer = keras.optimizers.AdamW(learning_rate=initial_lr)
+                trainer = plearn.AdaptiveFocalTrainer(adaptive_loss, update_frequency=1)
 
                 # set up a batch splitter on X_train, y_train
                 train_dataset = tf.data.Dataset.from_tensor_slices((X_train, y_train))
