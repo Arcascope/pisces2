@@ -27,14 +27,16 @@ for i, col in enumerate(plot_columns):
     ax = axes[i]
     for subject in subjects:
         sub_df = df[df['subject'] == subject]
-        ax.plot(sub_df['commit_short'], sub_df[col],
-                # label=str(subject), 
-                color=subject_colors[subject],
-                alpha=0.5)
+        sub_over_time = sub_df[col].cumsum() / (np.arange(len(sub_df)) + 1)
+        ax.plot(sub_df['commit_short'], sub_over_time,
+            # label=str(subject), 
+            color=subject_colors[subject],
+            alpha=0.5)
     # add plot from median for each time stamp
-    median_values = df.groupby('commit_short')[col].median()
-    mean_values = df.groupby('commit_short')[col].mean()
-    ax.plot(sub_df['commit_short'], median_values.values, color='black', linestyle='--', label='Commit Median', linewidth=2)
+    group_by_cols = ['run_start_time']
+    median_values = df.groupby(group_by_cols)[col].median()
+    ax.plot(sub_df['commit_short'], median_values.values, color='black', linestyle='--', label='commit median', linewidth=2)
+    mean_values = df.groupby(group_by_cols)[col].mean()
     ax.plot(sub_df['commit_short'], mean_values.values, color='red', linestyle='--', label='Commit Mean', linewidth=2)
     line_to_beat = 0.65
     ax.axhline(y=line_to_beat, color='red', linestyle='--', label=f'Baseline ({line_to_beat})', linewidth=1)
