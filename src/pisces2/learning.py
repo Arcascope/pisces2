@@ -609,6 +609,7 @@ def main_pipeline(
     results_base_dir: Path = None,
     feature_cache_dir: Path = None,
     adaptive_alpha_tuning: bool = False,
+    force_retrain: bool = False,  # If True, not skip training splits when cached results exist
 ):
     """Main pipeline execution for multiple datasets."""
     # Build output directory
@@ -627,7 +628,7 @@ def main_pipeline(
 
     # Check for existing directories
     existing_dirs = list(results_dir.glob(f"{dataset_names_combined}/*_{commit_hash}"))
-    if existing_dirs:
+    if existing_dirs and not force_retrain:
         # Extract the start time from the existing directory name
         start_time = "_".join(existing_dirs[0].name.split("_")[:2])
         print(f"FOUND EXISTING DIR, setting 'start_time' to existing name {start_time}")
@@ -695,6 +696,7 @@ def run_multi_dataset_analysis(
     results_base_dir: Path = None,
     feature_cache_dir: Path = None,
     adaptive_alpha_tuning: bool = False,
+    force_retrain: bool = False,
 ):
     """
     Run the complete multi-dataset sleep-wake analysis pipeline.
@@ -740,6 +742,7 @@ def run_multi_dataset_analysis(
             focal_alpha=focal_alpha,
             feature_cache_dir=feature_cache_dir,
             adaptive_alpha_tuning=adaptive_alpha_tuning,
+            force_retrain=force_retrain,
         )
 
         print("\n" + "=" * 50)

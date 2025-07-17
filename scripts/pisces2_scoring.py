@@ -543,6 +543,7 @@ class SleepClassifier:
 
                 # In your training loop:
                 last_loss = tf.constant(np.inf, dtype=tf.float32)
+                patience_steps = 0
                 for epoch in range(adaptive_alpha_epochs):
                     print(f"Epoch {epoch + 1}/{adaptive_alpha_epochs}")
                     # Reset the penalty matrix at the start of each epoch
@@ -880,12 +881,16 @@ if __name__ == "__main__":
     # }
 
     # Run the multi-dataset analysis
-    classifier, results, summary = plearn.run_multi_dataset_analysis(
-        dataset_configs,
-        SleepClassifier,
-        NUM_CLASSES,
-        focal_alpha=CLASS_WEIGHTS,
-        dataset_ignore_ids=dataset_ignore_ids,
-        results_base_dir=results_base_dir,
-        adaptive_alpha_tuning=True,
-    )
+    n_iter = 5  # do this many iterations of the analysis
+    for j in range(n_iter):
+        print(f"\nRunning iteration {j+1}/{n_iter} of multi-dataset analysis...")
+        classifier, results, summary = plearn.run_multi_dataset_analysis(
+            dataset_configs,
+            SleepClassifier,
+            NUM_CLASSES,
+            focal_alpha=CLASS_WEIGHTS,
+            dataset_ignore_ids=dataset_ignore_ids,
+            results_base_dir=results_base_dir,
+            adaptive_alpha_tuning=True,
+            force_retrain=True,  # Set to True to force retraining
+        )
