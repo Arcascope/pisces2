@@ -294,6 +294,7 @@ class SleepClassifier:
         batch=8,
         initial_lr=1e-3,
         adaptive_alpha_tuning=False,
+        adaptive_alpha_epochs=10,
     ):
         """Perform leave-one-out cross-validation over union of all subjects."""
         unique_keys = list(all_features.keys())
@@ -525,9 +526,12 @@ class SleepClassifier:
                     num_classes=NUM_CLASSES,
                     focal_alpha=plearn.MaskedMetrics.focal_alpha,  # Your existing alpha values
                     focal_gamma=2.0,
-                    penalty_update_rule="inverse_freq",
+                    # penalty_update_rule="inverse_freq",
+                    penalty_update_rule="log",
                     momentum=0.9
                 )
+
+                alpha_patience = 5
 
                 adaptive_loss = plearn.AdaptiveFocalLoss(config)
                 trainer = plearn.AdaptiveFocalTrainer(adaptive_loss, update_frequency=1)
@@ -537,18 +541,36 @@ class SleepClassifier:
                 train_dataset = train_dataset.batch(batch // 2).shuffle(buffer_size=1024)
 
                 # In your training loop:
-                step = 0
-                step_report_freq = 2 
-                for train_batch in train_dataset:
-                    x_batch, y_batch = train_batch
-                    loss = trainer.train_step(model, x_batch, y_batch, optimizer)
-                    
-                    # Monitor penalty matrix evolution
-                    if step % step_report_freq== 0:
-                        penalty_matrix = trainer.get_current_penalty_matrix()
-                        print(f"Current penalty matrix:\n{penalty_matrix}")
-                        print(f"Loss at step {step}: {loss:.4f}")
-                    step += 1
+                last_loss = tf.constant(np.inf, dtype=tf.float32)
+                for epoch in range(adaptive_alpha_epochs):
+                    print(f"Epoch {epoch + 1}/{adaptive_alpha_epochs}")
+                    # Reset the penalty matrix at the start of each epoch
+                    trainer.reset_penalty_matrix()
+                    step_report_freq = 2 
+                    trainer.step_counter = 0  # Reset step counter for each epoch
+                    epoch_loss = tf.zeros(shape=(), dtype=tf.float32)
+                    for train_batch in train_dataset:
+                        x_batch, y_batch = train_batch
+                        loss = trainer.train_step(model, x_batch, y_batch, optimizer)
+
+                        epoch_loss += loss
+                        
+                        # Monitor penalty matrix evolution
+                        if trainer.step_counter % step_report_freq== 0:
+                            penalty_matrix = trainer.get_current_penalty_matrix()
+                            print(f"Current penalty matrix:\n{penalty_matrix}")
+                            print(f"Loss at step {trainer.step_counter}: {loss:.4f}")
+                    epoch_loss /= len(train_dataset)
+                    print(f"Epoch {epoch + 1} loss: {epoch_loss:.4f}")
+
+                    # Check for convergence
+                    if tf.abs(epoch_loss - last_loss) < 1e-4:
+                        patience_steps += 1
+
+                        if patience_steps >= alpha_patience:
+                            print("Loss converged, stopping early.")
+                            break
+                    last_loss = epoch_loss
 
             # contextualize the results, compare stats of train and test sets
             print(f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\tstd: {np.std(X_train, axis=(0, 1))}")
