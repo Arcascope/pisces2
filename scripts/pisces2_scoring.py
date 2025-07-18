@@ -235,11 +235,11 @@ class SleepClassifier:
                         kernel_regularizer=keras.regularizers.L1L2())(main_branch)
         main_branch = layers.BatchNormalization()(main_branch)
         main_branch = layers.LeakyReLU()(main_branch)
-        # if NUM_CLASSES > 2:
-        #     main_branch = layers.Conv1D(8 * BASE_FILT, kernel_size=big_kernel, padding='same', activation=None,
-        #                     kernel_regularizer=keras.regularizers.L1L2())(main_branch)
-        #     main_branch = layers.BatchNormalization()(main_branch)
-        #     main_branch = layers.ReLU()(main_branch)
+        if NUM_CLASSES > 2:
+            main_branch = layers.Conv1D(8 * BASE_FILT, kernel_size=big_kernel, padding='same', activation=None,
+                            kernel_regularizer=keras.regularizers.L1L2())(main_branch)
+            main_branch = layers.BatchNormalization()(main_branch)
+            main_branch = layers.ReLU()(main_branch)
 
         # Wide/dilated branch for long-term temporal context
         wide_branch = layers.Conv1D(BASE_FILT,
@@ -883,7 +883,7 @@ if __name__ == "__main__":
     # }
 
     # Run the multi-dataset analysis
-    n_iter = 5  # do this many iterations of the analysis
+    n_iter = 3  # do this many iterations of the analysis
     for j in range(n_iter):
         print(f"\nRunning iteration {j+1}/{n_iter} of multi-dataset analysis...")
         classifier, results, summary = plearn.run_multi_dataset_analysis(
