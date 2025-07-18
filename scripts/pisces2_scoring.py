@@ -892,6 +892,6 @@ if __name__ == "__main__":
             focal_alpha=CLASS_WEIGHTS,
             dataset_ignore_ids=dataset_ignore_ids,
             results_base_dir=results_base_dir,
-            adaptive_alpha_tuning=False,
+            adaptive_alpha_tuning=True,
             force_retrain=True,  # Set to True to force retraining
         )

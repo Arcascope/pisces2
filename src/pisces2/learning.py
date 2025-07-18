@@ -194,7 +194,7 @@ class AdaptiveFocalLoss:
         self.config = config
         self.num_classes = config.num_classes
         
-        # Initialize penalty matrix as ones - eye
+        # Initialize penalty matrix as (ones - eye)
         # i.e. equal weight to all mistakes, zero penalty for correct predictions
         self.penalty_matrix = tf.Variable(
             tf.ones([self.num_classes, self.num_classes]) - tf.eye(self.num_classes, dtype=tf.float32),
@@ -308,7 +308,7 @@ class AdaptiveFocalLoss:
             )
         
         # Accumulate confusion matrix
-        self.confusion_accumulator.assign(confusion_matrix)
+        self.confusion_accumulator.assign_add(confusion_matrix)
         self.sample_counter.assign_add(tf.cast(tf.size(y_true_valid), tf.int64))
     
     @tf.function
@@ -354,18 +354,18 @@ class AdaptiveFocalLoss:
         
         # Get softmax probabilities
         y_pred_softmax = tf.nn.softmax(y_pred_logits_flat, axis=-1)
+        correct_incorrect = tf.stack([tf.math.log(y_pred_softmax + 1e-7), tf.math.log(1 - y_pred_softmax + 1e-7)], axis=-1)
         
         # Convert true labels to one-hot
         y_true_onehot = tf.one_hot(y_true_safe, self.num_classes, dtype=tf.float32)
-        
-        # Apply penalty matrix weighting
-        # y_true[i] * P[i,j] * log(y_pred[j])
-        # something like "-sum(y_true.T @ P @ log(y_pred))"
-        penalty_weighted_loss = -tf.reduce_sum(
-            tf.expand_dims(y_true_onehot, -1) * 
-            tf.expand_dims(self.penalty_matrix, 0) * 
-            tf.expand_dims(tf.math.log(y_pred_softmax + 1e-7), 1),
-            axis=[1, 2]
+        y_true_picker = tf.stack([y_true_onehot, 1 - y_true_onehot], axis=-1)
+
+        # has log(y_pred) in correct column, log(1 - y_pred) in incorrect column
+        log_mat = y_true_picker * correct_incorrect
+
+        penalty_weighted_loss = tf.reduce_sum(
+            tf.einsum('bi,ij,bjk->bk', y_true_onehot, self.penalty_matrix, log_mat),
+            axis=-1
         )
         
         # Apply focal loss modifications

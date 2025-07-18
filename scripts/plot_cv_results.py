@@ -30,7 +30,7 @@ sub0 = df[df['subject'] == subjects[0]]
 
 # Calculate cumulative average for each subject
 # over the course of the training, to smooth out the results
-n_average = 10
+n_average = 5
 
 for i, col in enumerate(plot_columns):
     ax = axes[i]
