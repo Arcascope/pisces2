@@ -490,7 +490,7 @@ class SleepClassifier:
             callbacks = [
                 keras.callbacks.EarlyStopping(
                     monitor=monitor_metric,
-                    patience=50,
+                    patience=20,
                     restore_best_weights=True,
                     verbose=1,
                     mode=metric_mode

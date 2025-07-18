@@ -355,7 +355,7 @@ class AdaptiveFocalLoss:
         
         # Get softmax probabilities
         y_pred_softmax = tf.nn.softmax(y_pred_logits_flat, axis=-1)
-        correct_incorrect = tf.stack([tf.math.log(y_pred_softmax + 1e-7), tf.math.log(1 - y_pred_softmax + 1e-7)], axis=-1)
+        correct_incorrect = - tf.stack([tf.math.log(y_pred_softmax + 1e-7), tf.math.log(1 - y_pred_softmax + 1e-7)], axis=-1)
         
         # Convert true labels to one-hot
         y_true_onehot = tf.one_hot(y_true_safe, self.num_classes, dtype=tf.float32)
