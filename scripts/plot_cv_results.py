@@ -16,7 +16,8 @@ subjects = df['subject'].unique()
 subject_colors = dict(zip(subjects, cm.get_cmap('tab20')(np.linspace(0, 1, len(subjects)))))
 
 # Sort by run_start_time
-df = df.sort_values('run_start_time')
+rst = 'run_start_time'
+df = df.sort_values(rst)
 
 # Prepare x-ticks: first 6 chars of commit_hash
 df['commit_short'] = df['commit_hash'].str[:6]
@@ -28,18 +29,20 @@ for i, col in enumerate(plot_columns):
     for subject in subjects:
         sub_df = df[df['subject'] == subject]
         sub_over_time = sub_df[col].cumsum() / (np.arange(len(sub_df)) + 1)
-        ax.plot(sub_df['commit_short'], sub_over_time,
+        ax.plot(sub_df[rst], sub_over_time,
             # label=str(subject), 
             color=subject_colors[subject],
             alpha=0.5)
     # add plot from median for each time stamp
-    group_by_cols = ['run_start_time']
+    group_by_cols = [rst]
     median_values = df.groupby(group_by_cols)[col].median()
-    ax.plot(sub_df['commit_short'], median_values.values, color='black', linestyle='--', label='commit median', linewidth=2)
+    ax.plot(sub_df[rst], median_values.values, color='black', linestyle='--', label='commit median', linewidth=2)
     mean_values = df.groupby(group_by_cols)[col].mean()
-    ax.plot(sub_df['commit_short'], mean_values.values, color='red', linestyle='--', label='Commit Mean', linewidth=2)
+    ax.plot(sub_df[rst], mean_values.values, color='red', linestyle='--', label='Commit Mean', linewidth=2)
     line_to_beat = 0.65
     ax.axhline(y=line_to_beat, color='red', linestyle='--', label=f'Baseline ({line_to_beat})', linewidth=1)
+    ax.set_xticklabels(sub_df['commit_short'], rotation=45, ha='right')
+
 
     ax.set_ylabel(col)
     ax.legend(loc='upper left', bbox_to_anchor=(1, 1), fontsize='small')
