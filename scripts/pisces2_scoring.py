@@ -484,8 +484,9 @@ class SleepClassifier:
 
             # Setup callbacks
             checkpoint_path = self.cache_dir / f'best_model_{test_key}.keras'
-            monitor_metric = 'val_loss'
-            metric_mode = 'min'
+            monitor_metric = 'val_masked_accuracy'
+            # metric_mode = 'min'
+            metric_mode = 'max'  # We want to maximize accuracy
             callbacks = [
                 keras.callbacks.EarlyStopping(
                     monitor=monitor_metric,

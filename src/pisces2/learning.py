@@ -102,11 +102,12 @@ class MaskedMetrics:
 
             masked_loss = focal_loss * mask
             num_valid = tf.reduce_sum(mask)
-            mean_loss = tf.cond(
-                num_valid > 0,
-                lambda: tf.reduce_sum(masked_loss) / num_valid,
-                lambda: tf.constant(0.0),
-            )
+            # mean_loss = tf.cond(
+            #     num_valid > 0,
+            #     lambda: tf.reduce_sum(masked_loss) / num_valid,
+            #     lambda: tf.constant(0.0),
+            # )
+            mean_loss = tf.reduce_sum(masked_loss) / num_valid
             return mean_loss
         else:
             # Multi-class focal loss - FIXED to avoid dynamic gather operations
