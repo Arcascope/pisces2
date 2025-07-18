@@ -235,11 +235,11 @@ class SleepClassifier:
                         kernel_regularizer=keras.regularizers.L1L2())(main_branch)
         main_branch = layers.BatchNormalization()(main_branch)
         main_branch = layers.LeakyReLU()(main_branch)
-        if NUM_CLASSES > 2:
-            main_branch = layers.Conv1D(8 * BASE_FILT, kernel_size=big_kernel, padding='same', activation=None,
-                            kernel_regularizer=keras.regularizers.L1L2())(main_branch)
-        main_branch = layers.BatchNormalization()(main_branch)
-        main_branch = layers.ReLU()(main_branch)
+        # if NUM_CLASSES > 2:
+        #     main_branch = layers.Conv1D(8 * BASE_FILT, kernel_size=big_kernel, padding='same', activation=None,
+        #                     kernel_regularizer=keras.regularizers.L1L2())(main_branch)
+        #     main_branch = layers.BatchNormalization()(main_branch)
+        #     main_branch = layers.ReLU()(main_branch)
 
         # Wide/dilated branch for long-term temporal context
         wide_branch = layers.Conv1D(BASE_FILT,
@@ -273,13 +273,14 @@ class SleepClassifier:
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
 
-        output = layers.Conv1D(4, kernel_size=5, padding='same', activation=None,
-                        kernel_regularizer=keras.regularizers.L1L2())(combined)
-        output = layers.BatchNormalization()(output)
-        output = layers.ReLU()(output)
+        # output = layers.Conv1D(4, kernel_size=5, padding='same', activation=None,
+        #                 kernel_regularizer=keras.regularizers.L1L2())(combined)
+        # output = layers.BatchNormalization()(output)
+        # output = layers.ReLU()(output)
         
         # Polish the distribution with a final 1D conv
         final_filters = num_classes if num_classes > 2 else 1
+        output = combined
         output = layers.Conv1D(final_filters, kernel_size=1, padding='same', activation=None,
                         kernel_regularizer=keras.regularizers.L1L2())(output)
         
@@ -891,6 +892,6 @@ if __name__ == "__main__":
             focal_alpha=CLASS_WEIGHTS,
             dataset_ignore_ids=dataset_ignore_ids,
             results_base_dir=results_base_dir,
-            adaptive_alpha_tuning=True,
+            adaptive_alpha_tuning=False,
             force_retrain=True,  # Set to True to force retraining
         )
