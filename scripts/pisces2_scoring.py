@@ -214,7 +214,7 @@ class SleepClassifier:
     def create_model(cls, input_shape: tuple, name="sleep_conv1d",
                      base_filters=4, num_classes=NUM_CLASSES) -> keras.Model:
         """Create a Conv1D-based neural network for sleep classification."""
-        big_kernel = 15 * 2 + 1  # 15 minutes in seconds, plus one for odd kernel size
+        big_kernel = 15 * 3 + 1
         
         # Multi-class classification
         # Main branch - existing architecture
@@ -263,7 +263,7 @@ class SleepClassifier:
 
         wide_branch = layers.Conv1D(2 * BASE_FILT,
                                     kernel_size=big_kernel,
-                                    dilation_rate=6,
+                                    dilation_rate=2,
                                     padding='same',
                                     activation=None,
                                     kernel_regularizer=keras.regularizers.L1L2())(wide_branch)
@@ -273,7 +273,7 @@ class SleepClassifier:
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
 
-        output = layers.Conv1D(4 * BASE_FILT, kernel_size=5, padding='same', activation=None,
+        output = layers.Conv1D(4, kernel_size=5, padding='same', activation=None,
                         kernel_regularizer=keras.regularizers.L1L2())(combined)
         output = layers.BatchNormalization()(output)
         output = layers.ReLU()(output)
