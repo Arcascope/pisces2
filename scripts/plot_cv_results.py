@@ -4,12 +4,17 @@ import matplotlib.pyplot as plt
 import matplotlib.cm as cm
 import numpy as np
 
+N_STAGES = 4
+
 # Load CSV
 results_dir = Path(__file__).parent.parent / "results" / "sleep_stage_results_multi" / "walch_et_al"
-df = pd.read_csv(results_dir / "cv_results_3_stages.csv")
+df = pd.read_csv(results_dir / f"cv_results_{N_STAGES}_stages.csv")
 
 # Columns to plot
-plot_columns = ['overall_accuracy', 'wake_accuracy', 'nrem_accuracy', 'rem_accuracy']
+plot_columns = {
+    3: ['overall_accuracy', 'wake_accuracy', 'nrem_accuracy', 'rem_accuracy'],
+    4: ['overall_accuracy', 'wake_accuracy', 'light_accuracy', 'deep_accuracy', 'rem_accuracy']
+}.get(N_STAGES, [])
 
 # Get unique subjects
 subjects = df['subject'].unique()
@@ -63,4 +68,4 @@ for i, col in enumerate(plot_columns):
 
 axes[-1].set_xlabel("Commit (first 6 chars)")
 plt.tight_layout()
-plt.savefig(results_dir / "cv_results_plot.png", dpi=300)
+plt.savefig(results_dir / f"cv_results_{N_STAGES}_stages_plot.png", dpi=300)

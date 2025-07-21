@@ -892,19 +892,19 @@ def extract_motion(
         )
 
     scored_psg = np.sum(num_class_resolved_psg[PSG_COL] >= 0)
-    klasses, counts = np.unique_counts(num_class_resolved_psg[PSG_COL])
+    # klasses, counts = np.unique_counts(num_class_resolved_psg[PSG_COL])
 
-    for klass, count in zip(klasses, counts):
-        if klass == PSG_MASK:
-            continue
-        if klass >= num_classes:
-            raise ValueError(
-                f"PSG label {klass} exceeds NUM_CLASSES {num_classes}. "
-                f"Please adjust the NUM_CLASSES constant."
-            )
-        print(
-            f"PSG label {klass} count: {count} / {scored_psg} ({count/scored_psg:.2%})"
-        )
+    # for klass, count in zip(klasses, counts):
+    #     if klass == PSG_MASK:
+    #         continue
+    #     if klass >= num_classes:
+    #         raise ValueError(
+    #             f"PSG label {klass} exceeds NUM_CLASSES {num_classes}. "
+    #             f"Please adjust the NUM_CLASSES constant."
+    #         )
+    #     print(
+    #         f"PSG label {klass} count: {count} / {scored_psg} ({count/scored_psg:.2%})"
+    #     )
 
     results = compute_motion_rates(
         resampled_accelerometer_data,

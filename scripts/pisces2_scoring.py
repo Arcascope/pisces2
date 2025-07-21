@@ -21,7 +21,7 @@ import pisces2.plotting as plotting
 from pisces2.constants import WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL
 
 # Global configuration
-NUM_CLASSES = 3  # Wake, Sleep (can be changed to 4 for full stages)
+NUM_CLASSES = 4  # Wake, Sleep (can be changed to 4 for full stages)
 CLASS_NAMES = {
     4: ['Wake', 'Light', 'Deep', 'REM'],
     3: ['Wake', 'NREM', 'REM'],
@@ -379,7 +379,9 @@ class SleepClassifier:
             eps = 0.05
             max_X, min_X = np.quantile(stacked_X, [1-eps, eps], axis=0)
             # Normalize each sequence
-            normalized_sequences = [(seq - min_X) / (max_X - min_X + 1e-7) for seq in sequences]
+            # normalized_sequences = [(seq - min_X) / (max_X - min_X + 1e-7) for seq in sequences]
+            # no normalization, just use the raw sequences
+            normalized_sequences = sequences
             all_X_sequences.extend(normalized_sequences)
             dataset_list.extend([dataset_name] * len(normalized_sequences))
         # Convert to numpy arrays
