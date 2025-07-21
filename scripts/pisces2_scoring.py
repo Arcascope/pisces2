@@ -50,10 +50,11 @@ CLASS_INFO = {
 
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
+accs = np.array([0.450367, 0.708897, 0.135995, 0.607648])
 CLASS_WEIGHTS = {
     4: [.25] * 4,  # equal weights, to fine-tune per split
     # tuned weights based on class accuracy, to balance the class outcome.
-    # 4: [0.25 * 1.52 / x for x in [0.67, 0.37, 0.33, 0.15]],
+    4: (0.25 * np.sum(accs) / accs).tolist(),
     3: [1.0] * 3,  # equal weights for 3 classes
     # 3: [0.33 * 1.205 / x for x in [0.23, 0.43, 0.545]],
     # 3: [0.33 / x for x in [0.556, 0.487, 0.157]],
@@ -263,7 +264,7 @@ class SleepClassifier:
 
         wide_branch = layers.Conv1D(4 * BASE_FILT,
                                     kernel_size=big_kernel,
-                                    dilation_rate=4,
+                                    dilation_rate=8,
                                     padding='same',
                                     activation=None,
                                     kernel_regularizer=keras.regularizers.L1L2())(wide_branch)
