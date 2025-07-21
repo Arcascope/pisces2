@@ -273,10 +273,10 @@ class SleepClassifier:
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
 
-        output = layers.Conv1D(BASE_FILT, kernel_size=5, padding='same', activation=None,
-                        kernel_regularizer=keras.regularizers.L1L2())(combined)
-        output = layers.BatchNormalization()(output)
-        output = layers.ReLU()(output)
+        # output = layers.Conv1D(BASE_FILT, kernel_size=5, padding='same', activation=None,
+        #                 kernel_regularizer=keras.regularizers.L1L2())(combined)
+        # output = layers.BatchNormalization()(output)
+        # output = layers.ReLU()(output)
         
         # Polish the distribution with a final 1D conv
         final_filters = num_classes if num_classes > 2 else 1
@@ -381,7 +381,9 @@ class SleepClassifier:
             eps = 0.05
             max_X, min_X = np.quantile(stacked_X, [1-eps, eps], axis=0)
             # Normalize each sequence
-            normalized_sequences = [(seq - min_X) / (max_X - min_X + 1e-7) for seq in sequences]
+            # normalized_sequences = [(seq - min_X) / (max_X - min_X + 1e-7) for seq in sequences]
+            raw_stacked_with_norm = [tf.stack([seq, (seq - min_X) / (max_X - min_X + 1e-7)], axis=-1) for seq in sequences]
+            normalized_sequences = raw_stacked_with_norm
             # no normalization, just use the raw sequences
             # normalized_sequences = sequences
             all_X_sequences.extend(normalized_sequences)
