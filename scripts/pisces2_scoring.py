@@ -51,9 +51,9 @@ CLASS_INFO = {
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
 CLASS_WEIGHTS = {
-    # 4: [.25] * 4,  # equal weights, to fine-tune per split
+    4: [.25] * 4,  # equal weights, to fine-tune per split
     # tuned weights based on class accuracy, to balance the class outcome.
-    4: [0.25 * 1.52 / x for x in [0.67, 0.37, 0.33, 0.15]],
+    # 4: [0.25 * 1.52 / x for x in [0.67, 0.37, 0.33, 0.15]],
     3: [1.0] * 3,  # equal weights for 3 classes
     # 3: [0.33 * 1.205 / x for x in [0.23, 0.43, 0.545]],
     # 3: [0.33 / x for x in [0.556, 0.487, 0.157]],
@@ -239,7 +239,7 @@ class SleepClassifier:
             main_branch = layers.Conv1D(8 * BASE_FILT, kernel_size=big_kernel, padding='same', activation=None,
                             kernel_regularizer=keras.regularizers.L1L2())(main_branch)
             main_branch = layers.BatchNormalization()(main_branch)
-            main_branch = layers.ReLU()(main_branch)
+            main_branch = layers.LeakyReLU()(main_branch)
 
         # Wide/dilated branch for long-term temporal context
         wide_branch = layers.Conv1D(BASE_FILT,
@@ -261,9 +261,9 @@ class SleepClassifier:
         wide_branch = layers.BatchNormalization()(wide_branch)
         wide_branch = layers.LeakyReLU()(wide_branch)
 
-        wide_branch = layers.Conv1D(2 * BASE_FILT,
+        wide_branch = layers.Conv1D(4 * BASE_FILT,
                                     kernel_size=big_kernel,
-                                    dilation_rate=6,
+                                    dilation_rate=4,
                                     padding='same',
                                     activation=None,
                                     kernel_regularizer=keras.regularizers.L1L2())(wide_branch)
@@ -272,15 +272,15 @@ class SleepClassifier:
         
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
+        output = combined
 
-        output = layers.Conv1D(BASE_FILT, kernel_size=5, padding='same', activation=None,
-                        kernel_regularizer=keras.regularizers.L1L2())(combined)
-        output = layers.BatchNormalization()(output)
-        output = layers.ReLU()(output)
+        # output = layers.Conv1D(BASE_FILT, kernel_size=5, padding='same', activation=None,
+        #                 kernel_regularizer=keras.regularizers.L1L2())(combined)
+        # output = layers.BatchNormalization()(output)
+        # output = layers.ReLU()(output)
         
         # Polish the distribution with a final 1D conv
         final_filters = num_classes if num_classes > 2 else 1
-        # output = combined
         output = layers.Conv1D(final_filters, kernel_size=1, padding='same', activation=None,
                         kernel_regularizer=keras.regularizers.L1L2())(output)
         
