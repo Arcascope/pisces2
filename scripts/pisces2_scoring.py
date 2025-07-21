@@ -273,10 +273,10 @@ class SleepClassifier:
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
 
-        # output = layers.Conv1D(4, kernel_size=5, padding='same', activation=None,
-        #                 kernel_regularizer=keras.regularizers.L1L2())(combined)
-        # output = layers.BatchNormalization()(output)
-        # output = layers.ReLU()(output)
+        output = layers.Conv1D(BASE_FILT, kernel_size=5, padding='same', activation=None,
+                        kernel_regularizer=keras.regularizers.L1L2())(combined)
+        output = layers.BatchNormalization()(output)
+        output = layers.ReLU()(output)
         
         # Polish the distribution with a final 1D conv
         final_filters = num_classes if num_classes > 2 else 1
@@ -366,7 +366,9 @@ class SleepClassifier:
             else:
                 all_y_sequences.append(labels)  # Keep as is for multi-class
         
-        # subtract the mean and divide by the std deviation, grouping by dataset
+        # normalize features within a data set
+        # we tried several different things, like mean 0/std 1, [min, max] to [0, 1], etc.
+        # settled on [0.05, 0.95] quantiles to [0, 1]
         all_X_sequences = []
         dataset_list = []
         for dataset_name, sequences in all_X_sequences_source.items():
@@ -379,9 +381,9 @@ class SleepClassifier:
             eps = 0.05
             max_X, min_X = np.quantile(stacked_X, [1-eps, eps], axis=0)
             # Normalize each sequence
-            # normalized_sequences = [(seq - min_X) / (max_X - min_X + 1e-7) for seq in sequences]
+            normalized_sequences = [(seq - min_X) / (max_X - min_X + 1e-7) for seq in sequences]
             # no normalization, just use the raw sequences
-            normalized_sequences = sequences
+            # normalized_sequences = sequences
             all_X_sequences.extend(normalized_sequences)
             dataset_list.extend([dataset_name] * len(normalized_sequences))
         # Convert to numpy arrays
