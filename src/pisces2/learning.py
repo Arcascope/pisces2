@@ -322,7 +322,7 @@ class AdaptiveFocalLoss:
             # Apply momentum
             momentum_update = (
                 self.config.momentum * self.penalty_momentum +
-                (1.0 - self.config.momentum) * (new_penalty_weights - self.penalty_matrix)
+                (1.0 - self.config.momentum) * tf.abs(new_penalty_weights - self.penalty_matrix)
             )
             
             # Update penalty matrix
@@ -352,13 +352,14 @@ class AdaptiveFocalLoss:
         # Replace -1 labels with 0 (will be masked out)
         y_true_safe = tf.cast(y_true_flat, tf.int32)
         y_true_safe = tf.clip_by_value(y_true_safe, 0, self.num_classes - 1)
+        # Convert true labels to one-hot encoding
+        y_true_onehot = tf.one_hot(y_true_safe, self.num_classes, dtype=tf.float32)
         
         # Get softmax probabilities
         y_pred_softmax = tf.nn.softmax(y_pred_logits_flat, axis=-1)
         correct_incorrect = - tf.stack([tf.math.log(y_pred_softmax + 1e-7), tf.math.log(1 - y_pred_softmax + 1e-7)], axis=-1)
         
         # Convert true labels to one-hot
-        y_true_onehot = tf.one_hot(y_true_safe, self.num_classes, dtype=tf.float32)
         y_true_picker = tf.stack([y_true_onehot, 1 - y_true_onehot], axis=-1)
 
         # has log(y_pred) in correct column, log(1 - y_pred) in incorrect column
@@ -756,6 +757,9 @@ def run_multi_dataset_analysis(
         # Print summary statistics
         print("\nSummary Statistics:")
         print(summary.describe())
+        summary_dest = results_base_dir / "summary_statistics.csv"
+        print("Saving to", summary_dest)
+        summary.to_csv(summary_dest, index=False)
 
         return classifier, cv_results, summary
 
