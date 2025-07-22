@@ -320,9 +320,9 @@ class AdaptiveFocalLoss:
             new_penalty_weights = self.compute_penalty_weights(self.confusion_accumulator)
             
             # Apply momentum
-            momentum_update = (
+            momentum_update = tf.abs(
                 self.config.momentum * self.penalty_momentum +
-                (1.0 - self.config.momentum) * tf.abs(new_penalty_weights - self.penalty_matrix)
+                (1.0 - self.config.momentum) * (new_penalty_weights / self.sample_counter - self.penalty_matrix)
             )
             
             # Update penalty matrix
