@@ -64,15 +64,18 @@ CLASS_WEIGHTS = {
 BASE_FREQUENCY = {
     "walch": 50.0,  # Hz
     "dreamt": 64.0,  # Hz
+    "hf_disordered": 50.0,  # Hz
 }
 
 MASK = {
     "walch": True,  # Mask PSG for Walch dataset
+    "hf_disordered": True,  # Mask PSG for HF Disordered dataset
     "dreamt": False,  # do not MASK PSG for Dreamt dataset
 }
 
 ACC_G = {
     "walch": 1.0,  # g factor for Walch dataset
+    "hf_disordered": 1.0,  # g factor for HF Disordered dataset
     "dreamt": 1/64,  # g factor for Dreamt dataset
 }
 
@@ -93,6 +96,32 @@ def get_acc_g_factor(data_set_name):
     for key in ACC_G:
         if key in data_set_name:
             return ACC_G[key]
+
+def prepare_io(all_X_sequences: List[np.ndarray], all_y_sequences: List[np.ndarray], feature_dt: float, len_X: int, len_y: int = None, normalize_eps: float | None = 0.05, num_classes: int = None) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    # Prepare input/output arrays
+    if len_y is None:
+        len_y = len_X
+    if num_classes is None:
+        num_classes = NUM_CLASSES
+    X = np.zeros((len(all_X_sequences), len_X, all_X_sequences[0].shape[1]))
+    y = np.full((len(all_y_sequences), len_y), -1, dtype=np.int32) \
+        if num_classes == 4 else \
+        np.full((len(all_y_sequences), len_y, 1), -1.0, dtype=np.int32)
+    dt = np.arange(len_X, dtype=np.float32) * feature_dt  # Time axis for each sequence
+
+    if normalize_eps is not None:
+        # Normalize features within a data set
+        # Compute mean and std for this dataset
+        eps = normalize_eps
+        max_X, min_X = np.quantile(np.vstack(all_X_sequences), [1-eps, eps], axis=0)
+        # Normalize each sequence
+        all_X_sequences = [(seq - min_X) / (max_X - min_X + 1e-7) for seq in all_X_sequences]
+
+    for i, (X_seq, y_seq) in enumerate(zip(all_X_sequences, all_y_sequences)):
+        X[i, :X_seq.shape[0]] = X_seq
+        y[i, :y_seq.shape[0]] = y_seq
+
+    return X, y, dt
 
 
 class SleepClassifier:
@@ -526,7 +555,7 @@ class SleepClassifier:
                 epochs=epochs,
                 validation_split=0.2,
                 callbacks=callbacks,
-                verbose=1
+                verbose=0
             )
 
             if adaptive_alpha_tuning:
@@ -607,6 +636,11 @@ class SleepClassifier:
                 # Clean up predictions
                 del y_train_pred_logits
             
+            # Save the model
+            model_save_path = self.cache_dir / "final" / f'model_{test_key}.keras'
+            model.save(model_save_path)
+            print(f"Model saved to {model_save_path}")
+
             # Evaluate on test set
             metrics, y_pred_prob = plearn.evaluate_model(
                 model,
@@ -747,12 +781,12 @@ class SleepClassifier:
 
         return results
 
-    def summarize_results(self, cv_results, save_path=None):
+    def summarize_results(self, cv_results, hist_path=None, cm_path=None):
         """Summarize cross-validation results with dataset breakdown."""
         all_metrics = [{**r['metrics'], 'test_dataset': r.get('test_dataset')} for r in cv_results]
         
         # Plot performance histograms
-        hist_path = self.output_dir / "performance_histograms.png"
+        hist_path = self.output_dir / "performance_histograms.png" if hist_path is None else hist_path
         plotting.plot_performance_histograms(
             all_metrics, NUM_CLASSES, CLASS_NAMES, save_path=hist_path
         )
@@ -782,7 +816,7 @@ class SleepClassifier:
                 plt.title("Average Confusion Matrix")
                 plt.ylabel("True Label")
                 plt.xlabel("Predicted Label")
-                cm_path = self.output_dir / "confusion_matrix.png"
+                cm_path = self.output_dir / "confusion_matrix.png" if cm_path is None else cm_path
                 plt.savefig(cm_path, dpi=300, bbox_inches="tight")
                 plt.close()
 
@@ -856,6 +890,7 @@ if __name__ == "__main__":
     results_base_dir = pisces_dir / "results"
     dataset_configs = [
         ("walch_et_al", pisces_dir / "data/walch_et_al"),
+        # ("hf_disordered", pisces_dir / "data/hf_disordered"),
         # ("dreamt", pisces_dir / "data/dreamt"),
     ]
     
@@ -863,9 +898,11 @@ if __name__ == "__main__":
     # If None, all subjects will be used
     walch_ignored = ["7749105", "8258170", "5383425"]
     dreamt_ignored = ["S004"]
+    hf_disordered_ignored = []
     dataset_ignore_ids = {
         "walch_et_al": walch_ignored,
         "dreamt": dreamt_ignored,
+        "hf_disordered": hf_disordered_ignored,
     }
     # For debugging purposes, we can ignore most of the subjects
     # so the pipeline runs faster

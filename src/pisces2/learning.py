@@ -322,8 +322,8 @@ class AdaptiveFocalLoss:
             # Apply momentum
             momentum_update = tf.abs(
                 self.config.momentum * self.penalty_momentum +
-                (1.0 - self.config.momentum) * (new_penalty_weights / self.sample_counter - self.penalty_matrix)
-            )
+                (1.0 - self.config.momentum) * (new_penalty_weights - self.penalty_matrix)
+            ) / float(self.sample_counter)
             
             # Update penalty matrix
             self.penalty_matrix.assign_add(momentum_update)
@@ -522,13 +522,37 @@ def evaluate_model(
     # Get predictions (logits)
     y_pred_logits = model.predict(X_test, verbose=0)
 
+    y_pred_prob, metrics = evaluate_predictions(
+        y_test=y_test,
+        y_pred=y_pred_logits,
+        threshold=threshold,
+        sleep_class_label=sleep_class_label,
+        wake_class_label=wake_class_label,
+        num_classes=num_classes,
+        class_names=class_names,
+        from_logits=True,
+    )
+
+    print_metrics(metrics)
+
+    return metrics, y_pred_prob
+
+def evaluate_predictions(
+    y_test,
+    y_pred,
+    threshold,
+    sleep_class_label,
+    wake_class_label,
+    num_classes,
+    class_names,
+    from_logits: bool = True,
+):
     if num_classes == 2:
         # Binary classification
-        y_pred_logits_flat = y_pred_logits.flatten()
-        y_test_flat = y_test.flatten() if y_test.ndim > 1 else y_test
-
         # Convert to probabilities
-        y_pred_prob = 1 / (1 + np.exp(-y_pred_logits_flat))
+        y_pred_prob = 1 / (1 + np.exp(-y_pred_logits_flat)) if from_logits else y_pred
+        y_pred_logits_flat = y_pred_prob.flatten()
+        y_test_flat = y_test.flatten() if y_test.ndim > 1 else y_test
 
         # Apply threshold
         y_pred_binary = (y_pred_prob > threshold).astype(int)
@@ -560,7 +584,7 @@ def evaluate_model(
 
     else:
         # Multi-class classification
-        y_pred_prob = tf.nn.softmax(y_pred_logits, axis=-1).numpy()
+        y_pred_prob = tf.nn.softmax(y_pred, axis=-1).numpy() if from_logits else y_pred
         y_pred_class = np.argmax(y_pred_prob, axis=-1)
 
         y_test_flat = y_test.flatten() if y_test.ndim > 1 else y_test
@@ -596,10 +620,7 @@ def evaluate_model(
                 y_true_filtered, y_pred_filtered, labels=list(range(num_classes))
             )
             metrics["confusion_matrix"] = cm
-
-    print_metrics(metrics)
-
-    return metrics, y_pred_prob
+    return y_pred_prob, metrics
 
 
 def main_pipeline(

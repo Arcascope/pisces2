@@ -662,6 +662,22 @@ def map_psg_to_numeric_dreamt(
         psg_mask=psg_mask,
     )
 
+def map_psg_to_numeric_hf_disordered(
+    psg_raw: pd.DataFrame,
+    psg_col: str = PSG_COL,
+    psg_mask: int = PSG_MASK,
+    mapping_dict: Dict[str, int] = PSG_MAPPING_NO_N4,
+) -> pd.DataFrame:
+    """
+    Map the PSG data to numeric values.
+    """
+    return psg_map(
+        psg_raw,
+        mapping_dict=mapping_dict,
+        psg_col=psg_col,
+        psg_mask=psg_mask,
+    )
+
 
 def compute_motion_rates(
     accelerometer_data: pd.DataFrame,
@@ -891,7 +907,7 @@ def extract_motion(
             "Supported values are 2 (Sleep/Wake), 3 (Wake/Non-REM/REM), and 4 (Wake/Light/Deep/REM)."
         )
 
-    scored_psg = np.sum(num_class_resolved_psg[PSG_COL] >= 0)
+    # scored_psg = np.sum(num_class_resolved_psg[PSG_COL] >= 0)
     # klasses, counts = np.unique_counts(num_class_resolved_psg[PSG_COL])
 
     # for klass, count in zip(klasses, counts):

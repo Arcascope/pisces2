@@ -1,0 +1,316 @@
+import os
+import pickle
+from pathlib import Path
+from typing import Dict, List
+import numpy as np
+import pandas as pd
+from tqdm import tqdm
+from pisces2.constants import WAKE_CLASS_LABEL
+import tensorflow as tf
+from keras.models import load_model
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+import pisces2.data_sets as pds
+import pisces2.plotting as plotting
+# from pisces2.constants import NUM_CLASSES, CLASS_NAMES, CLASS_INFO, SLEEP_CLASS_LABEL
+from pisces2_scoring import (
+    NUM_CLASSES, CLASS_NAMES, CLASS_INFO, SLEEP_CLASS_LABEL,
+    get_base_freq, get_acc_g_factor, prepare_io, SleepClassifier
+)
+from pisces2.learning import MaskedMetrics, evaluate_model, evaluate_predictions, find_optimal_threshold
+
+class SleepEvaluator:
+    def __init__(self, dataset: pds.DataSetObject, model_cache_dir: str, output_dir: str):
+        self.dataset = dataset
+        self.model_cache_dir = Path(model_cache_dir)
+        self.output_dir = Path(output_dir)
+        self.output_dir.mkdir(exist_ok=True, parents=True)
+        self.hypnogram_dir = self.output_dir / "hypnograms"
+        self.hypnogram_dir.mkdir(exist_ok=True)
+
+    def load_cached_models(self) -> List[tf.keras.Model]:
+        """Load all cached models from the specified directory."""
+        model_files = list(self.model_cache_dir.glob("*.keras"))
+        models = []
+        for model_file in model_files:
+            print(f"Loading model from {model_file}")
+            model = load_model(model_file, compile=False)
+            models.append((model_file.stem, model))
+        return models
+
+    @property
+    def cache_file(self) -> Path:
+        cache_file = self.output_dir / f"{self.dataset.name}_all_features.npy"
+        return cache_file
+    
+    def evaluate(self,
+                 make_all_plots: bool = False,
+                 make_majority_plot: bool = True) -> None:
+        """Evaluate the dataset using all cached models."""
+        models = self.load_cached_models()
+        results = []
+
+        # Caching mechanism for preprocessed features
+        all_features = []
+        if self.cache_file.exists():
+            print(f"Loading cached features from {self.cache_file}")
+            all_features = np.load(self.cache_file, allow_pickle=True).tolist()
+        else:
+            for subject_id in tqdm(self.dataset.ids, desc="Evaluating subjects"):
+                print(f"Evaluating subject: {subject_id}")
+                try:
+                    raw_accelerometer_data, raw_psg_data = pds.get_subject_data(self.dataset, subject_id)
+
+                    # Preprocess PSG data if necessary
+                    if "dreamt" in self.dataset.name:
+                        raw_psg_data = pds.map_psg_to_numeric_dreamt(raw_psg_data)
+                    if "hf_disordered" in self.dataset.name:
+                        raw_psg_data = pds.map_psg_to_numeric_hf_disordered(raw_psg_data)
+
+                    # Extract features
+                    features = pds.extract_motion(
+                        raw_accelerometer_data=raw_accelerometer_data,
+                        raw_psg_data=raw_psg_data,
+                        resampling_frequency=get_base_freq(self.dataset.name),
+                        mask_psg=True,
+                        acc_g_factor=get_acc_g_factor(self.dataset.name),
+                        sleep_class_label=SLEEP_CLASS_LABEL,
+                        seconds_per_window=30,
+                        num_classes=NUM_CLASSES,
+                    )
+                    all_features.append(features)
+                except Exception as e:
+                    print(f"Error processing subject {subject_id}: {e}")
+                    continue
+                # Save features to cache
+                print(f"Caching features to {self.cache_file}")
+                np.save(self.cache_file, all_features, allow_pickle=True)
+
+        len_X = None
+        for model_name, model in models:
+            input_shape = model.input.shape[1:]  # Get input shape from model
+            model_len_X = input_shape[0]
+            if len_X is None:
+                len_X = model_len_X
+            elif len_X != model_len_X:
+                raise ValueError(f"Model {model_name} has a different input length ({model_len_X}) than the first model ({len_X}). All models must have the same input length.")
+
+        X, y, dt = prepare_io(
+            [f.features for f in all_features],
+            [f.labels for f in all_features],
+            feature_dt=15,
+            len_X=len_X,
+        )
+
+        # will add up one-hot encoded np.argmax(y_pred), one summand per trained model
+        majority_votes = np.zeros((len(X), len_X, NUM_CLASSES), dtype=float)
+
+        for model_name, model in tqdm(models, desc="Evaluating models"):
+            print(f"Evaluating model: {model_name}")
+
+            # Evaluate each model
+            metrics, y_pred = evaluate_model(
+                model,
+                X,
+                y,
+                CLASS_INFO,
+            )
+
+            # filter to only metrics we can easily convey
+            metrics = {k: v for k, v in metrics.items() if isinstance(k, float)}
+
+            # Save metrics
+            results.append({
+                "training_split_id": model_name,
+                **metrics,
+            })
+            model_one_hot = tf.one_hot(np.argmax(y_pred, axis=-1), depth=NUM_CLASSES).numpy()
+            # accumulate max probability per time step
+            majority_votes = majority_votes + model_one_hot
+            # score per-subject as well
+            for sub_id, features, x_in, y_true, y_out in zip(self.dataset.ids, all_features, X, y, y_pred):
+                # Save predictions for each subject
+                _, sub_metrics = evaluate_predictions(
+                    y_test=y_true,
+                    y_pred=y_out,
+                    threshold=None,
+                    sleep_class_label=SLEEP_CLASS_LABEL,
+                    wake_class_label=WAKE_CLASS_LABEL,
+                    num_classes=NUM_CLASSES,
+                    class_names=CLASS_NAMES,
+                    from_logits=False, # y_pred returned from evaluate_model is already probabilities
+                )
+                results[-1].update({
+                    f"{sub_id}_{key}": sub_metrics[key] for key in sub_metrics
+                })
+                if make_all_plots:
+                    plotting.plot_subject_results(
+                        subject_id=sub_id,
+                        accel_df=features.accel_df,
+                        features=x_in,
+                        feature_times=dt,
+                        y_pred_prob=y_out,
+                        true_psg=y_true,
+                        optimal_threshold=None if NUM_CLASSES > 2 else 0.5,
+                        num_classes=NUM_CLASSES,
+                        class_names=CLASS_NAMES,
+                        save_path=self.hypnogram_dir / "total_combos" / f"{sub_id}_{model_name}_results.png",
+                        dataset_name=self.dataset.name,
+                    )
+        
+        # Now compute a simplified, enhanced one by taking majority vote 
+        # an example of boosting
+        majority_results = []
+        for subject_id, majority, x_in, y_true in tqdm(zip(self.dataset.ids, majority_votes, X, y), desc="Processing subjects for results"):    
+            y_pred_proba = majority / len(models)  # average probabilities
+            _, majority_metrics = evaluate_predictions(y_test=y_true,
+                                 y_pred=y_pred_proba,
+                                 threshold=None,
+                                 sleep_class_label=SLEEP_CLASS_LABEL,
+                                 wake_class_label=WAKE_CLASS_LABEL,
+                                 num_classes=NUM_CLASSES,
+                                 class_names=CLASS_NAMES,
+                                 from_logits=False)  # y_pred is already probabilities
+            # Save majority vote met
+            fold_result = {
+                "test_key": subject_id,
+                "test_dataset": self.dataset.name,
+                "test_subject": subject_id,
+                "metrics": majority_metrics,
+                "optimal_threshold": 0.5 if NUM_CLASSES == 2 else None,
+            }
+            majority_results.append(fold_result)
+            if make_majority_plot:
+                plotting.plot_subject_results(
+                    subject_id=subject_id,
+                    accel_df=features.accel_df,
+                    features=x_in,
+                    feature_times=dt,
+                    y_pred_prob=y_pred_proba,
+                    true_psg=y_true,
+                    optimal_threshold=None if NUM_CLASSES > 2 else 0.5,
+                    num_classes=NUM_CLASSES,
+                    class_names=CLASS_NAMES,
+                    save_path=self.hypnogram_dir / "majority" / f"majority_{subject_id}_results.png",
+                    dataset_name=self.dataset.name,
+                )
+
+        majority_results_df = pd.DataFrame([
+            {
+                "test_key": result["test_key"],
+                "test_dataset": result["test_dataset"],
+                **{k: v for k, v in result["metrics"].items() if isinstance(v, float)},
+            }
+            for result in majority_results
+        ])
+        majority_results_df.to_csv(majority_results_csv_path, index=False)
+
+
+
+
+        results_df = pd.DataFrame(results)
+        return results_df, majority_results_df
+
+def get_mosaic_layout(num_classes: int) -> List[List[str]]:
+    """
+    there's always one histogram for "overall_accuracy", and then one for each class
+    when num classes is 2, there will be "wake_accuracy" and "sleep_accuracy"
+    when 3 classes, do a 2x2 grid with overall, wake in top, n/rem sleep on bottom
+    when 4 classes, one large plot for overall_acc that stretches 2 columns. below, 
+        do a 2x2 grid with [[wake, rem], [light, deep]]
+    """
+    if num_classes == 2:
+        return ["overall_accuracy", "wake_accuracy", "sleep_accuracy"]
+    elif num_classes == 3:
+        return [["overall_accuracy", "wake_accuracy"],
+                ["nrem_accuracy", "rem_accuracy"]]
+    elif num_classes == 4:
+        return [["overall_accuracy","overall_accuracy"], 
+                ["wake_accuracy", "rem_accuracy"], 
+                ["light_accuracy", "deep_accuracy"]]
+    else:
+        raise ValueError(f"Unsupported number of classes: {num_classes}")
+
+
+def majority_histograms(majority_results_df: pd.DataFrame, 
+                        num_classes: int, 
+                        dataset_name: str, 
+                        output_dir: Path) -> None:
+        # make a histogram of each column of the majority results df
+        acc_cols = [col for col in majority_results_df.columns if "accuracy" in col]
+
+        fig, axes = plt.subplot_mosaic(
+            get_mosaic_layout(num_classes),
+            figsize=(12, 8),
+            constrained_layout=True,
+            sharex=True,
+            sharey=True,
+        )
+        print(f"Plotting majority vote performance for {dataset_name} with layout: {get_mosaic_layout(num_classes)}")
+        print(f"Axes: {axes.keys()}")
+
+        for col in acc_cols:
+            col_vals = majority_results_df[col].dropna()
+            axes[col].axvline(col_vals.mean(), color='red', linestyle='--', label='Mean')
+            # add gray shading for std
+            axes[col].axvspan(
+                col_vals.mean() - col_vals.std(),
+                col_vals.mean() + col_vals.std(),
+                color='gray',
+                alpha=0.5,
+                label='±1 Std Dev'
+            )
+            sns.histplot(
+                col_vals,
+                kde=True,
+                stat="count",
+                ax=axes[col],
+                color="blue",
+            )
+            axes[col].set_title(col.replace("_", " ").title() + f" ({col_vals.mean():.2f} ± {col_vals.std():.2f})")
+            axes[col].set_xlabel("Accuracy")
+            axes[col].set_ylabel("Density")
+        axes["overall_accuracy"].set_xlim(0, 1)
+        axes["overall_accuracy"].set_ylim(0, len(majority_results_df) / 2)
+        fig.suptitle(f"Majority Vote Performance for {dataset_name}", fontsize=16)
+        plt.savefig(output_dir / f"{dataset_name}_majority_vote_performance.png", dpi=300, bbox_inches="tight")
+
+
+if __name__ == "__main__":
+    # Example usage
+    pisces_dir = Path(__file__).parent.parent if __file__ else Path.cwd()
+    dataset_name = "hf_disordered"  # Change to your dataset name
+    dataset_path = pisces_dir / "data" / dataset_name
+    model_cache_dir = pisces_dir / "results" / "sleep_stage_results_multi" / "walch_et_al" / "2025-07-23_14-39_605f8da8e8490228517d10722868990f5dab0b81" / "cache" / "final"
+    output_dir = pisces_dir / "results" / "sleep_stage_results_multi" / "walch_et_al" / "2025-07-23_14-39_605f8da8e8490228517d10722868990f5dab0b81" / dataset_name 
+
+    os.makedirs(output_dir, exist_ok=True)
+    results_csv_path = output_dir / f"{dataset_name}_evaluation_results.csv"
+    majority_results_csv_path = output_dir / f"{dataset_name}_majority_vote_results.csv"
+    majority_results: pd.DataFrame
+
+    if os.path.exists(majority_results_csv_path):
+        majority_results = pd.read_csv(majority_results_csv_path)
+    else:
+
+        # Load dataset
+        all_datasets = pds.DataSetObject.find_data_sets(root=dataset_path)
+        dataset = all_datasets.get(dataset_name)
+        dataset.parse_data()
+        
+
+        # Initialize evaluator
+        evaluator = SleepEvaluator(dataset, model_cache_dir, output_dir)
+
+        # Run evaluation
+        results_df, majority_results_df = evaluator.evaluate()
+        results_df.to_csv(results_csv_path, index=False)
+        majority_results_df.to_csv(majority_results_csv_path, index=False)
+        print(f"Results saved to:\n{results_csv_path}\n{majority_results_csv_path}")
+    majority_histograms(
+        majority_results_df=majority_results,
+        num_classes=NUM_CLASSES,
+        dataset_name=dataset_name,
+        output_dir=output_dir
+    )
