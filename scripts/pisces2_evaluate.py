@@ -20,6 +20,89 @@ from pisces2_scoring import (
 )
 from pisces2.learning import MaskedMetrics, evaluate_model, evaluate_predictions, find_optimal_threshold
 
+class AggregateModelEvaluator:
+    """Synthetic module that loads a set of `.keras` models from a cache directory and can apply them to new input data.
+    
+    The module supports several inference APIs:
+    - `predict_dict`: returns a dictionary of model names (based on cache filename) to predictions.
+    - `predict_channels`: returns a tensor of predictions with the separate models organized as channels.
+        For example, if there are 20 models, and each has an output of shape (Batch, Time, Classes),
+        the output will be of shape (Batch, Time, Classes, 20).
+    - `predict_agg`: returns an aggregated prediction using a specified aggregation method (e.g., majority vote or average).
+        This filters through `predict_channels` and aggregates the predictions across all models.
+    - `evaluate`: evaluates all cached models on the provided data and returns a dictionary of results.
+    """
+    def __init__(self, dataset: pds.DataSetObject, model_cache_dir: str, output_dir: str):
+        self.dataset = dataset
+        self.model_cache_dir = Path(model_cache_dir)
+        self.output_dir = Path(output_dir)
+        self.output_dir.mkdir(exist_ok=True, parents=True)
+        self._models_cache = {}
+
+    def load_cached_models(self) -> Dict[str, tf.keras.Model]:
+        """Load all cached models from the specified directory."""
+        if not self._models_cache:
+            model_files = list(self.model_cache_dir.glob("*.keras"))
+            for model_file in model_files:
+                print(f"Loading model from {model_file}")
+                model_id = model_file.stem
+                model = load_model(model_file, compile=False)
+                self._models_cache[model_id] = model
+        return self._models_cache
+    
+    def predict_dict(self, X: np.ndarray) -> Dict[str, tf.Tensor]:
+        """Predict using all cached models."""
+        models = self.load_cached_models()
+        predictions: Dict[str, tf.Tensor] = {}
+        for model_name, model in tqdm(models.items(), desc="Predicting with models"):
+            print(f"Predicting with model: {model_name}")
+            y_pred = model.predict(X, verbose=0)
+            predictions[model_name] = y_pred
+        return predictions
+    
+    def predict_channels(self, X: np.ndarray, channels_axis: int = -1) -> tf.Tensor:
+        """Predict using all cached models and return a tensor of predictions with the separate models organized as channels.
+        """
+        predictions = self.predict_dict(X)
+        # Stack predictions along a new axis (channel dimension)
+        stacked_predictions = tf.stack(list(predictions.values()), axis=channels_axis)
+        return stacked_predictions
+
+    def predict_agg(self, X: np.ndarray, agg_method: str = 'majority') -> tf.Tensor:
+        # stack in channels-last format
+        pc = self.predict_channels(X, channels_axis=-1)
+        agg_pred = tf.zeroes_like(pc[..., 0], dtype=tf.float32)
+        if agg_method == 'average':
+            agg_pred = tf.reduce_mean(pc, axis=-1)
+        if agg_method == 'majority':
+            # Can be thought of adding up one-hot encoded argmax predictions
+            # and then taking the argmax of the sum
+            agg_pred = tf.reduce_mean(
+                tf.one_hot(
+                    # each channel is a model's prediction,
+                    # so we take the argmax across the class probabilities channel,
+                    # -> which is the last axis PER channel 
+                    # ---> aka axis -2 in (Batch, Time, Classes, Model Channels) format
+                    tf.argmax(pc, axis=-2),
+                    depth=NUM_CLASSES),
+                axis=-1)
+        return agg_pred
+
+    def evaluate(self, X: np.ndarray, y: np.ndarray) -> Dict[str, Dict[str, float]]:
+        """Evaluate all cached models on the provided data."""
+        pagg = self.predict_agg(X, agg_method='majority')
+        evaluate_predictions(
+            y_test=y,
+            y_pred=pagg,
+            threshold=None,  # will be determined later
+            sleep_class_label=SLEEP_CLASS_LABEL,
+            wake_class_label=WAKE_CLASS_LABEL,
+            num_classes=NUM_CLASSES,
+            class_names=CLASS_NAMES,
+            from_logits=True,
+        )
+
+
 class SleepEvaluator:
     def __init__(self, dataset: pds.DataSetObject, model_cache_dir: str, output_dir: str):
         self.dataset = dataset
@@ -44,14 +127,7 @@ class SleepEvaluator:
         cache_file = self.output_dir / f"{self.dataset.name}_all_features.npy"
         return cache_file
     
-    def evaluate(self,
-                 make_all_plots: bool = False,
-                 make_majority_plot: bool = True) -> None:
-        """Evaluate the dataset using all cached models."""
-        models = self.load_cached_models()
-        results = []
-
-        # Caching mechanism for preprocessed features
+    def get_all_features(self) -> List[pds.MotionExtraction]:
         all_features = []
         if self.cache_file.exists():
             print(f"Loading cached features from {self.cache_file}")
@@ -86,6 +162,18 @@ class SleepEvaluator:
                 # Save features to cache
                 print(f"Caching features to {self.cache_file}")
                 np.save(self.cache_file, all_features, allow_pickle=True)
+        return all_features
+
+    def evaluate(self,
+                 make_all_plots: bool = False,
+                 make_majority_plot: bool = True,
+                 group_method: str = 'majority') -> None:
+        """Evaluate the dataset using all cached models."""
+        models = self.load_cached_models()
+        results = []
+
+        # Caching mechanism for preprocessed features
+        all_features = self.get_all_features()
 
         len_X = None
         for model_name, model in models:
@@ -104,7 +192,7 @@ class SleepEvaluator:
         )
 
         # will add up one-hot encoded np.argmax(y_pred), one summand per trained model
-        majority_votes = np.zeros((len(X), len_X, NUM_CLASSES), dtype=float)
+        cross_split_accum = np.zeros((len(X), len_X, NUM_CLASSES), dtype=np.float32)
 
         for model_name, model in tqdm(models, desc="Evaluating models"):
             print(f"Evaluating model: {model_name}")
@@ -125,9 +213,13 @@ class SleepEvaluator:
                 "training_split_id": model_name,
                 **metrics,
             })
-            model_one_hot = tf.one_hot(np.argmax(y_pred, axis=-1), depth=NUM_CLASSES).numpy()
-            # accumulate max probability per time step
-            majority_votes = majority_votes + model_one_hot
+            if group_method == 'majority':
+                model_one_hot = tf.one_hot(np.argmax(y_pred, axis=-1), depth=NUM_CLASSES).numpy()
+                # accumulate max probability per time step
+                cross_split_accum = cross_split_accum + model_one_hot
+            elif group_method == 'average':
+                # accumulate average probabilities per time step
+                cross_split_accum += y_pred
             # score per-subject as well
             for sub_id, features, x_in, y_true, y_out in zip(self.dataset.ids, all_features, X, y, y_pred):
                 # Save predictions for each subject
@@ -162,7 +254,7 @@ class SleepEvaluator:
         # Now compute a simplified, enhanced one by taking majority vote 
         # an example of boosting
         majority_results = []
-        for subject_id, majority, x_in, y_true in tqdm(zip(self.dataset.ids, majority_votes, X, y), desc="Processing subjects for results"):    
+        for subject_id, majority, x_in, y_true in tqdm(zip(self.dataset.ids, cross_split_accum, X, y), desc="Processing subjects for results"):    
             y_pred_proba = majority / len(models)  # average probabilities
             _, majority_metrics = evaluate_predictions(y_test=y_true,
                                  y_pred=y_pred_proba,
@@ -182,6 +274,7 @@ class SleepEvaluator:
             }
             majority_results.append(fold_result)
             if make_majority_plot:
+                os.makedirs(self.hypnogram_dir / group_method, exist_ok=True)
                 plotting.plot_subject_results(
                     subject_id=subject_id,
                     accel_df=features.accel_df,
@@ -192,7 +285,7 @@ class SleepEvaluator:
                     optimal_threshold=None if NUM_CLASSES > 2 else 0.5,
                     num_classes=NUM_CLASSES,
                     class_names=CLASS_NAMES,
-                    save_path=self.hypnogram_dir / "majority" / f"majority_{subject_id}_results.png",
+                    save_path=self.hypnogram_dir / group_method / f"{subject_id}_results.png",
                     dataset_name=self.dataset.name,
                 )
 
@@ -204,7 +297,7 @@ class SleepEvaluator:
             }
             for result in majority_results
         ])
-        majority_results_df.to_csv(majority_results_csv_path, index=False)
+        majority_results_df.to_csv(group_results_csv_path, index=False)
 
 
 
@@ -233,12 +326,13 @@ def get_mosaic_layout(num_classes: int) -> List[List[str]]:
         raise ValueError(f"Unsupported number of classes: {num_classes}")
 
 
-def majority_histograms(majority_results_df: pd.DataFrame, 
-                        num_classes: int, 
-                        dataset_name: str, 
-                        output_dir: Path) -> None:
+def group_histograms(group_results_df: pd.DataFrame, 
+                     group_method: str,
+                     num_classes: int, 
+                     dataset_name: str, 
+                     output_dir: Path) -> None:
         # make a histogram of each column of the majority results df
-        acc_cols = [col for col in majority_results_df.columns if "accuracy" in col]
+        acc_cols = [col for col in group_results_df.columns if "accuracy" in col]
 
         fig, axes = plt.subplot_mosaic(
             get_mosaic_layout(num_classes),
@@ -251,7 +345,7 @@ def majority_histograms(majority_results_df: pd.DataFrame,
         print(f"Axes: {axes.keys()}")
 
         for col in acc_cols:
-            col_vals = majority_results_df[col].dropna()
+            col_vals = group_results_df[col].dropna()
             axes[col].axvline(col_vals.mean(), color='red', linestyle='--', label='Mean')
             # add gray shading for std
             axes[col].axvspan(
@@ -272,9 +366,9 @@ def majority_histograms(majority_results_df: pd.DataFrame,
             axes[col].set_xlabel("Accuracy")
             axes[col].set_ylabel("Density")
         axes["overall_accuracy"].set_xlim(0, 1)
-        axes["overall_accuracy"].set_ylim(0, len(majority_results_df) / 2)
-        fig.suptitle(f"Majority Vote Performance for {dataset_name}", fontsize=16)
-        plt.savefig(output_dir / f"{dataset_name}_majority_vote_performance.png", dpi=300, bbox_inches="tight")
+        axes["overall_accuracy"].set_ylim(0, len(group_results_df) / 2)
+        fig.suptitle(f"{group_method.replace("_", " ").title()} Performance for {dataset_name}", fontsize=16)
+        plt.savefig(output_dir / f"{dataset_name}_{group_method}_vote_performance.png", dpi=300, bbox_inches="tight")
 
 
 if __name__ == "__main__":
@@ -287,11 +381,13 @@ if __name__ == "__main__":
 
     os.makedirs(output_dir, exist_ok=True)
     results_csv_path = output_dir / f"{dataset_name}_evaluation_results.csv"
-    majority_results_csv_path = output_dir / f"{dataset_name}_majority_vote_results.csv"
-    majority_results: pd.DataFrame
+    group_method = 'majority'  # or 'average'
+    # group_method = 'average'
+    group_results_csv_path = output_dir / f"{dataset_name}_{group_method}_vote_results.csv"
+    group_results_df: pd.DataFrame
 
-    if os.path.exists(majority_results_csv_path):
-        majority_results = pd.read_csv(majority_results_csv_path)
+    if os.path.exists(group_results_csv_path):
+        group_results_df = pd.read_csv(group_results_csv_path)
     else:
 
         # Load dataset
@@ -304,12 +400,15 @@ if __name__ == "__main__":
         evaluator = SleepEvaluator(dataset, model_cache_dir, output_dir)
 
         # Run evaluation
-        results_df, majority_results_df = evaluator.evaluate()
+        results_df, group_results_df = evaluator.evaluate(
+            group_method=group_method
+        )
         results_df.to_csv(results_csv_path, index=False)
-        majority_results_df.to_csv(majority_results_csv_path, index=False)
-        print(f"Results saved to:\n{results_csv_path}\n{majority_results_csv_path}")
-    majority_histograms(
-        majority_results_df=majority_results,
+        group_results_df.to_csv(group_results_csv_path, index=False)
+        print(f"Results saved to:\n{results_csv_path}\n{group_results_csv_path}")
+    group_histograms(
+        group_results_df=group_results_df,
+        group_method=group_method,
         num_classes=NUM_CLASSES,
         dataset_name=dataset_name,
         output_dir=output_dir
