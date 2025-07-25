@@ -21,10 +21,10 @@ import pisces2.plotting as plotting
 from pisces2.constants import WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL
 
 # Global configuration
-NUM_CLASSES = 3  # Wake, Sleep (can be changed to 4 for full stages)
+NUM_CLASSES = 4  # Wake, Sleep (can be changed to 4 for full stages)
 CLASS_NAMES = {
     4: ['Wake', 'Light', 'Deep', 'REM'],
-    3: ['Wake', 'Non-REM', 'REM'],
+    3: ['Wake', 'NREM', 'REM'],
     2: ['Wake', 'Sleep']
 }[NUM_CLASSES]
 
@@ -37,7 +37,7 @@ CLASS_INFO = {
     },
     3: {
         0: "Wake",
-        1: "Non-REM",
+        1: "NREM",
         2: "REM",
     },
     2: {
@@ -50,28 +50,32 @@ CLASS_INFO = {
 
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
+accs = np.array([0.450367, 0.708897, 0.135995, 0.607648])
 CLASS_WEIGHTS = {
-    # 4: [.25] * 4,  # equal weights, to fine-tune per split
+    4: [.25] * 4,  # equal weights, to fine-tune per split
     # tuned weights based on class accuracy, to balance the class outcome.
-    4: [0.25 * 1.52 / x for x in [0.67, 0.37, 0.33, 0.15]],
-    # 3: [0.33] * 3,  # equal weights for 3 classes
+    4: (0.25 * np.sum(accs) / accs).tolist(),
+    3: [1.0] * 3,  # equal weights for 3 classes
     # 3: [0.33 * 1.205 / x for x in [0.23, 0.43, 0.545]],
-    3: [0.33 / x for x in [0.556, 0.487, 0.157]],
+    # 3: [0.33 / x for x in [0.556, 0.487, 0.157]],
     2: [9.0, 1.0]
 }[NUM_CLASSES]
 
 BASE_FREQUENCY = {
     "walch": 50.0,  # Hz
     "dreamt": 64.0,  # Hz
+    "hf_disordered": 50.0,  # Hz
 }
 
 MASK = {
     "walch": True,  # Mask PSG for Walch dataset
+    "hf_disordered": True,  # Mask PSG for HF Disordered dataset
     "dreamt": False,  # do not MASK PSG for Dreamt dataset
 }
 
 ACC_G = {
     "walch": 1.0,  # g factor for Walch dataset
+    "hf_disordered": 1.0,  # g factor for HF Disordered dataset
     "dreamt": 1/64,  # g factor for Dreamt dataset
 }
 
@@ -92,6 +96,32 @@ def get_acc_g_factor(data_set_name):
     for key in ACC_G:
         if key in data_set_name:
             return ACC_G[key]
+
+def prepare_io(all_X_sequences: List[np.ndarray], all_y_sequences: List[np.ndarray], feature_dt: float, len_X: int, len_y: int = None, normalize_eps: float | None = 0.05, num_classes: int = None) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    # Prepare input/output arrays
+    if len_y is None:
+        len_y = len_X
+    if num_classes is None:
+        num_classes = NUM_CLASSES
+    X = np.zeros((len(all_X_sequences), len_X, all_X_sequences[0].shape[1]))
+    y = np.full((len(all_y_sequences), len_y), -1, dtype=np.int32) \
+        if num_classes == 4 else \
+        np.full((len(all_y_sequences), len_y, 1), -1.0, dtype=np.int32)
+    dt = np.arange(len_X, dtype=np.float32) * feature_dt  # Time axis for each sequence
+
+    if normalize_eps is not None:
+        # Normalize features within a data set
+        # Compute mean and std for this dataset
+        eps = normalize_eps
+        max_X, min_X = np.quantile(np.vstack(all_X_sequences), [1-eps, eps], axis=0)
+        # Normalize each sequence
+        all_X_sequences = [(seq - min_X) / (max_X - min_X + 1e-7) for seq in all_X_sequences]
+
+    for i, (X_seq, y_seq) in enumerate(zip(all_X_sequences, all_y_sequences)):
+        X[i, :X_seq.shape[0]] = X_seq
+        y[i, :y_seq.shape[0]] = y_seq
+
+    return X, y, dt
 
 
 class SleepClassifier:
@@ -214,7 +244,7 @@ class SleepClassifier:
     def create_model(cls, input_shape: tuple, name="sleep_conv1d",
                      base_filters=4, num_classes=NUM_CLASSES) -> keras.Model:
         """Create a Conv1D-based neural network for sleep classification."""
-        big_kernel = 15 * 2 + 1  # 15 minutes in seconds, plus one for odd kernel size
+        big_kernel = 15 * 3 + 1
         
         # Multi-class classification
         # Main branch - existing architecture
@@ -238,8 +268,8 @@ class SleepClassifier:
         if NUM_CLASSES > 2:
             main_branch = layers.Conv1D(8 * BASE_FILT, kernel_size=big_kernel, padding='same', activation=None,
                             kernel_regularizer=keras.regularizers.L1L2())(main_branch)
-        main_branch = layers.BatchNormalization()(main_branch)
-        main_branch = layers.ReLU()(main_branch)
+            main_branch = layers.BatchNormalization()(main_branch)
+            main_branch = layers.LeakyReLU()(main_branch)
 
         # Wide/dilated branch for long-term temporal context
         wide_branch = layers.Conv1D(BASE_FILT,
@@ -261,9 +291,9 @@ class SleepClassifier:
         wide_branch = layers.BatchNormalization()(wide_branch)
         wide_branch = layers.LeakyReLU()(wide_branch)
 
-        wide_branch = layers.Conv1D(2 * BASE_FILT,
+        wide_branch = layers.Conv1D(4 * BASE_FILT,
                                     kernel_size=big_kernel,
-                                    dilation_rate=6,
+                                    dilation_rate=8,
                                     padding='same',
                                     activation=None,
                                     kernel_regularizer=keras.regularizers.L1L2())(wide_branch)
@@ -272,11 +302,12 @@ class SleepClassifier:
         
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
+        output = combined
 
-        output = layers.Conv1D(4 * BASE_FILT, kernel_size=5, padding='same', activation=None,
-                        kernel_regularizer=keras.regularizers.L1L2())(combined)
-        output = layers.BatchNormalization()(output)
-        output = layers.ReLU()(output)
+        # output = layers.Conv1D(BASE_FILT, kernel_size=5, padding='same', activation=None,
+        #                 kernel_regularizer=keras.regularizers.L1L2())(combined)
+        # output = layers.BatchNormalization()(output)
+        # output = layers.ReLU()(output)
         
         # Polish the distribution with a final 1D conv
         final_filters = num_classes if num_classes > 2 else 1
@@ -293,13 +324,15 @@ class SleepClassifier:
         epochs=50,
         batch=8,
         initial_lr=1e-3,
+        adaptive_alpha_tuning=False,
+        adaptive_alpha_epochs=10,
     ):
         """Perform leave-one-out cross-validation over union of all subjects."""
         unique_keys = list(all_features.keys())
         results = []
 
         # Initialize CSV file with headers if it doesn't exist
-        csv_path = self.output_dir.parent / "cv_results_multi_dataset.csv"
+        csv_path = self.output_dir.parent / f"cv_results_{NUM_CLASSES}_stages.csv"
         if not csv_path.exists():
             # Create header
             if NUM_CLASSES == 2:
@@ -363,7 +396,9 @@ class SleepClassifier:
             else:
                 all_y_sequences.append(labels)  # Keep as is for multi-class
         
-        # subtract the mean and divide by the std deviation, grouping by dataset
+        # normalize features within a data set
+        # we tried several different things, like mean 0/std 1, [min, max] to [0, 1], etc.
+        # settled on [0.05, 0.95] quantiles to [0, 1]
         all_X_sequences = []
         dataset_list = []
         for dataset_name, sequences in all_X_sequences_source.items():
@@ -377,6 +412,10 @@ class SleepClassifier:
             max_X, min_X = np.quantile(stacked_X, [1-eps, eps], axis=0)
             # Normalize each sequence
             normalized_sequences = [(seq - min_X) / (max_X - min_X + 1e-7) for seq in sequences]
+            # raw_stacked_with_norm = [tf.concat([seq, (seq - min_X) / (max_X - min_X + 1e-7)], axis=-1) for seq in sequences]
+            # normalized_sequences = raw_stacked_with_norm
+            # no normalization, just use the raw sequences
+            # normalized_sequences = sequences
             all_X_sequences.extend(normalized_sequences)
             dataset_list.extend([dataset_name] * len(normalized_sequences))
         # Convert to numpy arrays
@@ -472,20 +511,22 @@ class SleepClassifier:
             # always print the weights, to verify
             print("class weights (focal alpha):", plearn.MaskedMetrics.focal_alpha)
 
+            optimizer = keras.optimizers.AdamW(learning_rate=initial_lr)
             model.compile(
-                optimizer=keras.optimizers.AdamW(learning_rate=initial_lr),
+                optimizer=optimizer,
                 loss=plearn.MaskedMetrics.masked_focal_loss,
                 metrics=training_metrics,
             )
 
             # Setup callbacks
             checkpoint_path = self.cache_dir / f'best_model_{test_key}.keras'
-            monitor_metric = 'val_loss'
-            metric_mode = 'min'
+            monitor_metric = 'val_masked_accuracy'
+            # metric_mode = 'min'
+            metric_mode = 'max'  # We want to maximize accuracy
             callbacks = [
                 keras.callbacks.EarlyStopping(
                     monitor=monitor_metric,
-                    patience=50,
+                    patience=20,
                     restore_best_weights=True,
                     verbose=1,
                     mode=metric_mode
@@ -514,8 +555,63 @@ class SleepClassifier:
                 epochs=epochs,
                 validation_split=0.2,
                 callbacks=callbacks,
-                verbose=1
+                verbose=0
             )
+
+            if adaptive_alpha_tuning:
+                # Replace your existing loss function
+                config = plearn.AdaptiveFocalConfig(
+                    num_classes=NUM_CLASSES,
+                    focal_alpha=plearn.MaskedMetrics.focal_alpha,  # Your existing alpha values
+                    focal_gamma=2.0,
+                    # penalty_update_rule="inverse_freq",
+                    # penalty_update_rule="log",
+                    penalty_update_rule="confusion",
+                    momentum=0.9
+                )
+
+                alpha_patience = 5
+
+                adaptive_loss = plearn.AdaptiveFocalLoss(config)
+                trainer = plearn.AdaptiveFocalTrainer(adaptive_loss, update_frequency=1)
+
+                # set up a batch splitter on X_train, y_train
+                train_dataset = tf.data.Dataset.from_tensor_slices((X_train, y_train))
+                train_dataset = train_dataset.batch(batch // 2).shuffle(buffer_size=1024)
+
+                # In your training loop:
+                last_loss = tf.constant(np.inf, dtype=tf.float32)
+                patience_steps = 0
+                for epoch in range(adaptive_alpha_epochs):
+                    print(f"Epoch {epoch + 1}/{adaptive_alpha_epochs}")
+                    # Reset the penalty matrix at the start of each epoch
+                    y_train_pred = model.predict(X_train, verbose=0)
+                    trainer.initialize_penalty_matrix(y_true=y_train, y_pred_logits=y_train_pred)
+                    step_report_freq = 2 
+                    trainer.step_counter = 0  # Reset step counter for each epoch
+                    epoch_loss = tf.zeros(shape=(), dtype=tf.float32)
+                    for train_batch in train_dataset:
+                        x_batch, y_batch = train_batch
+                        loss = trainer.train_step(model, x_batch, y_batch, optimizer)
+
+                        epoch_loss += loss
+                        
+                        # Monitor penalty matrix evolution
+                        if trainer.step_counter % step_report_freq== 0:
+                            penalty_matrix = trainer.get_current_penalty_matrix()
+                            print(f"Current penalty matrix:\n{penalty_matrix}")
+                            print(f"Loss at step {trainer.step_counter}: {loss:.4f}")
+                    epoch_loss /= len(train_dataset)
+                    print(f"Epoch {epoch + 1} loss: {epoch_loss:.4f}")
+
+                    # Check for convergence
+                    if tf.abs(epoch_loss - last_loss) < 1e-4:
+                        patience_steps += 1
+
+                        if patience_steps >= alpha_patience:
+                            print("Loss converged, stopping early.")
+                            break
+                    last_loss = epoch_loss
 
             # contextualize the results, compare stats of train and test sets
             print(f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\tstd: {np.std(X_train, axis=(0, 1))}")
@@ -540,6 +636,11 @@ class SleepClassifier:
                 # Clean up predictions
                 del y_train_pred_logits
             
+            # Save the model
+            model_save_path = self.cache_dir / "final" / f'model_{test_key}.keras'
+            model.save(model_save_path)
+            print(f"Model saved to {model_save_path}")
+
             # Evaluate on test set
             metrics, y_pred_prob = plearn.evaluate_model(
                 model,
@@ -680,12 +781,12 @@ class SleepClassifier:
 
         return results
 
-    def summarize_results(self, cv_results, save_path=None):
+    def summarize_results(self, cv_results, hist_path=None, cm_path=None):
         """Summarize cross-validation results with dataset breakdown."""
         all_metrics = [{**r['metrics'], 'test_dataset': r.get('test_dataset')} for r in cv_results]
         
         # Plot performance histograms
-        hist_path = self.output_dir / "performance_histograms.png"
+        hist_path = self.output_dir / "performance_histograms.png" if hist_path is None else hist_path
         plotting.plot_performance_histograms(
             all_metrics, NUM_CLASSES, CLASS_NAMES, save_path=hist_path
         )
@@ -715,7 +816,7 @@ class SleepClassifier:
                 plt.title("Average Confusion Matrix")
                 plt.ylabel("True Label")
                 plt.xlabel("Predicted Label")
-                cm_path = self.output_dir / "confusion_matrix.png"
+                cm_path = self.output_dir / "confusion_matrix.png" if cm_path is None else cm_path
                 plt.savefig(cm_path, dpi=300, bbox_inches="tight")
                 plt.close()
 
@@ -789,6 +890,7 @@ if __name__ == "__main__":
     results_base_dir = pisces_dir / "results"
     dataset_configs = [
         ("walch_et_al", pisces_dir / "data/walch_et_al"),
+        # ("hf_disordered", pisces_dir / "data/hf_disordered"),
         # ("dreamt", pisces_dir / "data/dreamt"),
     ]
     
@@ -796,9 +898,11 @@ if __name__ == "__main__":
     # If None, all subjects will be used
     walch_ignored = ["7749105", "8258170", "5383425"]
     dreamt_ignored = ["S004"]
+    hf_disordered_ignored = []
     dataset_ignore_ids = {
         "walch_et_al": walch_ignored,
         "dreamt": dreamt_ignored,
+        "hf_disordered": hf_disordered_ignored,
     }
     # For debugging purposes, we can ignore most of the subjects
     # so the pipeline runs faster
@@ -823,11 +927,16 @@ if __name__ == "__main__":
     # }
 
     # Run the multi-dataset analysis
-    classifier, results, summary = plearn.run_multi_dataset_analysis(
-        dataset_configs,
-        SleepClassifier,
-        NUM_CLASSES,
-        focal_alpha=CLASS_WEIGHTS,
-        dataset_ignore_ids=dataset_ignore_ids,
-        results_base_dir=results_base_dir,
-    )
+    n_iter = 3  # do this many iterations of the analysis
+    for j in range(n_iter):
+        print(f"\nRunning iteration {j+1}/{n_iter} of multi-dataset analysis...")
+        classifier, results, summary = plearn.run_multi_dataset_analysis(
+            dataset_configs,
+            SleepClassifier,
+            NUM_CLASSES,
+            focal_alpha=CLASS_WEIGHTS,
+            dataset_ignore_ids=dataset_ignore_ids,
+            results_base_dir=results_base_dir,
+            adaptive_alpha_tuning=True,
+            force_retrain=True,  # Set to True to force retraining
+        )

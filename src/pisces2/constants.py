@@ -35,6 +35,18 @@ PSG_STAGING_LEGEND = {
     "REM": 3,
 }
 
+# Use this to normalize the labels to the "old" format
+# Wake-N1-N2-N3-(N4)-REM
+# N4 is no longer scored, so some newer PSG has class 4 as REM.
+PSG_MAPPING_NO_N4 = {
+    PSG_MASK: PSG_MASK,
+    0: 0,  # Wake
+    1: 1,  # Light
+    2: 2,  # Light
+    3: 3,  # Deep
+    4: 5,  # REM
+}
+
 PSG_CLASS_TO_NAME = {
     PSG_MASK: "Mask",
     0: "Wake",
