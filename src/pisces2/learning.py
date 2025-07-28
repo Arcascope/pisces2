@@ -702,7 +702,7 @@ def main_pipeline(
     # Summarize results
     print("\nSummarizing results...")
     summary_df = classifier.summarize_results(
-        cv_results, save_path=run_dir / "cv_results_summary.csv"
+        cv_results
     )
 
     print("\nPipeline complete! Results saved to:", classifier.output_dir)

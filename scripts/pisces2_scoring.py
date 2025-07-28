@@ -1,3 +1,8 @@
+import os
+os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"  # 2 = ERROR, 3 = FATAL (use "2" to hide INFO & WARNING)
+# Optionally, also suppress Python warnings:
+import warnings
+warnings.filterwarnings("ignore")
 from collections import defaultdict
 from datetime import datetime
 import os
@@ -722,6 +727,7 @@ class SleepClassifier:
 
             # Save the model
             model_save_path = self.cache_dir / "final" / f"model_{test_key}.keras"
+            os.makedirs(model_save_path.parent, exist_ok=True)
             model.save(model_save_path)
             print(f"Model saved to {model_save_path}")
 
