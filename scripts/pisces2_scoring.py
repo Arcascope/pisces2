@@ -23,9 +23,9 @@ from pisces2.constants import WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL
 # Global configuration
 NUM_CLASSES = 4  # Wake, Sleep (can be changed to 4 for full stages)
 CLASS_NAMES = {
-    4: ['Wake', 'Light', 'Deep', 'REM'],
-    3: ['Wake', 'NREM', 'REM'],
-    2: ['Wake', 'Sleep']
+    4: ["Wake", "Light", "Deep", "REM"],
+    3: ["Wake", "NREM", "REM"],
+    2: ["Wake", "Sleep"],
 }[NUM_CLASSES]
 
 CLASS_INFO = {
@@ -52,13 +52,13 @@ CLASS_INFO = {
 BALANCE_WEIGHTS = False
 accs = np.array([0.450367, 0.708897, 0.135995, 0.607648])
 CLASS_WEIGHTS = {
-    4: [.25] * 4,  # equal weights, to fine-tune per split
+    4: [0.25] * 4,  # equal weights, to fine-tune per split
     # tuned weights based on class accuracy, to balance the class outcome.
     4: (0.25 * np.sum(accs) / accs).tolist(),
     3: [1.0] * 3,  # equal weights for 3 classes
     # 3: [0.33 * 1.205 / x for x in [0.23, 0.43, 0.545]],
     # 3: [0.33 / x for x in [0.556, 0.487, 0.157]],
-    2: [9.0, 1.0]
+    2: [9.0, 1.0],
 }[NUM_CLASSES]
 
 BASE_FREQUENCY = {
@@ -76,7 +76,7 @@ MASK = {
 ACC_G = {
     "walch": 1.0,  # g factor for Walch dataset
     "hf_disordered": 1.0,  # g factor for HF Disordered dataset
-    "dreamt": 1/64,  # g factor for Dreamt dataset
+    "dreamt": 1 / 64,  # g factor for Dreamt dataset
 }
 
 
@@ -97,29 +97,42 @@ def get_acc_g_factor(data_set_name):
         if key in data_set_name:
             return ACC_G[key]
 
-def prepare_io(all_X_sequences: List[np.ndarray], all_y_sequences: List[np.ndarray], feature_dt: float, len_X: int, len_y: int = None, normalize_eps: float | None = 0.05, num_classes: int = None) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+
+def prepare_io(
+    all_X_sequences: List[np.ndarray],
+    all_y_sequences: List[np.ndarray],
+    feature_dt: float,
+    len_X: int,
+    len_y: int = None,
+    normalize_eps: float | None = 0.05,
+    num_classes: int = None,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     # Prepare input/output arrays
     if len_y is None:
         len_y = len_X
     if num_classes is None:
         num_classes = NUM_CLASSES
     X = np.zeros((len(all_X_sequences), len_X, all_X_sequences[0].shape[1]))
-    y = np.full((len(all_y_sequences), len_y), -1, dtype=np.int32) \
-        if num_classes == 4 else \
-        np.full((len(all_y_sequences), len_y, 1), -1.0, dtype=np.int32)
+    y = (
+        np.full((len(all_y_sequences), len_y), -1, dtype=np.int32)
+        if num_classes == 4
+        else np.full((len(all_y_sequences), len_y, 1), -1.0, dtype=np.int32)
+    )
     dt = np.arange(len_X, dtype=np.float32) * feature_dt  # Time axis for each sequence
 
     if normalize_eps is not None:
         # Normalize features within a data set
         # Compute mean and std for this dataset
         eps = normalize_eps
-        max_X, min_X = np.quantile(np.vstack(all_X_sequences), [1-eps, eps], axis=0)
+        max_X, min_X = np.quantile(np.vstack(all_X_sequences), [1 - eps, eps], axis=0)
         # Normalize each sequence
-        all_X_sequences = [(seq - min_X) / (max_X - min_X + 1e-7) for seq in all_X_sequences]
+        all_X_sequences = [
+            (seq - min_X) / (max_X - min_X + 1e-7) for seq in all_X_sequences
+        ]
 
     for i, (X_seq, y_seq) in enumerate(zip(all_X_sequences, all_y_sequences)):
-        X[i, :X_seq.shape[0]] = X_seq
-        y[i, :y_seq.shape[0]] = y_seq
+        X[i, : X_seq.shape[0]] = X_seq
+        y[i, : y_seq.shape[0]] = y_seq
 
     return X, y, dt
 
@@ -139,14 +152,14 @@ class SleepClassifier:
         self.output_dir.mkdir(exist_ok=True, parents=True)
         self.cache_dir = self.output_dir / "cache"  # Run-specific cache for models/CV
         self.cache_dir.mkdir(exist_ok=True)
-        
+
         # Consistent cache directory for preprocessed features
         if feature_cache_dir:
             self.features_cache_dir = Path(feature_cache_dir)
         else:
             # Default to run-specific if not specified (backward compatibility)
             self.features_cache_dir = self.cache_dir
-            
+
         self.run_metadata = run_metadata
         self.sleep_class_label = sleep_class_label
 
@@ -241,65 +254,95 @@ class SleepClassifier:
         return all_features
 
     @classmethod
-    def create_model(cls, input_shape: tuple, name="sleep_conv1d",
-                     base_filters=4, num_classes=NUM_CLASSES) -> keras.Model:
+    def create_model(
+        cls,
+        input_shape: tuple,
+        name="sleep_conv1d",
+        base_filters=4,
+        num_classes=NUM_CLASSES,
+    ) -> keras.Model:
         """Create a Conv1D-based neural network for sleep classification."""
         big_kernel = 15 * 3 + 1
-        
+
         # Multi-class classification
         # Main branch - existing architecture
         main_input = layers.Input(shape=input_shape)
 
         BASE_FILT = base_filters
         # Main processing path
-        main_branch = layers.Conv1D(BASE_FILT, kernel_size=big_kernel, padding='same', activation=None,
-                        kernel_regularizer=keras.regularizers.L1L2())(main_input)
+        main_branch = layers.Conv1D(
+            BASE_FILT,
+            kernel_size=big_kernel,
+            padding="same",
+            activation=None,
+            kernel_regularizer=keras.regularizers.L1L2(),
+        )(main_input)
         main_branch = layers.BatchNormalization()(main_branch)
         main_branch = layers.LeakyReLU()(main_branch)
-        main_branch = layers.Conv1D(2 * BASE_FILT, kernel_size=big_kernel, padding='same', activation=None,
-                        kernel_regularizer=keras.regularizers.L1L2())(main_input)
+        main_branch = layers.Conv1D(
+            2 * BASE_FILT,
+            kernel_size=big_kernel,
+            padding="same",
+            activation=None,
+            kernel_regularizer=keras.regularizers.L1L2(),
+        )(main_input)
         main_branch = layers.BatchNormalization()(main_branch)
         main_branch = layers.LeakyReLU()(main_branch)
 
-        main_branch = layers.Conv1D(4 * BASE_FILT, kernel_size=big_kernel, padding='same', activation=None,
-                        kernel_regularizer=keras.regularizers.L1L2())(main_branch)
+        main_branch = layers.Conv1D(
+            4 * BASE_FILT,
+            kernel_size=big_kernel,
+            padding="same",
+            activation=None,
+            kernel_regularizer=keras.regularizers.L1L2(),
+        )(main_branch)
         main_branch = layers.BatchNormalization()(main_branch)
         main_branch = layers.LeakyReLU()(main_branch)
         if NUM_CLASSES > 2:
-            main_branch = layers.Conv1D(8 * BASE_FILT, kernel_size=big_kernel, padding='same', activation=None,
-                            kernel_regularizer=keras.regularizers.L1L2())(main_branch)
+            main_branch = layers.Conv1D(
+                8 * BASE_FILT,
+                kernel_size=big_kernel,
+                padding="same",
+                activation=None,
+                kernel_regularizer=keras.regularizers.L1L2(),
+            )(main_branch)
             main_branch = layers.BatchNormalization()(main_branch)
             main_branch = layers.LeakyReLU()(main_branch)
 
         # Wide/dilated branch for long-term temporal context
-        wide_branch = layers.Conv1D(BASE_FILT,
-                                    kernel_size=big_kernel,
-                                    dilation_rate=2,
-                                    padding='same', 
-                                    activation=None,
-                                    kernel_regularizer=keras.regularizers.L1L2()
-                                    )(main_input)
-        wide_branch = layers.BatchNormalization()(wide_branch)
-        wide_branch = layers.LeakyReLU()(wide_branch)
-        
-        wide_branch = layers.Conv1D(2 * BASE_FILT,
-                                    kernel_size=big_kernel,
-                                    dilation_rate=4,
-                                    padding='same',
-                                    activation=None,
-                                    kernel_regularizer=keras.regularizers.L1L2())(wide_branch)
+        wide_branch = layers.Conv1D(
+            BASE_FILT,
+            kernel_size=big_kernel,
+            dilation_rate=2,
+            padding="same",
+            activation=None,
+            kernel_regularizer=keras.regularizers.L1L2(),
+        )(main_input)
         wide_branch = layers.BatchNormalization()(wide_branch)
         wide_branch = layers.LeakyReLU()(wide_branch)
 
-        wide_branch = layers.Conv1D(4 * BASE_FILT,
-                                    kernel_size=big_kernel,
-                                    dilation_rate=8,
-                                    padding='same',
-                                    activation=None,
-                                    kernel_regularizer=keras.regularizers.L1L2())(wide_branch)
+        wide_branch = layers.Conv1D(
+            2 * BASE_FILT,
+            kernel_size=big_kernel,
+            dilation_rate=4,
+            padding="same",
+            activation=None,
+            kernel_regularizer=keras.regularizers.L1L2(),
+        )(wide_branch)
         wide_branch = layers.BatchNormalization()(wide_branch)
         wide_branch = layers.LeakyReLU()(wide_branch)
-        
+
+        wide_branch = layers.Conv1D(
+            4 * BASE_FILT,
+            kernel_size=big_kernel,
+            dilation_rate=8,
+            padding="same",
+            activation=None,
+            kernel_regularizer=keras.regularizers.L1L2(),
+        )(wide_branch)
+        wide_branch = layers.BatchNormalization()(wide_branch)
+        wide_branch = layers.LeakyReLU()(wide_branch)
+
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
         output = combined
@@ -308,12 +351,17 @@ class SleepClassifier:
         #                 kernel_regularizer=keras.regularizers.L1L2())(combined)
         # output = layers.BatchNormalization()(output)
         # output = layers.ReLU()(output)
-        
+
         # Polish the distribution with a final 1D conv
         final_filters = num_classes if num_classes > 2 else 1
-        output = layers.Conv1D(final_filters, kernel_size=1, padding='same', activation=None,
-                        kernel_regularizer=keras.regularizers.L1L2())(output)
-        
+        output = layers.Conv1D(
+            final_filters,
+            kernel_size=1,
+            padding="same",
+            activation=None,
+            kernel_regularizer=keras.regularizers.L1L2(),
+        )(output)
+
         model = keras.Model(inputs=main_input, outputs=output, name=name)
 
         return model
@@ -360,7 +408,9 @@ class SleepClassifier:
                 f.write(",".join(headers) + "\n")
 
         # First, prepare all sequences and find max length
-        all_X_sequences_source = defaultdict(list)  # Use defaultdict to handle missing keys
+        all_X_sequences_source = defaultdict(
+            list
+        )  # Use defaultdict to handle missing keys
         all_y_sequences = []
 
         print("Preparing sequences for all subjects from all datasets...")
@@ -370,32 +420,51 @@ class SleepClassifier:
             labels = all_features[unique_key].labels
             dataset_name = all_features[unique_key].dataset_name
             subject_id = all_features[unique_key].subject_id
-            this_dt = all_features[unique_key].feature_time[1] - all_features[unique_key].feature_time[0]
+            this_dt = (
+                all_features[unique_key].feature_time[1]
+                - all_features[unique_key].feature_time[0]
+            )
             if feature_dt is None:
                 feature_dt = this_dt
             else:
-                assert feature_dt == this_dt, f"Feature time step mismatch for {unique_key}: {feature_dt} vs {this_dt}"
+                assert (
+                    feature_dt == this_dt
+                ), f"Feature time step mismatch for {unique_key}: {feature_dt} vs {this_dt}"
 
-            print(f"Processing {unique_key} (dataset: {dataset_name}, subject: {subject_id}) "
-                  f"with input shaped like: {features.shape} and labels: {labels.shape}")
+            print(
+                f"Processing {unique_key} (dataset: {dataset_name}, subject: {subject_id}) "
+                f"with input shaped like: {features.shape} and labels: {labels.shape}"
+            )
             print("Unique labels:", np.unique(labels))
-            
+
             # Add data validation
-            assert not np.any(np.isnan(features)), f"{unique_key}: features contains NaN values"
-            assert not np.any(np.isinf(features)), f"{unique_key}: features contains Inf values"
-            assert not np.any(np.isnan(labels)), f"{unique_key}: labels contains NaN values"
-            assert not np.any(np.isinf(labels)), f"{unique_key}: labels contains Inf values"
-            
+            assert not np.any(
+                np.isnan(features)
+            ), f"{unique_key}: features contains NaN values"
+            assert not np.any(
+                np.isinf(features)
+            ), f"{unique_key}: features contains Inf values"
+            assert not np.any(
+                np.isnan(labels)
+            ), f"{unique_key}: labels contains NaN values"
+            assert not np.any(
+                np.isinf(labels)
+            ), f"{unique_key}: labels contains Inf values"
+
             # Debugging data statistics
-            print(f">>> {unique_key} features stats: min={np.min(features)}, max={np.max(features)}, mean={np.mean(features)}")
+            print(
+                f">>> {unique_key} features stats: min={np.min(features)}, max={np.max(features)}, mean={np.mean(features)}"
+            )
             print(f">>> {unique_key} unique labels: {np.unique(labels)}")
-            
+
             all_X_sequences_source[dataset_name].append(features)
             if NUM_CLASSES == 2:
-                all_y_sequences.append(labels.reshape(-1, 1))  # Ensure labels are 2D for binary
+                all_y_sequences.append(
+                    labels.reshape(-1, 1)
+                )  # Ensure labels are 2D for binary
             else:
                 all_y_sequences.append(labels)  # Keep as is for multi-class
-        
+
         # normalize features within a data set
         # we tried several different things, like mean 0/std 1, [min, max] to [0, 1], etc.
         # settled on [0.05, 0.95] quantiles to [0, 1]
@@ -409,9 +478,11 @@ class SleepClassifier:
             stacked_X = np.vstack(sequences)
             # Compute mean and std for this dataset
             eps = 0.05
-            max_X, min_X = np.quantile(stacked_X, [1-eps, eps], axis=0)
+            max_X, min_X = np.quantile(stacked_X, [1 - eps, eps], axis=0)
             # Normalize each sequence
-            normalized_sequences = [(seq - min_X) / (max_X - min_X + 1e-7) for seq in sequences]
+            normalized_sequences = [
+                (seq - min_X) / (max_X - min_X + 1e-7) for seq in sequences
+            ]
             # raw_stacked_with_norm = [tf.concat([seq, (seq - min_X) / (max_X - min_X + 1e-7)], axis=-1) for seq in sequences]
             # normalized_sequences = raw_stacked_with_norm
             # no normalization, just use the raw sequences
@@ -420,32 +491,36 @@ class SleepClassifier:
             dataset_list.extend([dataset_name] * len(normalized_sequences))
         # Convert to numpy arrays
         dataset_array = np.array(dataset_list)
-        
+
         # Find maximum number of sequences
         max_y = max([y.shape[0] for y in all_y_sequences])
         max_X = max([x.shape[0] for x in all_X_sequences])
-        
+
         # Create padded arrays
-        big_X_inputs = np.zeros((len(unique_keys), max_X, all_X_sequences[0].shape[1]), dtype=np.float32)
+        big_X_inputs = np.zeros(
+            (len(unique_keys), max_X, all_X_sequences[0].shape[1]), dtype=np.float32
+        )
         if NUM_CLASSES == 2:
             big_y_inputs = np.full((len(unique_keys), max_y, 1), -1.0)
         else:
             big_y_inputs = np.full((len(unique_keys), max_y), -1, dtype=np.int32)
-        big_time = np.arange(max_X, dtype=np.float32) * feature_dt  # Time axis for each sequence
+        big_time = (
+            np.arange(max_X, dtype=np.float32) * feature_dt
+        )  # Time axis for each sequence
 
-        
         # Fill arrays with actual data
         for i, (X_seq, y_seq) in enumerate(zip(all_X_sequences, all_y_sequences)):
-            big_X_inputs[i, :X_seq.shape[0]] = X_seq
+            big_X_inputs[i, : X_seq.shape[0]] = X_seq
             if NUM_CLASSES == 2:
-                big_y_inputs[i, :y_seq.shape[0]] = y_seq
+                big_y_inputs[i, : y_seq.shape[0]] = y_seq
             else:
-                big_y_inputs[i, :y_seq.shape[0]] = y_seq.astype(np.int32)
-        
+                big_y_inputs[i, : y_seq.shape[0]] = y_seq.astype(np.int32)
+
         # Clear temporary sequences to free memory
         del all_X_sequences
         del all_y_sequences
         import gc
+
         gc.collect()
 
         training_metrics = [plearn.MaskedMetrics.masked_accuracy]
@@ -458,36 +533,37 @@ class SleepClassifier:
         for i, test_key in enumerate(tqdm(unique_keys, desc="Cross-validation")):
             test_dataset = all_features[test_key].dataset_name
             test_subject = all_features[test_key].subject_id
-            print(f"\nLeaving out: {test_key} (dataset: {test_dataset}, subject: {test_subject})")
+            print(
+                f"\nLeaving out: {test_key} (dataset: {test_dataset}, subject: {test_subject})"
+            )
 
             if "walch" not in test_dataset:
                 print(f"Skipping {test_key} as it is not from the 'walch' dataset.")
                 continue
-            
+
             # Check cache
-            cache_file = self.cache_dir / f'cv_fold_{test_key}_minimal.pkl'
+            cache_file = self.cache_dir / f"cv_fold_{test_key}_minimal.pkl"
             print(f"Checking cache for {test_key} at {cache_file}")
             if cache_file.exists():
                 print(f"Loading cached results for {test_key}")
-                with open(cache_file, 'rb') as f:
+                with open(cache_file, "rb") as f:
                     fold_result = pickle.load(f)
                 results.append(fold_result)
                 continue
-            
+
             # Prepare train/test split
             train_indices = np.array(range(len(unique_keys))) != i
-            
+
             # Get training data by stacking all subjects except test
             X_train = big_X_inputs[train_indices]
             y_train = big_y_inputs[train_indices]
             sets_train = dataset_array[train_indices]
-            
+
             # Get test data
             X_test = big_X_inputs[i]
             y_test = big_y_inputs[i]
             sets_test = dataset_array[i]
 
-            
             # Create and compile model
             model = self.create_model(input_shape=X_train[0].shape)
             if BALANCE_WEIGHTS:
@@ -495,8 +571,8 @@ class SleepClassifier:
                 # compute class balancing weights based on y_true
                 # 1. Count occurrences of each class, limiting to only valid classes
                 class_counts = tf.math.bincount(
-                    y_train+1,
-                    minlength=NUM_CLASSES+1,  # +1 to account for -1 class)
+                    y_train + 1,
+                    minlength=NUM_CLASSES + 1,  # +1 to account for -1 class)
                 )
                 print("padded counts shape 1: ", class_counts.shape)
                 # Remove the count for -1 (masked) class
@@ -519,24 +595,24 @@ class SleepClassifier:
             )
 
             # Setup callbacks
-            checkpoint_path = self.cache_dir / f'best_model_{test_key}.keras'
-            monitor_metric = 'val_masked_accuracy'
+            checkpoint_path = self.cache_dir / f"best_model_{test_key}.keras"
+            monitor_metric = "val_masked_accuracy"
             # metric_mode = 'min'
-            metric_mode = 'max'  # We want to maximize accuracy
+            metric_mode = "max"  # We want to maximize accuracy
             callbacks = [
                 keras.callbacks.EarlyStopping(
                     monitor=monitor_metric,
                     patience=20,
                     restore_best_weights=True,
                     verbose=1,
-                    mode=metric_mode
+                    mode=metric_mode,
                 ),
                 keras.callbacks.ModelCheckpoint(
                     checkpoint_path,
                     monitor=monitor_metric,
                     save_best_only=True,
                     verbose=0,
-                    mode=metric_mode
+                    mode=metric_mode,
                 ),
                 keras.callbacks.ReduceLROnPlateau(
                     monitor=monitor_metric,
@@ -544,18 +620,19 @@ class SleepClassifier:
                     patience=5,
                     min_lr=1e-6,
                     verbose=0,
-                    mode=metric_mode
-                )
+                    mode=metric_mode,
+                ),
             ]
 
             # Train model
             history = model.fit(
-                X_train, y_train,
+                X_train,
+                y_train,
                 batch_size=batch,
                 epochs=epochs,
                 validation_split=0.2,
                 callbacks=callbacks,
-                verbose=0
+                verbose=0,
             )
 
             if adaptive_alpha_tuning:
@@ -567,7 +644,7 @@ class SleepClassifier:
                     # penalty_update_rule="inverse_freq",
                     # penalty_update_rule="log",
                     penalty_update_rule="confusion",
-                    momentum=0.9
+                    momentum=0.9,
                 )
 
                 alpha_patience = 5
@@ -577,7 +654,9 @@ class SleepClassifier:
 
                 # set up a batch splitter on X_train, y_train
                 train_dataset = tf.data.Dataset.from_tensor_slices((X_train, y_train))
-                train_dataset = train_dataset.batch(batch // 2).shuffle(buffer_size=1024)
+                train_dataset = train_dataset.batch(batch // 2).shuffle(
+                    buffer_size=1024
+                )
 
                 # In your training loop:
                 last_loss = tf.constant(np.inf, dtype=tf.float32)
@@ -586,8 +665,10 @@ class SleepClassifier:
                     print(f"Epoch {epoch + 1}/{adaptive_alpha_epochs}")
                     # Reset the penalty matrix at the start of each epoch
                     y_train_pred = model.predict(X_train, verbose=0)
-                    trainer.initialize_penalty_matrix(y_true=y_train, y_pred_logits=y_train_pred)
-                    step_report_freq = 2 
+                    trainer.initialize_penalty_matrix(
+                        y_true=y_train, y_pred_logits=y_train_pred
+                    )
+                    step_report_freq = 2
                     trainer.step_counter = 0  # Reset step counter for each epoch
                     epoch_loss = tf.zeros(shape=(), dtype=tf.float32)
                     for train_batch in train_dataset:
@@ -595,9 +676,9 @@ class SleepClassifier:
                         loss = trainer.train_step(model, x_batch, y_batch, optimizer)
 
                         epoch_loss += loss
-                        
+
                         # Monitor penalty matrix evolution
-                        if trainer.step_counter % step_report_freq== 0:
+                        if trainer.step_counter % step_report_freq == 0:
                             penalty_matrix = trainer.get_current_penalty_matrix()
                             print(f"Current penalty matrix:\n{penalty_matrix}")
                             print(f"Loss at step {trainer.step_counter}: {loss:.4f}")
@@ -614,30 +695,33 @@ class SleepClassifier:
                     last_loss = epoch_loss
 
             # contextualize the results, compare stats of train and test sets
-            print(f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\tstd: {np.std(X_train, axis=(0, 1))}")
-            print(f"X_test\n\tmean: {np.mean(X_test, axis=0)}\n\tstd: {np.std(X_test, axis=0)}")
-            
+            print(
+                f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\tstd: {np.std(X_train, axis=(0, 1))}"
+            )
+            print(
+                f"X_test\n\tmean: {np.mean(X_test, axis=0)}\n\tstd: {np.std(X_test, axis=0)}"
+            )
+
             # Find optimal threshold (binary only)
             optimal_threshold = 0.5
             if NUM_CLASSES == 2:
                 set_select = sets_train == sets_test
                 X_train_from_test_set = X_train[set_select]
                 y_train_from_test_set = y_train[set_select]
-                y_train_pred_logits = model.predict(
-                    X_train_from_test_set, verbose=0)
+                y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
                 optimal_threshold = plearn.find_optimal_threshold(
                     y_train_from_test_set.flatten(),
-                    y_train_pred_logits.flatten(), 
-                    target_class=self.sleep_class_label, 
+                    y_train_pred_logits.flatten(),
+                    target_class=self.sleep_class_label,
                     target_value=0.95,
-                    n_thresholds=750
+                    n_thresholds=750,
                 )
                 print(f"Optimal threshold from {sets_test[0]}: {optimal_threshold:.3f}")
                 # Clean up predictions
                 del y_train_pred_logits
-            
+
             # Save the model
-            model_save_path = self.cache_dir / "final" / f'model_{test_key}.keras'
+            model_save_path = self.cache_dir / "final" / f"model_{test_key}.keras"
             model.save(model_save_path)
             print(f"Model saved to {model_save_path}")
 
@@ -652,11 +736,11 @@ class SleepClassifier:
 
             # Get original test features for plotting
             test_features = X_test
-            
+
             # Plot results
-            plot_dir = self.output_dir / 'hypnograms'
+            plot_dir = self.output_dir / "hypnograms"
             os.makedirs(plot_dir, exist_ok=True)
-            plot_save_path = plot_dir / f'{test_key}_results.png'
+            plot_save_path = plot_dir / f"{test_key}_results.png"
             y_pred_prob = y_pred_prob[0] if NUM_CLASSES > 2 else y_pred_prob
             try:
                 plotting.plot_subject_results(
@@ -664,17 +748,17 @@ class SleepClassifier:
                     all_features[test_key].accel_df,
                     test_features,
                     # trim the data to test_features;
-                    # this might do nothing, or it 
-                    # might cut off the padding added 
+                    # this might do nothing, or it
+                    # might cut off the padding added
                     # to the end of this subject.
-                    big_time[:len(test_features)],
-                    y_pred_prob[:len(test_features)],
-                    y_test[:len(test_features)],
+                    big_time[: len(test_features)],
+                    y_pred_prob[: len(test_features)],
+                    y_test[: len(test_features)],
                     optimal_threshold=optimal_threshold,
                     num_classes=NUM_CLASSES,
                     class_names=CLASS_NAMES,
                     save_path=plot_save_path,
-                    dataset_name=test_dataset
+                    dataset_name=test_dataset,
                 )
             except Exception as e:
                 print(f"Error plotting results for {test_key}: {e}")
@@ -703,16 +787,16 @@ class SleepClassifier:
             }
 
             # convert confusion matrix to list if it exists
-            if 'confusion_matrix' in row_data:
-                cm = row_data['confusion_matrix']
+            if "confusion_matrix" in row_data:
+                cm = row_data["confusion_matrix"]
                 # convert true class I predicted class J into column tIpJ
                 # eg t0p1 for true class 0 predicted class 1
                 for i in range(len(cm)):
                     for j in range(len(cm[i])):
-                        row_data[f't{i}p{j}'] = cm[i, j]
-            if 'threshold' in row_data and NUM_CLASSES > 2:
-                del row_data['threshold']
-            
+                        row_data[f"t{i}p{j}"] = cm[i, j]
+            if "threshold" in row_data and NUM_CLASSES > 2:
+                del row_data["threshold"]
+
             # Write row to CSV
             with open(csv_path, "a") as f:
                 if NUM_CLASSES == 2:
@@ -783,10 +867,16 @@ class SleepClassifier:
 
     def summarize_results(self, cv_results, hist_path=None, cm_path=None):
         """Summarize cross-validation results with dataset breakdown."""
-        all_metrics = [{**r['metrics'], 'test_dataset': r.get('test_dataset')} for r in cv_results]
-        
+        all_metrics = [
+            {**r["metrics"], "test_dataset": r.get("test_dataset")} for r in cv_results
+        ]
+
         # Plot performance histograms
-        hist_path = self.output_dir / "performance_histograms.png" if hist_path is None else hist_path
+        hist_path = (
+            self.output_dir / "performance_histograms.png"
+            if hist_path is None
+            else hist_path
+        )
         plotting.plot_performance_histograms(
             all_metrics, NUM_CLASSES, CLASS_NAMES, save_path=hist_path
         )
@@ -816,7 +906,11 @@ class SleepClassifier:
                 plt.title("Average Confusion Matrix")
                 plt.ylabel("True Label")
                 plt.xlabel("Predicted Label")
-                cm_path = self.output_dir / "confusion_matrix.png" if cm_path is None else cm_path
+                cm_path = (
+                    self.output_dir / "confusion_matrix.png"
+                    if cm_path is None
+                    else cm_path
+                )
                 plt.savefig(cm_path, dpi=300, bbox_inches="tight")
                 plt.close()
 
@@ -845,8 +939,10 @@ class SleepClassifier:
             for class_name in CLASS_NAMES:
                 metric_key = f"{class_name.lower()}_accuracy"
                 values = [m[metric_key] for m in all_metrics]
-                print(f"{class_name} Accuracy: {np.mean(values):.3f} ± {np.std(values):.3f}")
-        
+                print(
+                    f"{class_name} Accuracy: {np.mean(values):.3f} ± {np.std(values):.3f}"
+                )
+
         # Per-dataset breakdown
         print("\n" + "-" * 50)
         print("PER-DATASET BREAKDOWN:")
@@ -883,6 +979,7 @@ class SleepClassifier:
 
         return pd.DataFrame(all_metrics)
 
+
 # Example usage
 if __name__ == "__main__":
     # Example 1: Run analysis on multiple datasets
@@ -893,7 +990,7 @@ if __name__ == "__main__":
         # ("hf_disordered", pisces_dir / "data/hf_disordered"),
         # ("dreamt", pisces_dir / "data/dreamt"),
     ]
-    
+
     # Optional: Specify which subjects to use from each dataset
     # If None, all subjects will be used
     walch_ignored = ["7749105", "8258170", "5383425"]
