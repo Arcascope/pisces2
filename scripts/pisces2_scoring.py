@@ -407,7 +407,6 @@ class SleepClassifier:
                     "subject",
                     "sleep_accuracy",
                     "wake_accuracy",
-                    "f1_score",
                     "overall_accuracy",
                     "optimal_threshold",
                     "datasets_combined",
@@ -784,6 +783,10 @@ class SleepClassifier:
                 threshold_finder=optimal_threshold,
                 class_info=CLASS_INFO,
             )
+            print(">>>> y_pred_prob shape:", y_pred_prob.shape)
+            print(">>>> y_test shape:", y_test.shape)
+            plearn.print_metrics(metrics)
+
             # metrics, y_pred_prob = plearn.evaluate_model(
             #     model,
             #     X_test[None, ...],
@@ -971,7 +974,6 @@ class SleepClassifier:
             metrics_names = [
                 "sleep_accuracy",
                 "wake_accuracy",
-                "f1_score",
                 "overall_accuracy",
             ]
             for metric in metrics_names:

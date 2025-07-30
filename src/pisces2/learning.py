@@ -520,16 +520,20 @@ def evaluate_model_with_scorer(
     y_pred_logits = model.predict(X_test, verbose=0)
 
     # Set probabilities
-    if y_pred_logits.ndim == 2 and y_pred_logits.shape[-1] < 2:
-        # Binary classification, assume giving probability of class 1
-        sigmoid = tf.sigmoid(y_pred_logits)
+    if y_pred_logits.shape[-1] < 2:
+        # Binary classification, assume giving single probability of class 1
+        sigmoid = tf.sigmoid(y_pred_logits[..., 0])
         y_pred_prob = tf.stack([1 - sigmoid, sigmoid], axis=-1)
     else:
         # Multi-class classification
         y_pred_prob = tf.nn.softmax(y_pred_logits, axis=-1)
+    y_test_expanded = False
     if y_pred_logits.shape[0] == 1 and y_test.shape[0] > 1:
         y_test = np.expand_dims(y_test, axis=0)
+        y_test_expanded = True
 
+    print(">>>> y_pred_prob shape:", y_pred_prob.shape)
+    print(">>>> y_test shape:", y_test.shape)
     acc, class_acc = threshold_finder.evaluate(
         y_pred=y_pred_prob, y_true=y_test)
     metrics = {
@@ -540,7 +544,9 @@ def evaluate_model_with_scorer(
         },
     }
     metrics["thresholds"] = threshold_finder.thresholds.numpy().tolist()
-    return_prob = y_pred_prob if y_pred_logits.shape[-1] > 1 else y_pred_prob[:, 1]
+    return_prob = y_pred_prob[..., 1] if y_pred_logits.shape[-1] < 2 else y_pred_prob
+    if y_test_expanded:
+        return_prob = return_prob[0]
     return metrics, return_prob
 
 
