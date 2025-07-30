@@ -151,6 +151,8 @@ class ThresholdFinder:
         y_true = tf.cast(y_true, tf.int32)
         # Remove masked values
         scorable_mask = tf.not_equal(y_true, mask)
+        # print shapes
+        print(f"y_true shape: {y_true.shape}, predictions shape: {predictions.shape}, scorable mask shape: {scorable_mask.shape}")
         y_true = tf.boolean_mask(y_true, scorable_mask)
         predictions = tf.boolean_mask(predictions, scorable_mask)
         # Calculate accuracy

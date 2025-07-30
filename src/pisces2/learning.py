@@ -527,16 +527,19 @@ def evaluate_model_with_scorer(
     else:
         # Multi-class classification
         y_pred_prob = tf.nn.softmax(y_pred_logits, axis=-1)
+    if y_pred_logits.shape[0] == 1 and y_test.shape[0] > 1:
+        y_test = np.expand_dims(y_test, axis=0)
 
-    acc, class_acc = threshold_finder.evaluate(y_pred=y_pred_prob, y_true=y_test)
+    acc, class_acc = threshold_finder.evaluate(
+        y_pred=y_pred_prob, y_true=y_test)
     metrics = {
-        "overall_accuracy": acc,
+        "overall_accuracy": acc.numpy().item() if isinstance(acc, tf.Tensor) else acc,
         **{
-            f"{class_info.get(i, f'class_{i}')}_accuracy": class_acc[i]
+            f"{class_info.get(i, f'class_{i}').lower()}_accuracy": class_acc[i].numpy().item() if isinstance(class_acc[i], tf.Tensor) else class_acc[i]
             for i in range(len(class_acc))
         },
     }
-    metrics["thresholds"] = threshold_finder.thresholds.tolist()
+    metrics["thresholds"] = threshold_finder.thresholds.numpy().tolist()
     return_prob = y_pred_prob if y_pred_logits.shape[-1] > 1 else y_pred_prob[:, 1]
     return metrics, return_prob
 

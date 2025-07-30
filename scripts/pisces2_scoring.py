@@ -59,9 +59,10 @@ CLASS_INFO = {
 BALANCE_WEIGHTS = False
 accs = np.array([0.450367, 0.708897, 0.135995, 0.607648])
 CLASS_WEIGHTS = {
-    4: [0.25] * 4,  # equal weights, to fine-tune per split
+    # 4: [0.25] * 4,  # equal weights, to fine-tune per split
+    4: [9.0, 1.0, 1.0, 1.0],  # tuned weights based on class accuracy, to balance the class outcome.
     # tuned weights based on class accuracy, to balance the class outcome.
-    4: (0.25 * np.sum(accs) / accs).tolist(),
+    # 4: (0.25 * np.sum(accs) / accs).tolist(),
     3: [1.0] * 3,  # equal weights for 3 classes
     # 3: [0.33 * 1.205 / x for x in [0.23, 0.43, 0.545]],
     # 3: [0.33 / x for x in [0.556, 0.487, 0.157]],
@@ -1065,6 +1066,6 @@ if __name__ == "__main__":
             focal_alpha=CLASS_WEIGHTS,
             dataset_ignore_ids=dataset_ignore_ids,
             results_base_dir=results_base_dir,
-            adaptive_alpha_tuning=True,
+            adaptive_alpha_tuning=False,
             force_retrain=True,  # Set to True to force retraining
         )
