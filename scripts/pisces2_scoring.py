@@ -751,11 +751,11 @@ class SleepClassifier:
 
             # Evaluate on test set
             metrics, y_pred_prob = plearn.evaluate_model_with_scorer(
-                model,
-                X_test[None, ...],
-                y_test,
-                CLASS_INFO,
-                optimal_threshold,
+                model=model,
+                X_test=X_test[None, ...],
+                y_test=y_test,
+                threshold_finder=optimal_threshold,
+                class_info=CLASS_INFO,
             )
             # metrics, y_pred_prob = plearn.evaluate_model(
             #     model,
