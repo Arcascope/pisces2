@@ -825,7 +825,7 @@ def align_labels(
                 mask = (psg_times >= ft) & (psg_times < next_ft)
                 if np.any(mask):
                     # If there are any labels, take the most common one
-                    label_counts = np.bincount(mapped_labels[mask & non_masked_labels], minlength=NUM_CLASSES)
+                    label_counts = np.bincount(mapped_labels[mask & non_masked_labels], minlength=num_classes)
                     aligned_labels[idx] = np.argmax(label_counts)
                 elif (insert_time := np.searchsorted(psg_times, ft, side='right')) < len(psg_times):
                     # If no labels, take the label at the next time point
@@ -835,7 +835,7 @@ def align_labels(
                 # For the last feature time, take the tail
                 mask = (psg_times >= ft)
                 if np.any(mask):
-                    label_counts = np.bincount(mapped_labels[mask & non_masked_labels], minlength=NUM_CLASSES)
+                    label_counts = np.bincount(mapped_labels[mask & non_masked_labels], minlength=num_classes)
                     aligned_labels[idx] = np.argmax(label_counts)
                 elif (insert_time := np.searchsorted(psg_times, ft, side='right')) < len(psg_times):
                     next_label = mapped_labels[insert_time]
@@ -906,21 +906,6 @@ def extract_motion(
             f"Unsupported number of classes: {num_classes}. "
             "Supported values are 2 (Sleep/Wake), 3 (Wake/Non-REM/REM), and 4 (Wake/Light/Deep/REM)."
         )
-
-    # scored_psg = np.sum(num_class_resolved_psg[PSG_COL] >= 0)
-    # klasses, counts = np.unique_counts(num_class_resolved_psg[PSG_COL])
-
-    # for klass, count in zip(klasses, counts):
-    #     if klass == PSG_MASK:
-    #         continue
-    #     if klass >= num_classes:
-    #         raise ValueError(
-    #             f"PSG label {klass} exceeds NUM_CLASSES {num_classes}. "
-    #             f"Please adjust the NUM_CLASSES constant."
-    #         )
-    #     print(
-    #         f"PSG label {klass} count: {count} / {scored_psg} ({count/scored_psg:.2%})"
-    #     )
 
     results = compute_motion_rates(
         resampled_accelerometer_data,

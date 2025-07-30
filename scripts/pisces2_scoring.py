@@ -1,4 +1,6 @@
 import os
+
+from pisces2.scoring import ThresholdFinder
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"  # 2 = ERROR, 3 = FATAL (use "2" to hide INFO & WARNING)
 # Optionally, also suppress Python warnings:
 import warnings
@@ -609,7 +611,7 @@ class SleepClassifier:
                     monitor=monitor_metric,
                     patience=20,
                     restore_best_weights=True,
-                    verbose=1,
+                    verbose=0,
                     mode=metric_mode,
                 ),
                 keras.callbacks.ModelCheckpoint(
@@ -673,8 +675,8 @@ class SleepClassifier:
                     trainer.initialize_penalty_matrix(
                         y_true=y_train, y_pred_logits=y_train_pred
                     )
-                    step_report_freq = 2
-                    trainer.step_counter = 0  # Reset step counter for each epoch
+                    step_report_freq = 2000
+                    trainer.step_counter = 1  # Reset step counter for each epoch
                     epoch_loss = tf.zeros(shape=(), dtype=tf.float32)
                     for train_batch in train_dataset:
                         x_batch, y_batch = train_batch
@@ -708,22 +710,38 @@ class SleepClassifier:
             )
 
             # Find optimal threshold (binary only)
-            optimal_threshold = 0.5
-            if NUM_CLASSES == 2:
-                set_select = sets_train == sets_test
-                X_train_from_test_set = X_train[set_select]
-                y_train_from_test_set = y_train[set_select]
-                y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
-                optimal_threshold = plearn.find_optimal_threshold(
-                    y_train_from_test_set.flatten(),
-                    y_train_pred_logits.flatten(),
-                    target_class=self.sleep_class_label,
-                    target_value=0.95,
-                    n_thresholds=750,
-                )
-                print(f"Optimal threshold from {sets_test[0]}: {optimal_threshold:.3f}")
-                # Clean up predictions
-                del y_train_pred_logits
+            # optimal_threshold = 0.5
+            # if NUM_CLASSES == 2:
+            #     set_select = sets_train == sets_test
+            #     X_train_from_test_set = X_train[set_select]
+            #     y_train_from_test_set = y_train[set_select]
+            #     y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
+            #     optimal_threshold = plearn.find_optimal_threshold(
+            #         y_train_from_test_set.flatten(),
+            #         y_train_pred_logits.flatten(),
+            #         target_class=self.sleep_class_label,
+            #         target_value=0.95,
+            #         n_thresholds=750,
+            #     )
+            #     print(f"Optimal threshold from {sets_test[0]}: {optimal_threshold:.3f}")
+            #     # Clean up predictions
+            #     del y_train_pred_logits
+            optimal_threshold = ThresholdFinder(accuracies=[0.95, 0.66, 0.66])
+            set_select = sets_train == sets_test
+            X_train_from_test_set = X_train[set_select]
+            y_train_from_test_set = y_train[set_select]
+            y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
+
+            optimal_threshold.fit_thresholds(
+                y_train_from_test_set,
+                y_train_pred_logits,
+            )
+
+            oacc, cacc = optimal_threshold.evaluate(y_true=y_train_from_test_set, y_pred=y_train_pred_logits)
+            print(f"Optimal threshold evaluation ON TRAINING DATA matching eval set")
+            print(f"Overall: {oacc.numpy():.4f}")
+            for i in range(NUM_CLASSES):
+                print(f"{CLASS_INFO[i]}: {cacc[i].numpy():.4f}")
 
             # Save the model
             model_save_path = self.cache_dir / "final" / f"model_{test_key}.keras"
@@ -732,13 +750,20 @@ class SleepClassifier:
             print(f"Model saved to {model_save_path}")
 
             # Evaluate on test set
-            metrics, y_pred_prob = plearn.evaluate_model(
+            metrics, y_pred_prob = plearn.evaluate_model_with_scorer(
                 model,
                 X_test[None, ...],
                 y_test,
                 CLASS_INFO,
                 optimal_threshold,
             )
+            # metrics, y_pred_prob = plearn.evaluate_model(
+            #     model,
+            #     X_test[None, ...],
+            #     y_test,
+            #     CLASS_INFO,
+            #     optimal_threshold,
+            # )
 
             # Get original test features for plotting
             test_features = X_test
@@ -1030,7 +1055,7 @@ if __name__ == "__main__":
     # }
 
     # Run the multi-dataset analysis
-    n_iter = 3  # do this many iterations of the analysis
+    n_iter = 1  # do this many iterations of the analysis
     for j in range(n_iter):
         print(f"\nRunning iteration {j+1}/{n_iter} of multi-dataset analysis...")
         classifier, results, summary = plearn.run_multi_dataset_analysis(

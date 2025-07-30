@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Tuple
 import numpy as np
 import tensorflow as tf
 
@@ -122,7 +122,6 @@ class ThresholdFinder:
 
         # We are going to filter through the classes. Start with a mask that selects all predictions.
         remaining_proba = tf.reduce_sum(y_pred, axis=-1)
-        print("Starting probababilities:\n", remaining_proba.numpy())
         mask = tf.zeros(shape=(batch_size, time), dtype=tf.bool)
         for i in range(num_classes - 1):
             mask = tf.logical_and(
@@ -131,13 +130,48 @@ class ThresholdFinder:
             )
             y_pred_labels = tf.where(mask, i, y_pred_labels)
             remaining_proba -= y_pred[:, :, i]
-            print(f"CLASS {i} updates\n{y_pred_labels} ... {remaining_proba} .. {self.thresholds[i]}\n" + "=" * 10 + "\n")
 
         # # Assign the last class label to all remaining predictions
         y_pred_labels = tf.where(y_pred_labels == -1, num_classes - 1, y_pred_labels)
 
         return y_pred_labels
     
+    def evaluate(self, y_pred: tf.Tensor, y_true: tf.Tensor,
+                 mask: int = -1) -> Tuple[tf.Tensor, tf.Tensor]:
+        """Evaluates the model's predictions against the true labels using the thresholds.
+
+        Args:
+            y_pred (tf.Tensor): A tensor of shape (batch_size, time, num_classes) containing predicted probabilities.
+            y_true (tf.Tensor): A tensor of shape (batch_size, time) containing true class labels.
+
+        Returns:
+            tf.Tensor: A tensor of shape (batch_size, time) containing predicted class labels.
+        """
+        predictions = self.predict(y_pred)
+        y_true = tf.cast(y_true, tf.int32)
+        # Remove masked values
+        scorable_mask = tf.not_equal(y_true, mask)
+        y_true = tf.boolean_mask(y_true, scorable_mask)
+        predictions = tf.boolean_mask(predictions, scorable_mask)
+        # Calculate accuracy
+        correct_predictions = tf.equal(predictions, y_true)
+        accuracy = tf.reduce_mean(tf.cast(correct_predictions, tf.float32))
+
+
+        # for each class, calculate accuracy
+        y_true_onehot = tf.one_hot(y_true, depth=y_pred.shape[-1])
+        y_pred_onehot = tf.one_hot(predictions, depth=y_pred.shape[-1])
+        class_totals = tf.reduce_sum(y_true_onehot, axis=0)
+        # one hots have shape (batch_size, time, num_classes), we want to sum over time and batch
+        class_correct = tf.reduce_sum(y_true_onehot * y_pred_onehot, axis=0)
+        class_accuracies = tf.where(
+            class_totals > 0,
+            class_correct / class_totals,
+            tf.zeros_like(class_totals, dtype=tf.float32)
+        )
+
+        return accuracy, class_accuracies
+
 """Example of the threshold finding algorithm
 
 Example 1: simple
@@ -176,6 +210,26 @@ def run_simple_example():
     threshold = finder.find_threshold_for_class_1_accuracy(proba_flat, true_flat, target_accuracy)
     print(f"Threshold for accuracy {target_accuracy}: {threshold.numpy()}")
 
+def print_list_floats(lst, places: int = 3) -> str:
+    """Prints a list of floats with specified number of decimal places."""
+    return "[" + ", ".join(f"{x:.{places}f}" for x in lst) + "]"
+
+def run_simple_example_fitting():
+    proba_flat = tf.constant([[0.9, 0.8, 0.7, 0.6, 0.5]], dtype=tf.float32)
+    proba = tf.stack([1 - proba_flat, proba_flat], axis=-1)  # shape (5, 2)
+    true_flat = tf.constant([[1, 1, 0, 0, 0]], dtype=tf.float32)
+    target_accuracy = 0.8
+
+    finder = ThresholdFinder(accuracies=[target_accuracy])
+    threshold = finder.fit_thresholds(proba, true_flat)
+    preds = finder.predict(proba)
+
+    print("Probability of class 1:\n", print_list_floats(proba_flat[0].numpy().tolist()))
+    print("True labels:\n", print_list_floats(true_flat[0].numpy().tolist()))
+    print(f"Class 0 Threshold for accuracy {target_accuracy}:\n", threshold[0].numpy())
+    print("Probability of class 0:\n", print_list_floats((1 - proba_flat)[0].numpy().tolist()))
+    print(f"Predicted class labels:\n", print_list_floats(preds[0].numpy().tolist()))
+
 def run_picante_1():
     proba_flat_1 = tf.constant([[0.9, 0.8, 0.7, 0.6, 0.5]], dtype=tf.float32)
     proba = tf.stack([1 - proba_flat_1, proba_flat_1], axis=-1)  # shape (1, 5, 2)
@@ -188,13 +242,16 @@ def run_picante_1():
     print(f"Thresholds: {finder.thresholds.numpy()}")
     preds = finder.predict(proba)
     print(f"Predicted class labels: {preds.numpy()}")
+    acc, cacc = finder.evaluate(proba, true)
+    print(f"Accuracy: {acc.numpy()}")
+    print(f"Class accuracies: {cacc.numpy()}")
 
 def run_multiclass():
     # do 3 classes, 5 timestamps, batch of 1
     proba = tf.constant([[[0.9, 0.05, 0.05],
                           [0.1, 0.8, 0.1],
                           [0.2, 0.3, 0.5],
-                          [0.4, 0.4, 0.2],
+                          [0.9, 0.0, 0.1],
                           [0.3, 0.3, 0.4]]], dtype=tf.float32)  # shape (1, 5, 3)
     true = tf.constant([[0, 1, 2, 1, 0]], dtype=tf.int32)  # shape (1, 5)
     accuracies = [0.95, 0.85]  # target accuracies for classes 0 and 1
@@ -208,5 +265,6 @@ def run_multiclass():
 
 if __name__ == "__main__":
     # run_simple_example()
-    # run_picante_1()
-    run_multiclass()
+    # run_simple_example_fitting()
+    run_picante_1()
+    # run_multiclass()

@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import List, Tuple, Dict
 from .data_sets import DataSetObject
 from .utils import get_git_commit_hash
+from .scoring import ThresholdFinder
 from sklearn.metrics import f1_score, confusion_matrix, accuracy_score
 from .constants import PSG_CLASS_TO_NAME, SLEEP_CLASS_LABEL, WAKE_CLASS_LABEL
 
@@ -459,6 +460,7 @@ def find_optimal_threshold(
     target_class: int,
     target_value: float = 0.95,
     num_classes: int = 2,
+    n_thresholds: int = 2999
 ) -> float | None:
     """Find threshold that achieves target performance on specified metric (binary only)."""
     if num_classes != 2:
@@ -473,7 +475,7 @@ def find_optimal_threshold(
     y_pred_filtered = y_pred_prob[mask]
 
     # Try different thresholds
-    thresholds = np.linspace(0.01, 0.99, 299)
+    thresholds = np.linspace(0.01, 0.99, n_thresholds)
     best_threshold = 0.5
     best_diff = float("inf")
 
@@ -505,6 +507,38 @@ def print_metrics(metrics: Dict[str, float | np.ndarray]):
         else:
             metrics_to_print[k] = v
     print(json.dumps(metrics_to_print, indent=2))
+
+def evaluate_model_with_scorer(
+    model: tf.keras.Model,
+    X_test: np.ndarray,
+    y_test: np.ndarray,
+    threshold_finder: ThresholdFinder,
+    class_info: Dict[int, str],  # {class_index: class_name}
+):
+    """Evaluate model performance using a threshold finder."""
+    # Get predictions (logits)
+    y_pred_logits = model.predict(X_test, verbose=0)
+
+    # Set probabilities
+    if y_pred_logits.ndim == 2 and y_pred_logits.shape[-1] < 2:
+        # Binary classification, assume giving probability of class 1
+        sigmoid = tf.sigmoid(y_pred_logits)
+        y_pred_prob = tf.stack([1 - sigmoid, sigmoid], axis=-1)
+    else:
+        # Multi-class classification
+        y_pred_prob = tf.nn.softmax(y_pred_logits, axis=-1)
+
+    acc, class_acc = threshold_finder.evaluate(y_pred=y_pred_prob, y_true=y_test)
+    metrics = {
+        "overall_accuracy": acc,
+        **{
+            f"{class_info.get(i, f'class_{i}')}_accuracy": class_acc[i]
+            for i in range(len(class_acc))
+        },
+    }
+    metrics["thresholds"] = threshold_finder.thresholds.tolist()
+    return_prob = y_pred_prob if y_pred_logits.shape[-1] > 1 else y_pred_prob[:, 1]
+    return metrics, return_prob
 
 
 def evaluate_model(
