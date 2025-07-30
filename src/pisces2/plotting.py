@@ -917,7 +917,6 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
         for dataset_name, metrics in metrics_by_dataset.items():
             sleep_acc = [m["sleep_accuracy"] for m in metrics]
             wake_acc = [m["wake_accuracy"] for m in metrics]
-            f1_scores = [m["f1_score"] for m in metrics]
             overall_acc = [m["overall_accuracy"] for m in metrics]
             color = dataset_color_map[dataset_name]
 
@@ -932,14 +931,6 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
             )
             axes[0, 1].hist(
                 wake_acc,
-                bins=bins_to_use,
-                alpha=0.5,
-                color=color,
-                edgecolor="black",
-                label=dataset_label,
-            )
-            axes[1, 0].hist(
-                f1_scores,
                 bins=bins_to_use,
                 alpha=0.5,
                 color=color,
@@ -964,16 +955,12 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
             axes[0, 1].axvline(
                 np.mean(wake_acc), color=color, linestyle=linestyle, alpha=alpha
             )
-            axes[1, 0].axvline(
-                np.mean(f1_scores), color=color, linestyle=linestyle, alpha=alpha
-            )
             axes[1, 1].axvline(
                 np.mean(overall_acc), color=color, linestyle=linestyle, alpha=alpha
             )
 
         sleep_acc = np.array([m["sleep_accuracy"] for m in all_metrics])
         wake_acc = np.array([m["wake_accuracy"] for m in all_metrics])
-        f1_scores = np.array([m["f1_score"] for m in all_metrics])
         overall_acc = np.array([m["overall_accuracy"] for m in all_metrics])
 
         axes[0, 0].set_xlabel("Sleep Accuracy")
@@ -990,12 +977,6 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
         )
         axes[0, 1].grid(True, alpha=0.3)
 
-        axes[1, 0].set_xlabel("F1 Score")
-        axes[1, 0].set_ylabel("Count")
-        axes[1, 0].set_title(
-            f"F1 Score Distribution\nMean: {np.mean(f1_scores):.3f} ± {np.std(f1_scores):.3f}"
-        )
-        axes[1, 0].grid(True, alpha=0.3)
 
         axes[1, 1].hist(
             overall_acc, bins=bins_to_use, alpha=0.7, color="red", edgecolor="black"
