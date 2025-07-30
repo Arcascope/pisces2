@@ -28,7 +28,7 @@ import pisces2.plotting as plotting
 from pisces2.constants import WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL
 
 # Global configuration
-NUM_CLASSES = 4  # Wake, Sleep (can be changed to 4 for full stages)
+NUM_CLASSES = 2  # Wake, Sleep (can be changed to 4 for full stages)
 CLASS_NAMES = {
     4: ["Wake", "Light", "Deep", "REM"],
     3: ["Wake", "NREM", "REM"],
@@ -48,8 +48,8 @@ CLASS_INFO = {
         2: "REM",
     },
     2: {
-        WAKE_CLASS_LABEL: "Wake",
-        SLEEP_CLASS_LABEL: "Sleep",
+        0: "Wake",
+        1: "Sleep",
     },
 }[
     NUM_CLASSES
@@ -68,6 +68,15 @@ CLASS_WEIGHTS = {
     # 3: [0.33 / x for x in [0.556, 0.487, 0.157]],
     2: [9.0, 1.0],
 }[NUM_CLASSES]
+
+# These provide a rich metric at the end
+# When N_CLASSES == 2 and sleep class == 1, this is WASA95
+CLASS_TARGET_ACCS = {
+    4: [0.95, 0.33, 0.33],
+    3: [0.95, 0.5],
+    2: [0.95]
+}[NUM_CLASSES]
+
 
 BASE_FREQUENCY = {
     "walch": 50.0,  # Hz
@@ -727,24 +736,39 @@ class SleepClassifier:
             #     print(f"Optimal threshold from {sets_test[0]}: {optimal_threshold:.3f}")
             #     # Clean up predictions
             #     del y_train_pred_logits
-            optimal_threshold = ThresholdFinder(accuracies=[0.95, 0.33, 0.33])
+            optimal_threshold = ThresholdFinder(accuracies=CLASS_TARGET_ACCS)
             set_select = sets_train == sets_test
             X_train_from_test_set = X_train[set_select]
             y_train_from_test_set = y_train[set_select]
             y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
-            y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1) \
-                if NUM_CLASSES > 2 else tf.sigmoid(y_train_pred_logits)
+            if NUM_CLASSES > 2:
+                y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1)
+            else:
+                y_train_pred_proba_1 = tf.sigmoid(y_train_pred_logits)
+                y_train_pred_proba = tf.stack(
+                    [1 - y_train_pred_proba_1, y_train_pred_proba_1], axis=-1
+                )
 
             optimal_threshold.fit_thresholds(
                 y_proba=y_train_pred_proba,
                 y_true=y_train_from_test_set,
             )
 
-            oacc, cacc = optimal_threshold.evaluate(y_true=y_train_from_test_set, y_pred=y_train_pred_proba)
-            print(f"Optimal threshold evaluation ON TRAINING DATA matching eval set")
-            print(f"Overall: {oacc.numpy():.4f}")
-            for i in range(NUM_CLASSES):
-                print(f"{CLASS_INFO[i]}: {cacc[i].numpy():.4f}")
+            # oacc, cacc = optimal_threshold.evaluate(
+            #     y_true=y_train_from_test_set,
+            #     y_pred=y_train_pred_proba)
+            # print(f"Optimal threshold evaluation ON TRAINING DATA matching eval set")
+            # print(f"Overall: {oacc.numpy():.4f}")
+            # for i in range(NUM_CLASSES):
+            #     print(f"{CLASS_INFO[i]}: {cacc[i].numpy():.4f}")
+            metrics_train, y_train_proba = plearn.evaluate_model_with_scorer(
+                model=model,
+                X_test=X_train_from_test_set,
+                y_test=y_train_from_test_set,
+                threshold_finder=optimal_threshold,
+                class_info=CLASS_INFO,
+            )
+            plearn.print_metrics(metrics_train)
 
             # Save the model
             model_save_path = self.cache_dir / "final" / f"model_{test_key}.keras"
@@ -788,7 +812,7 @@ class SleepClassifier:
                     big_time[: len(test_features)],
                     y_pred_prob[: len(test_features)],
                     y_test[: len(test_features)],
-                    optimal_threshold=optimal_threshold,
+                    optimal_threshold=optimal_threshold.thresholds[0],
                     num_classes=NUM_CLASSES,
                     class_names=CLASS_NAMES,
                     save_path=plot_save_path,
@@ -833,36 +857,25 @@ class SleepClassifier:
 
             # Write row to CSV
             with open(csv_path, "a") as f:
-                if NUM_CLASSES == 2:
-                    row = [
-                        row_data["unique_key"],
-                        row_data["dataset"],
-                        row_data["subject"],
-                        row_data["sleep_accuracy"],
-                        row_data["wake_accuracy"],
-                        row_data["f1_score"],
-                        row_data["overall_accuracy"],
-                        row_data.get("threshold", optimal_threshold),
+                row = [
+                    row_data["unique_key"],
+                    row_data["dataset"],
+                    row_data["subject"],
+                    row_data["overall_accuracy"],
+                ]
+                try:
+                    for class_name in CLASS_NAMES:
+                        row.append(row_data[f"{class_name.lower()}_accuracy"])
+                except KeyError as ke:
+                    print(f"Possible keys: {list(row_data.keys())}")
+                    raise ke 
+                row.extend(
+                    [
                         row_data["datasets_combined"],
                         row_data["commit_hash"],
                         row_data["run_start_time"],
                     ]
-                else:
-                    row = [
-                        row_data["unique_key"],
-                        row_data["dataset"],
-                        row_data["subject"],
-                        row_data["overall_accuracy"],
-                    ]
-                    for class_name in CLASS_NAMES:
-                        row.append(row_data[f"{class_name.lower()}_accuracy"])
-                    row.extend(
-                        [
-                            row_data["datasets_combined"],
-                            row_data["commit_hash"],
-                            row_data["run_start_time"],
-                        ]
-                    )
+                )
 
                 f.write(",".join(map(str, row)) + "\n")
 

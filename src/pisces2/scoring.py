@@ -52,9 +52,8 @@ class ThresholdFinder:
             # Get the corresponding probabilities
             proba = tf.gather_nd(y_proba, indices)
             true = tf.gather_nd(y_true, indices)
-            indices_remaining_proba = tf.gather_nd(remaining_proba, indices)
             true_i_other = tf.cast(true > i, tf.float32)
-            proba_not_i = 1 - proba[..., i] / indices_remaining_proba
+            proba_not_i = 1 - proba[..., i]
 
             # "class 1" here is y_true > i, probability of that class is 1 - proba[:, i]
             # target_accuracy is achieved by the rule "guess class 1 if 1 - proba[:, i] >= threshold"
@@ -65,8 +64,6 @@ class ThresholdFinder:
             # want thresholds to be useful as
             # "if class_proba[i] >= thresholds[i] then i"
             thresholds[i] = 1 - threshold_class_not_i.numpy()  # convert to "if class_proba[i] >= thresholds[i] then i"
-            # set up remaining proba for the next round
-            remaining_proba -= y_proba[..., i]  # remove the current class probability from the remaining probabilities
 
         self.thresholds = tf.convert_to_tensor(thresholds, dtype=tf.float32)
         return self.thresholds
@@ -121,15 +118,13 @@ class ThresholdFinder:
         y_pred_labels = tf.zeros((batch_size, time), dtype=tf.int32) - 1
 
         # We are going to filter through the classes. Start with a mask that selects all predictions.
-        remaining_proba = tf.reduce_sum(y_pred, axis=-1)
         mask = tf.zeros(shape=(batch_size, time), dtype=tf.bool)
         for i in range(num_classes - 1):
             mask = tf.logical_and(
                 tf.logical_not(mask),  # mask we did NOT do before
-                y_pred[:, :, i] / remaining_proba >= self.thresholds[i] # AND achieves normalized probability for class i
+                y_pred[:, :, i] >= self.thresholds[i] # AND achieves normalized probability for class i
             )
             y_pred_labels = tf.where(mask, i, y_pred_labels)
-            remaining_proba -= y_pred[:, :, i]
 
         # # Assign the last class label to all remaining predictions
         y_pred_labels = tf.where(y_pred_labels == -1, num_classes - 1, y_pred_labels)
@@ -147,12 +142,13 @@ class ThresholdFinder:
         Returns:
             tf.Tensor: A tensor of shape (batch_size, time) containing predicted class labels.
         """
-        predictions = self.predict(y_pred)
+        if y_true.shape[-1] == 1:
+            y_true = tf.squeeze(y_true, axis=-1)
+        predictions = tf.reshape(self.predict(y_pred), y_true.shape)
         y_true = tf.cast(y_true, tf.int32)
         # Remove masked values
         scorable_mask = tf.not_equal(y_true, mask)
         # print shapes
-        print(f"y_true shape: {y_true.shape}, predictions shape: {predictions.shape}, scorable mask shape: {scorable_mask.shape}")
         y_true = tf.boolean_mask(y_true, scorable_mask)
         predictions = tf.boolean_mask(predictions, scorable_mask)
         # Calculate accuracy
@@ -161,8 +157,8 @@ class ThresholdFinder:
 
 
         # for each class, calculate accuracy
-        y_true_onehot = tf.one_hot(y_true, depth=y_pred.shape[-1])
-        y_pred_onehot = tf.one_hot(predictions, depth=y_pred.shape[-1])
+        y_true_onehot = tf.one_hot(y_true, depth=len(self.thresholds) + 1)
+        y_pred_onehot = tf.one_hot(predictions, depth=len(self.thresholds) + 1)
         class_totals = tf.reduce_sum(y_true_onehot, axis=0)
         # one hots have shape (batch_size, time, num_classes), we want to sum over time and batch
         class_correct = tf.reduce_sum(y_true_onehot * y_pred_onehot, axis=0)
