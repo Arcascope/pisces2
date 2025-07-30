@@ -727,14 +727,16 @@ class SleepClassifier:
             #     print(f"Optimal threshold from {sets_test[0]}: {optimal_threshold:.3f}")
             #     # Clean up predictions
             #     del y_train_pred_logits
-            optimal_threshold = ThresholdFinder(accuracies=[0.95, 0.66, 0.66])
+            optimal_threshold = ThresholdFinder(accuracies=[0.95, 0.33, 0.33])
             set_select = sets_train == sets_test
             X_train_from_test_set = X_train[set_select]
             y_train_from_test_set = y_train[set_select]
             y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
+            y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1) \
+                if NUM_CLASSES > 2 else tf.sigmoid(y_train_pred_logits)
 
             optimal_threshold.fit_thresholds(
-                y_proba=y_train_pred_logits,
+                y_proba=y_train_pred_proba,
                 y_true=y_train_from_test_set,
             )
 
