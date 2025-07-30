@@ -733,8 +733,8 @@ class SleepClassifier:
             y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
 
             optimal_threshold.fit_thresholds(
-                y_train_from_test_set,
-                y_train_pred_logits,
+                y_proba=y_train_pred_logits,
+                y_true=y_train_from_test_set,
             )
 
             oacc, cacc = optimal_threshold.evaluate(y_true=y_train_from_test_set, y_pred=y_train_pred_logits)
