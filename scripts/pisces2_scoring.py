@@ -740,7 +740,7 @@ class SleepClassifier:
                 y_true=y_train_from_test_set,
             )
 
-            oacc, cacc = optimal_threshold.evaluate(y_true=y_train_from_test_set, y_pred=y_train_pred_logits)
+            oacc, cacc = optimal_threshold.evaluate(y_true=y_train_from_test_set, y_pred=y_train_pred_proba)
             print(f"Optimal threshold evaluation ON TRAINING DATA matching eval set")
             print(f"Overall: {oacc.numpy():.4f}")
             for i in range(NUM_CLASSES):
