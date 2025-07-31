@@ -269,6 +269,18 @@ class SleepClassifier:
                     continue
 
         return all_features
+    
+    def _regularizer(self):
+        """Return a regularizer for Conv1D layers."""
+        return self._l1reg()
+    
+    def _l1reg(self):
+        """Return a L1 regularizer for Conv1D layers."""
+        return keras.regularizers.L1(1e-5)
+    
+    def _l1l2reg(self):
+        """Return a L1L2 regularizer for Conv1D layers."""
+        return keras.regularizers.L1L2(l1=1e-5, l2=1e-4)
 
     @classmethod
     def create_model(
@@ -279,7 +291,7 @@ class SleepClassifier:
         num_classes=NUM_CLASSES,
     ) -> keras.Model:
         """Create a Conv1D-based neural network for sleep classification."""
-        big_kernel = 15 * 3 + 1
+        big_kernel = 15 * 4 + 1
 
         # Multi-class classification
         # Main branch - existing architecture
@@ -293,7 +305,7 @@ class SleepClassifier:
             kernel_size=big_kernel,
             padding="same",
             activation=None,
-            kernel_regularizer=keras.regularizers.L1L2(),
+            kernel_regularizer=cls._regularizer(),
         )(main_input)
         main_branch = layers.BatchNormalization()(main_branch)
         main_branch = layers.LeakyReLU()(main_branch)
@@ -304,7 +316,7 @@ class SleepClassifier:
             kernel_size=big_kernel,
             padding="same",
             activation=None,
-            kernel_regularizer=keras.regularizers.L1L2(),
+            kernel_regularizer=cls._regularizer(),
         )(main_input)
         main_branch = layers.BatchNormalization()(main_branch)
         main_branch = layers.LeakyReLU()(main_branch)
@@ -314,7 +326,7 @@ class SleepClassifier:
         #     kernel_size=big_kernel,
         #     padding="same",
         #     activation=None,
-        #     kernel_regularizer=keras.regularizers.L1L2(),
+        #     kernel_regularizer=cls._regularizer(),
         # )(main_branch)
         # main_branch = layers.BatchNormalization()(main_branch)
         # main_branch = layers.LeakyReLU()(main_branch)
@@ -324,7 +336,7 @@ class SleepClassifier:
         #         kernel_size=big_kernel,
         #         padding="same",
         #         activation=None,
-        #         kernel_regularizer=keras.regularizers.L1L2(),
+        #         kernel_regularizer=cls._regularizer(),
         #     )(main_branch)
         #     main_branch = layers.BatchNormalization()(main_branch)
         #     main_branch = layers.LeakyReLU()(main_branch)
@@ -337,7 +349,7 @@ class SleepClassifier:
             dilation_rate=2,
             padding="same",
             activation=None,
-            kernel_regularizer=keras.regularizers.L1L2(),
+            kernel_regularizer=cls._regularizer(),
         )(main_input)
         wide_branch = layers.BatchNormalization()(wide_branch)
         wide_branch = layers.LeakyReLU()(wide_branch)
@@ -349,7 +361,7 @@ class SleepClassifier:
             dilation_rate=4,
             padding="same",
             activation=None,
-            kernel_regularizer=keras.regularizers.L1L2(),
+            kernel_regularizer=cls._regularizer(),
         )(wide_branch)
         wide_branch = layers.BatchNormalization()(wide_branch)
         wide_branch = layers.LeakyReLU()(wide_branch)
@@ -360,7 +372,7 @@ class SleepClassifier:
             dilation_rate=8,
             padding="same",
             activation=None,
-            kernel_regularizer=keras.regularizers.L1L2(),
+            kernel_regularizer=cls._regularizer(),
         )(wide_branch)
         wide_branch = layers.BatchNormalization()(wide_branch)
         wide_branch = layers.LeakyReLU()(wide_branch)
@@ -370,7 +382,7 @@ class SleepClassifier:
         output = combined
 
         # output = layers.Conv1D(BASE_FILT, kernel_size=5, padding='same', activation=None,
-        #                 kernel_regularizer=keras.regularizers.L1L2())(combined)
+        #                 kernel_regularizer=cls._regularizer())(combined)
         # output = layers.BatchNormalization()(output)
         # output = layers.ReLU()(output)
 
@@ -381,7 +393,7 @@ class SleepClassifier:
             kernel_size=1,
             padding="same",
             activation=None,
-            kernel_regularizer=keras.regularizers.L1L2(),
+            kernel_regularizer=cls._regularizer(),
         )(output)
 
         model = keras.Model(inputs=main_input, outputs=output, name=name)
@@ -807,7 +819,8 @@ class SleepClassifier:
             plot_dir = self.output_dir / "hypnograms"
             os.makedirs(plot_dir, exist_ok=True)
             plot_save_path = plot_dir / f"{test_key}_results.png"
-            y_pred_prob = y_pred_prob[0] if NUM_CLASSES > 2 else y_pred_prob
+            y_pred_prob = y_pred_prob[0] if y_pred_prob.shape[0] == 1 else y_pred_prob
+            y_test = y_test[0] if y_test.shape[0] == 1 else y_test
             try:
                 plotting.plot_subject_results(
                     test_subject,
@@ -828,6 +841,7 @@ class SleepClassifier:
                 )
             except Exception as e:
                 print(f"Error plotting results for {test_key}: {e}")
+                raise e
 
             plt.close("all")
 
