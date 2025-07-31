@@ -287,6 +287,7 @@ class SleepClassifier:
 
         BASE_FILT = base_filters
         # Main processing path
+        # 1
         main_branch = layers.Conv1D(
             BASE_FILT,
             kernel_size=big_kernel,
@@ -296,6 +297,8 @@ class SleepClassifier:
         )(main_input)
         main_branch = layers.BatchNormalization()(main_branch)
         main_branch = layers.LeakyReLU()(main_branch)
+
+        # 2
         main_branch = layers.Conv1D(
             2 * BASE_FILT,
             kernel_size=big_kernel,
@@ -306,27 +309,28 @@ class SleepClassifier:
         main_branch = layers.BatchNormalization()(main_branch)
         main_branch = layers.LeakyReLU()(main_branch)
 
-        main_branch = layers.Conv1D(
-            4 * BASE_FILT,
-            kernel_size=big_kernel,
-            padding="same",
-            activation=None,
-            kernel_regularizer=keras.regularizers.L1L2(),
-        )(main_branch)
-        main_branch = layers.BatchNormalization()(main_branch)
-        main_branch = layers.LeakyReLU()(main_branch)
-        if NUM_CLASSES > 2:
-            main_branch = layers.Conv1D(
-                8 * BASE_FILT,
-                kernel_size=big_kernel,
-                padding="same",
-                activation=None,
-                kernel_regularizer=keras.regularizers.L1L2(),
-            )(main_branch)
-            main_branch = layers.BatchNormalization()(main_branch)
-            main_branch = layers.LeakyReLU()(main_branch)
+        # main_branch = layers.Conv1D(
+        #     4 * BASE_FILT,
+        #     kernel_size=big_kernel,
+        #     padding="same",
+        #     activation=None,
+        #     kernel_regularizer=keras.regularizers.L1L2(),
+        # )(main_branch)
+        # main_branch = layers.BatchNormalization()(main_branch)
+        # main_branch = layers.LeakyReLU()(main_branch)
+        # if NUM_CLASSES > 2:
+        #     main_branch = layers.Conv1D(
+        #         8 * BASE_FILT,
+        #         kernel_size=big_kernel,
+        #         padding="same",
+        #         activation=None,
+        #         kernel_regularizer=keras.regularizers.L1L2(),
+        #     )(main_branch)
+        #     main_branch = layers.BatchNormalization()(main_branch)
+        #     main_branch = layers.LeakyReLU()(main_branch)
 
         # Wide/dilated branch for long-term temporal context
+        # 1
         wide_branch = layers.Conv1D(
             BASE_FILT,
             kernel_size=big_kernel,
@@ -338,6 +342,7 @@ class SleepClassifier:
         wide_branch = layers.BatchNormalization()(wide_branch)
         wide_branch = layers.LeakyReLU()(wide_branch)
 
+        # 2
         wide_branch = layers.Conv1D(
             2 * BASE_FILT,
             kernel_size=big_kernel,
