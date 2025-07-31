@@ -1,6 +1,6 @@
 import tensorflow as tf
 import numpy as np
-from tensorflow import keras
+import keras
 
 # ECC-inspired loss components
 class PhysiologicalLoss:
@@ -11,21 +11,45 @@ class PhysiologicalLoss:
         self.transition_weight = transition_weight
         self.syndrome_weight = syndrome_weight
         
-        # Physiological transition penalties
-        self.physio_penalties = tf.constant([
-            [0.0, 1.0, 5.0, 2.0],  # From Wake: penalize direct to N3
-            [1.0, 0.0, 1.0, 1.0],  # From N1+2: all transitions reasonable
-            [8.0, 1.0, 0.0, 6.0],  # From N3: heavily penalize direct to Wake/REM
-            [2.0, 1.0, 4.0, 0.0]   # From REM: penalize direct to N3
-        ], dtype=tf.float32)
-        
-        # Invalid transition syndromes (ECC perspective)
-        self.syndrome_penalties = {
-            (2, 0): 10.0,  # N3 → Wake: very forbidden
-            (3, 2): 5.0,   # REM → N3: moderately forbidden  
-            (0, 2): 3.0,   # Wake → N3: should be discouraged
-            (2, 3): 2.0,   # N3 → REM: possible but rare
-        }
+        # Create flexible physiological transition penalties based on num_classes
+        if num_classes == 2:
+            # Wake/Sleep
+            self.physio_penalties = tf.constant([
+                [0.0, 2.0],  # From Wake
+                [3.0, 0.0]   # From Sleep: penalize direct to Wake
+            ], dtype=tf.float32)
+            self.syndrome_penalties = {
+                (1, 0): 5.0,  # Sleep → Wake: discouraged
+            }
+        elif num_classes == 3:
+            # Wake/NREM/REM
+            self.physio_penalties = tf.constant([
+                [0.0, 1.0, 2.0],  # From Wake
+                [2.0, 0.0, 1.0],  # From NREM
+                [1.0, 1.0, 0.0]   # From REM
+            ], dtype=tf.float32)
+            self.syndrome_penalties = {
+                (1, 0): 3.0,  # NREM → Wake
+                (2, 0): 5.0,  # REM → Wake
+            }
+        elif num_classes == 4:
+            # Wake/N1+2/N3/REM
+            self.physio_penalties = tf.constant([
+                [0.0, 1.0, 5.0, 2.0],  # From Wake: penalize direct to N3
+                [1.0, 0.0, 1.0, 1.0],  # From N1+2: all transitions reasonable
+                [8.0, 1.0, 0.0, 6.0],  # From N3: heavily penalize direct to Wake/REM
+                [2.0, 1.0, 4.0, 0.0]   # From REM: penalize direct to N3
+            ], dtype=tf.float32)
+            self.syndrome_penalties = {
+                (2, 0): 10.0,  # N3 → Wake: very forbidden
+                (3, 2): 5.0,   # REM → N3: moderately forbidden  
+                (0, 2): 3.0,   # Wake → N3: should be discouraged
+                (2, 3): 2.0,   # N3 → REM: possible but rare
+            }
+        else:
+            # Default: uniform penalties for other class counts
+            self.physio_penalties = tf.ones((num_classes, num_classes), dtype=tf.float32)
+            self.syndrome_penalties = {}
     
     def masked_focal_loss(self, y_true, y_pred):
         """Focal loss component with masking support"""
@@ -130,7 +154,7 @@ def viterbi_decode(emission_logits, transition_logits):
     seq_length = tf.shape(emission_logits)[1]
     num_states = tf.shape(emission_logits)[2]
     
-    # Initialize
+    # Initialize with correct dtypes
     viterbi_vars = tf.TensorArray(tf.float32, size=seq_length)
     path_indices = tf.TensorArray(tf.int32, size=seq_length)
     
@@ -142,7 +166,8 @@ def viterbi_decode(emission_logits, transition_logits):
         prev_scores = tf.expand_dims(viterbi_vars.read(t-1), -1)
         trans_scores = prev_scores + transition_logits
         
-        best_prev_states = tf.argmax(trans_scores, axis=1)
+        # Fix dtype issue: cast to int32
+        best_prev_states = tf.cast(tf.argmax(trans_scores, axis=1), tf.int32)
         best_scores = tf.reduce_max(trans_scores, axis=1)
         current_scores = best_scores + emission_logits[:, t]
         
@@ -152,33 +177,52 @@ def viterbi_decode(emission_logits, transition_logits):
     # Backward pass
     paths = tf.TensorArray(tf.int32, size=seq_length)
     final_scores = viterbi_vars.read(seq_length - 1)
-    best_final_state = tf.argmax(final_scores, axis=1)
+    # Fix dtype issue: cast to int32
+    best_final_state = tf.cast(tf.argmax(final_scores, axis=1), tf.int32)
     paths = paths.write(seq_length - 1, best_final_state)
     
     for t in tf.range(seq_length - 2, -1, -1):
         prev_state_indices = path_indices.read(t + 1)
         current_states = paths.read(t + 1)
         
-        batch_indices = tf.range(batch_size)
+        batch_indices = tf.range(batch_size, dtype=tf.int32)
         gather_indices = tf.stack([batch_indices, current_states], axis=1)
         prev_states = tf.gather_nd(prev_state_indices, gather_indices)
         paths = paths.write(t, prev_states)
     
     return tf.transpose(paths.stack(), [1, 0])
 
-class SleepViterbiLayer(tf.keras.layers.Layer):
+class SleepViterbiLayer(keras.layers.Layer):
     def __init__(self, num_classes, **kwargs):
         super().__init__(**kwargs)
         self.num_classes = num_classes
         
     def build(self, input_shape):
-        # Physiological transition matrix (log space)
-        init_transitions = tf.constant([
-            [2.0,  1.0, -3.0,  0.0],  # From Wake
-            [0.5,  2.0,  1.0,  0.5],  # From N1+2  
-            [-4.0, 1.5,  2.0, -2.0],  # From N3
-            [0.0,  1.0, -2.0,  1.5]   # From REM
-        ], dtype=tf.float32)
+        # Create flexible transition matrix based on num_classes
+        if self.num_classes == 2:
+            # Wake/Sleep
+            init_transitions = tf.constant([
+                [2.0,  0.5],  # From Wake
+                [-1.0, 2.0]   # From Sleep
+            ], dtype=tf.float32)
+        elif self.num_classes == 3:
+            # Wake/NREM/REM  
+            init_transitions = tf.constant([
+                [2.0,  1.0,  0.0],  # From Wake
+                [0.5,  2.0,  1.0],  # From NREM
+                [0.0,  1.0,  1.5]   # From REM
+            ], dtype=tf.float32)
+        elif self.num_classes == 4:
+            # Wake/N1+2/N3/REM
+            init_transitions = tf.constant([
+                [2.0,  1.0, -3.0,  0.0],  # From Wake
+                [0.5,  2.0,  1.0,  0.5],  # From N1+2  
+                [-4.0, 1.5,  2.0, -2.0],  # From N3
+                [0.0,  1.0, -2.0,  1.5]   # From REM
+            ], dtype=tf.float32)
+        else:
+            # Default: identity-like matrix for other class counts
+            init_transitions = tf.eye(self.num_classes, dtype=tf.float32) * 2.0
         
         self.transition_logits = self.add_weight(
             shape=(self.num_classes, self.num_classes),
@@ -198,25 +242,25 @@ class SleepViterbiLayer(tf.keras.layers.Layer):
             decoded_sequences = viterbi_decode(emission_logits, self.transition_logits)
             return tf.one_hot(decoded_sequences, self.num_classes)
 
-class PhysiologicalSleepModel(tf.keras.Model):
+class PhysiologicalSleepModel(keras.Model):
     def __init__(self, num_classes=4, **kwargs):
         super().__init__(**kwargs)
         
         # Conv1D backbone
         self.conv_layers = [
-            tf.keras.layers.Conv1D(64, 3, padding='same'),
-            tf.keras.layers.BatchNormalization(),
-            tf.keras.layers.LeakyReLU(),
-            tf.keras.layers.Conv1D(128, 3, padding='same'),
-            tf.keras.layers.BatchNormalization(),
-            tf.keras.layers.LeakyReLU(),
-            tf.keras.layers.Conv1D(64, 3, padding='same'),
-            tf.keras.layers.BatchNormalization(),
-            tf.keras.layers.LeakyReLU(),
+            keras.layers.Conv1D(64, 3, padding='same'),
+            keras.layers.BatchNormalization(),
+            keras.layers.LeakyReLU(),
+            keras.layers.Conv1D(128, 3, padding='same'),
+            keras.layers.BatchNormalization(),
+            keras.layers.LeakyReLU(),
+            keras.layers.Conv1D(64, 3, padding='same'),
+            keras.layers.BatchNormalization(),
+            keras.layers.LeakyReLU(),
         ]
         
         # Output head (Conv1D instead of Dense)
-        self.emission_head = tf.keras.layers.Conv1D(
+        self.emission_head = keras.layers.Conv1D(
             num_classes, kernel_size=1, activation=None, padding='same'
         )
         
@@ -240,6 +284,18 @@ class PhysiologicalSleepTrainer(PhysiologicalSleepModel):
     def __init__(self, num_classes=4, **kwargs):
         super().__init__(num_classes, **kwargs)
         self.loss_fn = PhysiologicalLoss(num_classes)
+        
+    def compile(self, optimizer, metrics=None, **kwargs):
+        # Override compile to handle the optimizer properly
+        if hasattr(optimizer, '__class__'):
+            # If it's already an optimizer instance, use it directly
+            self.optimizer = optimizer
+        else:
+            # If it's a string or config, create the optimizer
+            self.optimizer = keras.optimizers.get(optimizer)
+            
+        self.compiled_metrics = keras.metrics.MetricsList(metrics or [])
+        self._is_compiled = True
         
     def train_step(self, data):
         x, y = data

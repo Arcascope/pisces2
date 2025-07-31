@@ -1,11 +1,7 @@
 import os
 
 from pisces2.scoring import ThresholdFinder
-from scripts.sleep_transitions import PhysiologicalSleepTrainer
-os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"  # 2 = ERROR, 3 = FATAL (use "2" to hide INFO & WARNING)
-# Optionally, also suppress Python warnings:
-import warnings
-warnings.filterwarnings("ignore")
+from sleep_transitions import PhysiologicalSleepTrainer
 from collections import defaultdict
 from datetime import datetime
 import os
@@ -29,7 +25,7 @@ import pisces2.plotting as plotting
 from pisces2.constants import WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL
 
 # Global configuration
-NUM_CLASSES = 2  # Wake, Sleep (can be changed to 4 for full stages)
+NUM_CLASSES = 4  # Wake, Sleep (can be changed to 4 for full stages)
 ALPHA_TUNING = False
 CLASS_NAMES = {
     4: ["Wake", "Light", "Deep", "REM"],
