@@ -28,7 +28,8 @@ import pisces2.plotting as plotting
 from pisces2.constants import WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL
 
 # Global configuration
-NUM_CLASSES = 4  # Wake, Sleep (can be changed to 4 for full stages)
+NUM_CLASSES = 2  # Wake, Sleep (can be changed to 4 for full stages)
+ALPHA_TUNING = False
 CLASS_NAMES = {
     4: ["Wake", "Light", "Deep", "REM"],
     3: ["Wake", "NREM", "REM"],
@@ -270,15 +271,18 @@ class SleepClassifier:
 
         return all_features
     
-    def _regularizer(self):
+    @classmethod
+    def _regularizer(cls):
         """Return a regularizer for Conv1D layers."""
-        return self._l1reg()
+        return cls._l1reg()
     
-    def _l1reg(self):
+    @classmethod
+    def _l1reg(cls):
         """Return a L1 regularizer for Conv1D layers."""
         return keras.regularizers.L1(1e-5)
     
-    def _l1l2reg(self):
+    @classmethod
+    def _l1l2reg(cls):
         """Return a L1L2 regularizer for Conv1D layers."""
         return keras.regularizers.L1L2(l1=1e-5, l2=1e-4)
 
@@ -291,7 +295,7 @@ class SleepClassifier:
         num_classes=NUM_CLASSES,
     ) -> keras.Model:
         """Create a Conv1D-based neural network for sleep classification."""
-        big_kernel = 15 * 4 + 1
+        big_kernel = 15 * 6 + 1
 
         # Multi-class classification
         # Main branch - existing architecture
@@ -358,7 +362,7 @@ class SleepClassifier:
         wide_branch = layers.Conv1D(
             2 * BASE_FILT,
             kernel_size=big_kernel,
-            dilation_rate=4,
+            dilation_rate=2,
             padding="same",
             activation=None,
             kernel_regularizer=cls._regularizer(),
@@ -369,7 +373,7 @@ class SleepClassifier:
         wide_branch = layers.Conv1D(
             4 * BASE_FILT,
             kernel_size=big_kernel,
-            dilation_rate=8,
+            dilation_rate=2,
             padding="same",
             activation=None,
             kernel_regularizer=cls._regularizer(),
@@ -765,9 +769,19 @@ class SleepClassifier:
                     [1 - y_train_pred_proba_1, y_train_pred_proba_1], axis=-1
                 )
 
-            optimal_threshold.fit_thresholds(
-                y_proba=y_train_pred_proba,
-                y_true=y_train_from_test_set,
+            # optimal_threshold.fit_thresholds(
+            #     y_proba=y_train_pred_proba,
+            #     y_true=y_train_from_test_set,
+            # )
+            found_threshold = plearn.find_optimal_threshold(
+                y_train_from_test_set.flatten(),
+                y_train_pred_logits.flatten(),
+                target_class=1,
+                target_value=0.95,
+                n_thresholds=2999,
+            )
+            optimal_threshold.thresholds = tf.constant(
+                [found_threshold], dtype=tf.float32
             )
 
             # oacc, cacc = optimal_threshold.evaluate(
@@ -804,13 +818,16 @@ class SleepClassifier:
             print(">>>> y_test shape:", y_test.shape)
             plearn.print_metrics(metrics)
 
-            # metrics, y_pred_prob = plearn.evaluate_model(
-            #     model,
-            #     X_test[None, ...],
-            #     y_test,
-            #     CLASS_INFO,
-            #     optimal_threshold,
-            # )
+            metrics, y_pred_prob = plearn.evaluate_model(
+                model,
+                X_test[None, ...],
+                y_test,
+                CLASS_INFO,
+                threshold=found_threshold,
+                sleep_class_label=1
+            )
+            print("OLD STYLE")
+            plearn.print_metrics(metrics)
 
             # Get original test features for plotting
             test_features = X_test
@@ -1102,6 +1119,6 @@ if __name__ == "__main__":
             focal_alpha=CLASS_WEIGHTS,
             dataset_ignore_ids=dataset_ignore_ids,
             results_base_dir=results_base_dir,
-            adaptive_alpha_tuning=True,
+            adaptive_alpha_tuning=ALPHA_TUNING,
             force_retrain=True,  # Set to True to force retraining
         )

@@ -557,13 +557,17 @@ def evaluate_model(
     class_info: Dict[int, str],  # {class_index: class_name}
     threshold: float = 0.5,
     sleep_class_label: int = SLEEP_CLASS_LABEL,
-    wake_class_label: int = WAKE_CLASS_LABEL,
+    wake_class_label: int = None,
 ) -> Tuple[Dict[str, float | np.ndarray], np.ndarray]:
     """Evaluate model performance."""
     num_classes = len(class_info)
     class_names = list(class_info.values())
     # Get predictions (logits)
     y_pred_logits = model.predict(X_test, verbose=0)
+
+    wake_class_label = (wake_class_label 
+                        if wake_class_label is not None 
+                        else 1 - sleep_class_label)
 
     y_pred_prob, metrics = evaluate_predictions(
         y_test=y_test,
@@ -590,11 +594,11 @@ def evaluate_predictions(
     class_names,
     from_logits: bool = True,
 ):
+    y_pred = y_pred[0] if y_pred.shape[0] == 1 else y_pred
     if num_classes == 2:
         # Binary classification
         # Convert to probabilities
-        y_pred_prob = 1 / (1 + np.exp(-y_pred_logits_flat)) if from_logits else y_pred
-        y_pred_logits_flat = y_pred_prob.flatten()
+        y_pred_prob = 1 / (1 + np.exp(-y_pred)) if from_logits else y_pred
         y_test_flat = y_test.flatten() if y_test.ndim > 1 else y_test
 
         # Apply threshold
