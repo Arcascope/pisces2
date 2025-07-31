@@ -1,6 +1,7 @@
 import os
 
 from pisces2.scoring import ThresholdFinder
+from scripts.sleep_transitions import PhysiologicalSleepTrainer
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"  # 2 = ERROR, 3 = FATAL (use "2" to hide INFO & WARNING)
 # Optionally, also suppress Python warnings:
 import warnings
@@ -623,13 +624,23 @@ class SleepClassifier:
             # always print the weights, to verify
             print("class weights (focal alpha):", plearn.MaskedMetrics.focal_alpha)
 
+            # Create the physiological model
+            model = PhysiologicalSleepTrainer(num_classes=NUM_CLASSES)  # Adjust num_classes as needed
+
+            # Build the model
+            model.build(input_shape=[None, X_train.shape[1], X_train.shape[2]])
+
+            # Compile (loss is handled internally now)
             optimizer = keras.optimizers.AdamW(learning_rate=initial_lr)
+            # model.compile(
+            #     optimizer=optimizer,
+            #     loss=plearn.MaskedMetrics.masked_focal_loss,
+            #     metrics=training_metrics,
+            # )
             model.compile(
                 optimizer=optimizer,
-                loss=plearn.MaskedMetrics.masked_focal_loss,
-                metrics=training_metrics,
+                metrics=training_metrics,  # Your existing metrics
             )
-
             # Setup callbacks
             checkpoint_path = self.cache_dir / f"best_model_{test_key}.keras"
             monitor_metric = "val_masked_accuracy"
