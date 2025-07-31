@@ -684,6 +684,7 @@ def iterated_class_from_thresholds(y_pred_prob, thresholds):
     y_pred_classes = np.zeros_like(y_pred_prob[..., 0], dtype=int)
     for i, threshold in enumerate(thresholds):
         y_pred_classes[y_pred_prob[..., i+1] >= threshold] = i + 1
+    return y_pred_classes
 
 def main_pipeline(
     datasets: List[DataSetObject],

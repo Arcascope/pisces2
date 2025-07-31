@@ -866,8 +866,9 @@ def plot_subject_results(
                 alpha=0.7,
             )
 
-            y_pred_class = y_pred_class or (np.argmax(y_pred_prob, axis=1) \
-                if scorer is None else scorer.predict(y_pred=y_pred_prob))
+            if y_pred_class is None:
+                y_pred_class = (np.argmax(y_pred_prob, axis=1) \
+                    if scorer is None else scorer.predict(y_pred=y_pred_prob))
             axes[5].step(
                 feature_times,
                 y_pred_class,
