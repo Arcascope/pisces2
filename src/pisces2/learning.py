@@ -459,12 +459,9 @@ def find_optimal_threshold(
     y_pred_logits: np.ndarray,
     target_class: int,
     target_value: float = 0.95,
-    num_classes: int = 2,
     n_thresholds: int = 2999
 ) -> float | None:
     """Find threshold that achieves target performance on specified metric (binary only)."""
-    if num_classes != 2:
-        return None  # Not applicable for multi-class
 
     # Convert logits to probabilities
     y_pred_prob = tf.sigmoid(y_pred_logits).numpy().flatten()

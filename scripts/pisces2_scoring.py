@@ -1,7 +1,6 @@
 import os
 
 from pisces2.scoring import ThresholdFinder
-from sleep_transitions import PhysiologicalSleepTrainer
 from collections import defaultdict
 from datetime import datetime
 import os
@@ -777,14 +776,15 @@ class SleepClassifier:
             #     y_proba=y_train_pred_proba,
             #     y_true=y_train_from_test_set,
             # )
-            thresholds = np.zeros((NUM_CLASSES - 1,), dtype=np.float32)
+            accuracies = np.array(CLASS_TARGET_ACCS, dtype=np.float32)
+            thresholds = np.zeros_like(accuracies, dtype=np.float32)
             for i in range(1, NUM_CLASSES):
                 thresholds[i-1] = plearn.find_optimal_threshold(
                     y_true=tf.reshape(tf.cast(y_train_from_test_set == i, tf.float32), [-1]),
                     y_pred_logits=tf.reshape(y_train_pred_logits[..., i], [-1]),
                     target_class=1,
-                    target_value=0.95,
-                    n_thresholds=2999,
+                    target_value=accuracies[i-1],
+                    n_thresholds=1e4,
                 )
             print(f"Optimal thresholds from {sets_test[0]}: {thresholds.tolist()}")
             optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
@@ -796,14 +796,14 @@ class SleepClassifier:
             # print(f"Overall: {oacc.numpy():.4f}")
             # for i in range(NUM_CLASSES):
             #     print(f"{CLASS_INFO[i]}: {cacc[i].numpy():.4f}")
-            metrics_train, y_train_proba = plearn.evaluate_model_with_scorer(
-                model=model,
-                X_test=X_train_from_test_set,
-                y_test=y_train_from_test_set,
-                threshold_finder=optimal_threshold,
-                class_info=CLASS_INFO,
-            )
-            plearn.print_metrics(metrics_train)
+            # metrics_train, y_train_proba = plearn.evaluate_model_with_scorer(
+            #     model=model,
+            #     X_test=X_train_from_test_set,
+            #     y_test=y_train_from_test_set,
+            #     threshold_finder=optimal_threshold,
+            #     class_info=CLASS_INFO,
+            # )
+            # plearn.print_metrics(metrics_train)
 
             # Save the model
             model_save_path = self.cache_dir / "final" / f"model_{test_key}.keras"
@@ -812,16 +812,16 @@ class SleepClassifier:
             print(f"Model saved to {model_save_path}")
 
             # Evaluate on test set
-            metrics, y_pred_prob = plearn.evaluate_model_with_scorer(
-                model=model,
-                X_test=X_test[None, ...],
-                y_test=y_test,
-                threshold_finder=optimal_threshold,
-                class_info=CLASS_INFO,
-            )
-            print(">>>> y_pred_prob shape:", y_pred_prob.shape)
-            print(">>>> y_test shape:", y_test.shape)
-            plearn.print_metrics(metrics)
+            # metrics, y_pred_prob = plearn.evaluate_model_with_scorer(
+            #     model=model,
+            #     X_test=X_test[None, ...],
+            #     y_test=y_test,
+            #     threshold_finder=optimal_threshold,
+            #     class_info=CLASS_INFO,
+            # )
+            # print(">>>> y_pred_prob shape:", y_pred_prob.shape)
+            # print(">>>> y_test shape:", y_test.shape)
+            # plearn.print_metrics(metrics)
 
             metrics, y_pred_class, y_pred_prob = plearn.evaluate_model(
                 model,
