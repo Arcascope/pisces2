@@ -285,18 +285,6 @@ class PhysiologicalSleepTrainer(PhysiologicalSleepModel):
         super().__init__(num_classes, **kwargs)
         self.loss_fn = PhysiologicalLoss(num_classes)
         
-    def compile(self, optimizer, metrics=None, **kwargs):
-        # Override compile to handle the optimizer properly
-        if hasattr(optimizer, '__class__'):
-            # If it's already an optimizer instance, use it directly
-            self.optimizer = optimizer
-        else:
-            # If it's a string or config, create the optimizer
-            self.optimizer = keras.optimizers.get(optimizer)
-            
-        self.compiled_metrics = keras.metrics.MetricsList(metrics or [])
-        self._is_compiled = True
-        
     def train_step(self, data):
         x, y = data
         
@@ -307,15 +295,29 @@ class PhysiologicalSleepTrainer(PhysiologicalSleepModel):
         gradients = tape.gradient(loss, self.trainable_variables)
         self.optimizer.apply_gradients(zip(gradients, self.trainable_variables))
         
-        # Update metrics
-        self.compiled_metrics.update_state(y, outputs['predictions'])
-        
-        return {'loss': loss, **{m.name: m.result() for m in self.metrics}}
+        # Update built-in compiled metrics if they exist
+        if hasattr(self, 'compiled_metrics') and self.compiled_metrics:
+            self.compiled_metrics.update_state(y, outputs['predictions'])
+            
+        # Return loss and any metric results
+        result = {'loss': loss}
+        if hasattr(self, 'compiled_metrics') and self.compiled_metrics:
+            result.update({m.name: m.result() for m in self.compiled_metrics.metrics})
+            
+        return result
     
     def test_step(self, data):
         x, y = data
         outputs = self(x, training=False)
         loss = self.loss_fn(y, outputs)
         
-        self.compiled_metrics.update_state(y, outputs['predictions'])
-        return {'loss': loss, **{m.name: m.result() for m in self.metrics}}
+        # Update built-in compiled metrics if they exist
+        if hasattr(self, 'compiled_metrics') and self.compiled_metrics:
+            self.compiled_metrics.update_state(y, outputs['predictions'])
+            
+        # Return loss and any metric results  
+        result = {'loss': loss}
+        if hasattr(self, 'compiled_metrics') and self.compiled_metrics:
+            result.update({m.name: m.result() for m in self.compiled_metrics.metrics})
+            
+        return result
