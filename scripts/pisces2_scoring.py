@@ -28,7 +28,7 @@ import pisces2.plotting as plotting
 from pisces2.constants import WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL
 
 # Global configuration
-NUM_CLASSES = 2  # Wake, Sleep (can be changed to 4 for full stages)
+NUM_CLASSES = 4  # Wake, Sleep (can be changed to 4 for full stages)
 CLASS_NAMES = {
     4: ["Wake", "Light", "Deep", "REM"],
     3: ["Wake", "NREM", "REM"],
@@ -1083,6 +1083,6 @@ if __name__ == "__main__":
             focal_alpha=CLASS_WEIGHTS,
             dataset_ignore_ids=dataset_ignore_ids,
             results_base_dir=results_base_dir,
-            adaptive_alpha_tuning=False,
+            adaptive_alpha_tuning=True,
             force_retrain=True,  # Set to True to force retraining
         )
