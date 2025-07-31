@@ -778,13 +778,13 @@ class SleepClassifier:
             # )
             accuracies = np.array(CLASS_TARGET_ACCS, dtype=np.float32)
             thresholds = np.zeros_like(accuracies, dtype=np.float32)
-            for i in range(1, NUM_CLASSES):
-                thresholds[i-1] = plearn.find_optimal_threshold(
-                    y_true=tf.reshape(tf.cast(y_train_from_test_set == i, tf.float32), [-1]),
-                    y_pred_logits=tf.reshape(y_train_pred_logits[..., i], [-1]),
+            for i in range(NUM_CLASSES-1):
+                thresholds[i] = plearn.find_optimal_threshold(
+                    y_true=tf.reshape(tf.cast(y_train_from_test_set != i, tf.float32), [-1]),
+                    y_pred_logits=1 - tf.reshape(y_train_pred_logits[..., i], [-1]),
                     target_class=1,
                     target_value=accuracies[i-1],
-                    n_thresholds=1e4,
+                    n_thresholds=int(1e4),
                 )
             print(f"Optimal thresholds from {sets_test[0]}: {thresholds.tolist()}")
             optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
