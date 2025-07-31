@@ -75,9 +75,17 @@ class PhysiologicalLoss:
     
     def physiological_transition_loss(self, y_true, y_pred):
         """Penalize physiologically impossible transitions"""
-        if tf.shape(y_pred)[1] <= 1:
-            return 0.0
-            
+        seq_length = tf.shape(y_pred)[1]
+        
+        # Use tf.cond instead of Python if
+        return tf.cond(
+            seq_length <= 1,
+            lambda: 0.0,
+            lambda: self._compute_transition_loss(y_true, y_pred)
+        )
+    
+    def _compute_transition_loss(self, y_true, y_pred):
+        """Helper function to compute transition loss"""
         # Get current and next predictions
         pred_current = y_pred[:, :-1]  # (B, T-1, N)
         pred_next = y_pred[:, 1:]      # (B, T-1, N)
@@ -97,30 +105,41 @@ class PhysiologicalLoss:
     
     def syndrome_loss(self, y_true, y_pred):
         """ECC-inspired syndrome detection for forbidden transitions"""
-        if tf.shape(y_pred)[1] <= 1:
-            return 0.0
-            
+        seq_length = tf.shape(y_pred)[1]
+        
+        # Use tf.cond instead of Python if
+        return tf.cond(
+            seq_length <= 1,
+            lambda: 0.0,
+            lambda: self._compute_syndrome_loss(y_true, y_pred)
+        )
+    
+    def _compute_syndrome_loss(self, y_true, y_pred):
+        """Helper function to compute syndrome loss"""
         syndrome_loss = 0.0
+        seq_length = tf.shape(y_pred)[1]
         
         # Get predicted states (hard assignment for syndrome detection)
         pred_states = tf.argmax(y_pred, axis=-1)  # (B, T)
         
-        for t in range(tf.shape(pred_states)[1] - 1):
-            current_state = pred_states[:, t]
-            next_state = pred_states[:, t + 1]
+        # Check each forbidden syndrome using tf.function compatible loops
+        for (forbidden_from, forbidden_to), penalty in self.syndrome_penalties.items():
+            # Vectorized approach instead of Python loop over timesteps
+            current_states = pred_states[:, :-1]  # (B, T-1)
+            next_states = pred_states[:, 1:]      # (B, T-1)
             
-            # Check each forbidden syndrome
-            for (forbidden_from, forbidden_to), penalty in self.syndrome_penalties.items():
-                violation_mask = tf.cast(
-                    (current_state == forbidden_from) & (next_state == forbidden_to),
-                    tf.float32
-                )
-                
-                # Apply masking for valid timesteps
-                time_mask = tf.cast(y_true[:, t] >= 0, tf.float32) * tf.cast(y_true[:, t+1] >= 0, tf.float32)
-                masked_violations = violation_mask * time_mask
-                
-                syndrome_loss += penalty * tf.reduce_mean(masked_violations)
+            # Check violations for this syndrome across all timesteps
+            violation_mask = tf.cast(
+                (current_states == forbidden_from) & (next_states == forbidden_to),
+                tf.float32
+            )
+            
+            # Apply masking for valid timesteps
+            time_mask = (tf.cast(y_true[:, :-1] >= 0, tf.float32) * 
+                        tf.cast(y_true[:, 1:] >= 0, tf.float32))
+            masked_violations = violation_mask * time_mask
+            
+            syndrome_loss += penalty * tf.reduce_mean(masked_violations)
         
         return syndrome_loss
     
@@ -245,6 +264,7 @@ class SleepViterbiLayer(keras.layers.Layer):
 class PhysiologicalSleepModel(keras.Model):
     def __init__(self, num_classes=4, **kwargs):
         super().__init__(**kwargs)
+        self.num_classes = num_classes
         
         # Conv1D backbone
         self.conv_layers = [
@@ -265,6 +285,27 @@ class PhysiologicalSleepModel(keras.Model):
         )
         
         self.viterbi_layer = SleepViterbiLayer(num_classes)
+    
+    def build(self, input_shape):
+        """Properly implement build method"""
+        super().build(input_shape)
+        
+        # Build all layers
+        for layer in self.conv_layers:
+            if hasattr(layer, 'build'):
+                if not layer.built:
+                    layer.build(input_shape)
+                # Update input_shape for next layer
+                input_shape = layer.compute_output_shape(input_shape)
+        
+        # Build emission head
+        if not self.emission_head.built:
+            self.emission_head.build(input_shape)
+        
+        # Build viterbi layer
+        emission_shape = self.emission_head.compute_output_shape(input_shape)
+        if not self.viterbi_layer.built:
+            self.viterbi_layer.build(emission_shape)
         
     def call(self, inputs, training=False):
         x = inputs
@@ -295,14 +336,14 @@ class PhysiologicalSleepTrainer(PhysiologicalSleepModel):
         gradients = tape.gradient(loss, self.trainable_variables)
         self.optimizer.apply_gradients(zip(gradients, self.trainable_variables))
         
-        # Update built-in compiled metrics if they exist
-        if hasattr(self, 'compiled_metrics') and self.compiled_metrics:
-            self.compiled_metrics.update_state(y, outputs['predictions'])
-            
-        # Return loss and any metric results
+        # Update metrics using the modern API
         result = {'loss': loss}
-        if hasattr(self, 'compiled_metrics') and self.compiled_metrics:
-            result.update({m.name: m.result() for m in self.compiled_metrics.metrics})
+        
+        # Use the current metrics API
+        for metric in self.metrics:
+            if hasattr(metric, 'update_state'):
+                metric.update_state(y, outputs['predictions'])
+                result[metric.name] = metric.result()
             
         return result
     
@@ -311,13 +352,13 @@ class PhysiologicalSleepTrainer(PhysiologicalSleepModel):
         outputs = self(x, training=False)
         loss = self.loss_fn(y, outputs)
         
-        # Update built-in compiled metrics if they exist
-        if hasattr(self, 'compiled_metrics') and self.compiled_metrics:
-            self.compiled_metrics.update_state(y, outputs['predictions'])
-            
-        # Return loss and any metric results  
+        # Update metrics using the modern API
         result = {'loss': loss}
-        if hasattr(self, 'compiled_metrics') and self.compiled_metrics:
-            result.update({m.name: m.result() for m in self.compiled_metrics.metrics})
+        
+        # Use the current metrics API
+        for metric in self.metrics:
+            if hasattr(metric, 'update_state'):
+                metric.update_state(y, outputs['predictions'])
+                result[metric.name] = metric.result()
             
         return result
