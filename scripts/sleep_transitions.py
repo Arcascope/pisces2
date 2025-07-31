@@ -339,10 +339,14 @@ class PhysiologicalSleepTrainer(PhysiologicalSleepModel):
         # Update metrics using the modern API
         result = {'loss': loss}
         
+        # Convert predictions to integer labels for metrics compatibility
+        y_pred_int = tf.argmax(outputs['predictions'], axis=-1)
+        
         # Use the current metrics API
         for metric in self.metrics:
             if hasattr(metric, 'update_state'):
-                metric.update_state(y, outputs['predictions'])
+                # Use integer predictions that match y shape
+                metric.update_state(y, y_pred_int)
                 result[metric.name] = metric.result()
             
         return result
@@ -355,10 +359,14 @@ class PhysiologicalSleepTrainer(PhysiologicalSleepModel):
         # Update metrics using the modern API
         result = {'loss': loss}
         
+        # Convert predictions to integer labels for metrics compatibility
+        y_pred_int = tf.argmax(outputs['predictions'], axis=-1)
+        
         # Use the current metrics API
         for metric in self.metrics:
             if hasattr(metric, 'update_state'):
-                metric.update_state(y, outputs['predictions'])
+                # Use integer predictions that match y shape
+                metric.update_state(y, y_pred_int)
                 result[metric.name] = metric.result()
             
         return result
