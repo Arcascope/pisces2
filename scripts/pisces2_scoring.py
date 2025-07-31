@@ -22,7 +22,7 @@ import tensorflow as tf
 import pisces2.data_sets as pds
 import pisces2.learning as plearn
 import pisces2.plotting as plotting
-from pisces2.constants import WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL
+from pisces2.constants import TIMESTAMP_COL, WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL
 
 # Global configuration
 NUM_CLASSES = 4  # Wake, Sleep (can be changed to 4 for full stages)
@@ -621,22 +621,22 @@ class SleepClassifier:
             print("class weights (focal alpha):", plearn.MaskedMetrics.focal_alpha)
 
             # Create the physiological model
-            model = PhysiologicalSleepTrainer(num_classes=NUM_CLASSES)  # Adjust num_classes as needed
+            # model = PhysiologicalSleepTrainer(num_classes=NUM_CLASSES)  # Adjust num_classes as needed
 
-            # Build the model
-            model.build(input_shape=[None, X_train.shape[1], X_train.shape[2]])
+            # # Build the model
+            # model.build(input_shape=[None, X_train.shape[1], X_train.shape[2]])
 
             # Compile (loss is handled internally now)
             optimizer = keras.optimizers.AdamW(learning_rate=initial_lr)
-            # model.compile(
-            #     optimizer=optimizer,
-            #     loss=plearn.MaskedMetrics.masked_focal_loss,
-            #     metrics=training_metrics,
-            # )
             model.compile(
                 optimizer=optimizer,
-                metrics=training_metrics,  # Your existing metrics
+                loss=plearn.MaskedMetrics.masked_focal_loss,
+                metrics=training_metrics,
             )
+            # model.compile(
+            #     optimizer=optimizer,
+            #     metrics=training_metrics,  # Your existing metrics
+            # )
             # Setup callbacks
             checkpoint_path = self.cache_dir / f"best_model_{test_key}.keras"
             monitor_metric = "val_masked_accuracy"
@@ -767,28 +767,27 @@ class SleepClassifier:
             X_train_from_test_set = X_train[set_select]
             y_train_from_test_set = y_train[set_select]
             y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
-            if NUM_CLASSES > 2:
-                y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1)
-            else:
-                y_train_pred_proba_1 = tf.sigmoid(y_train_pred_logits)
-                y_train_pred_proba = tf.stack(
-                    [1 - y_train_pred_proba_1, y_train_pred_proba_1], axis=-1
+            if NUM_CLASSES == 2:
+                y_train_pred_logits = tf.stack(
+                    [1 - y_train_pred_logits, y_train_pred_logits], axis=-1
                 )
+            y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1)
 
             # optimal_threshold.fit_thresholds(
             #     y_proba=y_train_pred_proba,
             #     y_true=y_train_from_test_set,
             # )
-            found_threshold = plearn.find_optimal_threshold(
-                y_train_from_test_set.flatten(),
-                y_train_pred_logits.flatten(),
-                target_class=1,
-                target_value=0.95,
-                n_thresholds=2999,
-            )
-            optimal_threshold.thresholds = tf.constant(
-                [found_threshold], dtype=tf.float32
-            )
+            thresholds = np.zeros((NUM_CLASSES - 1,), dtype=np.float32)
+            for i in range(1, NUM_CLASSES):
+                thresholds[i-1] = plearn.find_optimal_threshold(
+                    y_true=tf.reshape(tf.cast(y_train_from_test_set == i, tf.float32), [-1]),
+                    y_pred_logits=tf.reshape(y_train_pred_logits[..., i], [-1]),
+                    target_class=1,
+                    target_value=0.95,
+                    n_thresholds=2999,
+                )
+            print(f"Optimal thresholds from {sets_test[0]}: {thresholds.tolist()}")
+            optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
 
             # oacc, cacc = optimal_threshold.evaluate(
             #     y_true=y_train_from_test_set,
@@ -824,12 +823,12 @@ class SleepClassifier:
             print(">>>> y_test shape:", y_test.shape)
             plearn.print_metrics(metrics)
 
-            metrics, y_pred_prob = plearn.evaluate_model(
+            metrics, y_pred_class, y_pred_prob = plearn.evaluate_model(
                 model,
                 X_test[None, ...],
                 y_test,
                 CLASS_INFO,
-                threshold=found_threshold,
+                threshold=thresholds[0] if NUM_CLASSES == 2 else thresholds,
                 sleep_class_label=1
             )
             print("OLD STYLE")
@@ -844,10 +843,13 @@ class SleepClassifier:
             plot_save_path = plot_dir / f"{test_key}_results.png"
             y_pred_prob = y_pred_prob[0] if y_pred_prob.shape[0] == 1 else y_pred_prob
             y_test = y_test[0] if y_test.shape[0] == 1 else y_test
+            accel_df = all_features[test_key].accel_df
+            if accel_df[TIMESTAMP_COL].iloc[0] > 1e9:
+                accel_df[TIMESTAMP_COL] /= 1000  # Convert to seconds if needed
             try:
                 plotting.plot_subject_results(
                     test_subject,
-                    all_features[test_key].accel_df,
+                    accel_df,
                     test_features,
                     # trim the data to test_features;
                     # this might do nothing, or it
@@ -856,7 +858,7 @@ class SleepClassifier:
                     big_time[: len(test_features)],
                     y_pred_prob[: len(test_features)],
                     y_test[: len(test_features)],
-                    optimal_threshold=optimal_threshold.thresholds[0],
+                    y_pred_class=y_pred_class[: len(test_features)],
                     num_classes=NUM_CLASSES,
                     class_names=CLASS_NAMES,
                     save_path=plot_save_path,
@@ -1078,7 +1080,7 @@ if __name__ == "__main__":
     results_base_dir = pisces_dir / "results"
     dataset_configs = [
         ("walch_et_al", pisces_dir / "data/walch_et_al"),
-        # ("hf_disordered", pisces_dir / "data/hf_disordered"),
+        ("hf_disordered", pisces_dir / "data/hf_disordered"),
         # ("dreamt", pisces_dir / "data/dreamt"),
     ]
 

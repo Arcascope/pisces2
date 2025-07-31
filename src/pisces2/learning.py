@@ -569,7 +569,7 @@ def evaluate_model(
                         if wake_class_label is not None 
                         else 1 - sleep_class_label)
 
-    y_pred_prob, metrics = evaluate_predictions(
+    y_pred_class, y_pred_prob, metrics = evaluate_predictions(
         y_test=y_test,
         y_pred=y_pred_logits,
         threshold=threshold,
@@ -582,7 +582,7 @@ def evaluate_model(
 
     print_metrics(metrics)
 
-    return metrics, y_pred_prob
+    return metrics, y_pred_class, y_pred_prob
 
 def evaluate_predictions(
     y_test,
@@ -602,12 +602,12 @@ def evaluate_predictions(
         y_test_flat = y_test.flatten() if y_test.ndim > 1 else y_test
 
         # Apply threshold
-        y_pred_binary = (y_pred_prob > threshold).astype(int)
+        y_pred_class = (y_pred_prob > threshold).astype(int)
 
         # Filter out masked values
         mask = y_test_flat != -1
         y_true_filtered = y_test_flat[mask]
-        y_pred_filtered = y_pred_binary[mask]
+        y_pred_filtered = y_pred_class[mask]
 
         # Calculate metrics
         sleep_mask = y_true_filtered == sleep_class_label
@@ -632,7 +632,9 @@ def evaluate_predictions(
     else:
         # Multi-class classification
         y_pred_prob = tf.nn.softmax(y_pred, axis=-1).numpy() if from_logits else y_pred
-        y_pred_class = np.argmax(y_pred_prob, axis=-1)
+        y_pred_class = np.argmax(y_pred_prob, axis=-1) \
+            if threshold is None else \
+            iterated_class_from_thresholds(y_pred_prob, thresholds=threshold)
 
         y_test_flat = y_test.flatten() if y_test.ndim > 1 else y_test
         y_pred_class_flat = y_pred_class.flatten()
@@ -660,6 +662,14 @@ def evaluate_predictions(
                 metrics[f"{class_name.lower()}_accuracy"] = class_acc
             else:
                 metrics[f"{class_name.lower()}_accuracy"] = 0.0
+        
+        # compute a sleep accuracy by bundling all the classes > 0 together
+        sleep_mask = y_true_filtered > 0
+        sleep_pred = y_pred_filtered > 0
+        if np.sum(sleep_mask) > 0:
+            metrics["sleep_accuracy"] = np.mean(
+                sleep_mask == sleep_pred
+            )
 
         # Confusion matrix
         if len(y_true_filtered) > 0:
@@ -667,8 +677,13 @@ def evaluate_predictions(
                 y_true_filtered, y_pred_filtered, labels=list(range(num_classes))
             )
             metrics["confusion_matrix"] = cm
-    return y_pred_prob, metrics
+    return y_pred_class, y_pred_prob, metrics
 
+def iterated_class_from_thresholds(y_pred_prob, thresholds):
+    """Iterate through thresholds to get class predictions."""
+    y_pred_classes = np.zeros_like(y_pred_prob[..., 0], dtype=int)
+    for i, threshold in enumerate(thresholds):
+        y_pred_classes[y_pred_prob[..., i+1] >= threshold] = i + 1
 
 def main_pipeline(
     datasets: List[DataSetObject],

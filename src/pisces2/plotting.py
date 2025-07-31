@@ -3,6 +3,8 @@ import sys
 import numpy as np
 import pandas as pd
 import seaborn as sns
+
+from pisces2.scoring import ThresholdFinder
 from .constants import *
 import matplotlib.pyplot as plt
 from collections import defaultdict
@@ -720,7 +722,9 @@ def plot_subject_results(
     true_psg: np.ndarray,
     num_classes: int,
     class_names: list,
+    y_pred_class: np.ndarray = None,
     optimal_threshold=None,
+    scorer: ThresholdFinder = None,
     save_path=None,
     dataset_name=None,
 ):
@@ -819,14 +823,17 @@ def plot_subject_results(
                 label="PSG Label",
             )
             axes[4].legend(loc="upper right")
+        if scorer is not None:
+            optimal_threshold = scorer.thresholds[0]
         if optimal_threshold is not None:
             axes[4].axhline(optimal_threshold,
                             color='tab:orange',
                             linestyle='--',
                             linewidth=1.5,
                             label='Training set best threshold')
+            y_pred_class = y_pred_class or y_pred_prob > optimal_threshold
             axes[4].step(feature_times,
-                         y_pred_prob > optimal_threshold,
+                         y_pred_class,
                          where='post',
                          color='orange', linewidth=1.5, label='Prediction')
             axes[4].legend(loc='upper right')
@@ -859,7 +866,8 @@ def plot_subject_results(
                 alpha=0.7,
             )
 
-            y_pred_class = np.argmax(y_pred_prob, axis=1)
+            y_pred_class = y_pred_class or (np.argmax(y_pred_prob, axis=1) \
+                if scorer is None else scorer.predict(y_pred=y_pred_prob))
             axes[5].step(
                 feature_times,
                 y_pred_class,
@@ -992,7 +1000,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
             ax.legend(loc="upper right")
     else:
         # Multi-class histograms
-        n_metrics = 1 + len(class_names)
+        n_metrics = 2 + len(class_names)
         n_cols = 2
         n_rows = (n_metrics + n_cols - 1) // n_cols
 
@@ -1027,9 +1035,12 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
         axes[0].grid(True, alpha=0.3)
 
         # Per-class accuracies
+        class_names = [*class_names, "sleep"]
         for i, class_name in enumerate(class_names):
             metric_key = f"{class_name.lower()}_accuracy"
             for dataset_name, metrics in metrics_by_dataset.items():
+                if metric_key not in metrics[0]:
+                    continue
                 class_acc = [m[metric_key] for m in metrics]
                 color = dataset_color_map[dataset_name]
                 dataset_label = f"{dataset_name} mean {np.mean(class_acc):.2f} ± {np.std(class_acc):.2f}"
