@@ -339,14 +339,12 @@ class PhysiologicalSleepTrainer(PhysiologicalSleepModel):
         # Update metrics using the modern API
         result = {'loss': loss}
         
-        # Convert predictions to integer labels for metrics compatibility
-        y_pred_int = tf.argmax(outputs['predictions'], axis=-1)
-        
         # Use the current metrics API
         for metric in self.metrics:
             if hasattr(metric, 'update_state'):
-                # Use integer predictions that match y shape
-                metric.update_state(y, y_pred_int)
+                # Pass the original emission logits, not the processed predictions
+                # Your custom metrics expect logits, not probabilities or integers
+                metric.update_state(y, outputs['emission_logits'])
                 result[metric.name] = metric.result()
             
         return result
@@ -359,14 +357,12 @@ class PhysiologicalSleepTrainer(PhysiologicalSleepModel):
         # Update metrics using the modern API
         result = {'loss': loss}
         
-        # Convert predictions to integer labels for metrics compatibility
-        y_pred_int = tf.argmax(outputs['predictions'], axis=-1)
-        
         # Use the current metrics API
         for metric in self.metrics:
             if hasattr(metric, 'update_state'):
-                # Use integer predictions that match y shape
-                metric.update_state(y, y_pred_int)
+                # Pass the original emission logits, not the processed predictions
+                # Your custom metrics expect logits, not probabilities or integers
+                metric.update_state(y, outputs['emission_logits'])
                 result[metric.name] = metric.result()
             
         return result
