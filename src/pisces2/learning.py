@@ -684,10 +684,11 @@ def iterated_class_from_thresholds(y_pred_prob, thresholds):
     # set everything to the last class
     y_pred_classes =  (num_classes - 1) + np.zeros_like(y_pred_prob[..., 0], dtype=int)
     # now filter the predictions based on thresholds to lower classes
-    mask = y_pred_classes >= 0 # filtering, start with everything
+    mask = y_pred_classes < 0 # filtering, start with everything
     for i, threshold in enumerate(thresholds):
-        mask = np.logical_and(mask, y_pred_prob[..., i] < threshold)
-        y_pred_classes[mask] = i
+        mask_i = np.logical_and(np.logical_not(mask), y_pred_prob[..., i] < threshold)
+        y_pred_classes[mask_i] = i
+        mask = np.logical_or(mask, mask_i)
     return y_pred_classes
 
 def main_pipeline(
