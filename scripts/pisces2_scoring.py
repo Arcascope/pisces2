@@ -443,7 +443,7 @@ class SleepClassifier:
             with open(csv_path, "w") as f:
                 f.write(",".join(headers) + "\n")
 
-        plearn.MaskedMetrics.num_classes = max(NUM_CLASSES, 2)
+        plearn.MaskedMetrics.num_classes = NUM_CLASSES
         # First, prepare all sequences and find max length
         all_X_sequences_source = defaultdict(
             list

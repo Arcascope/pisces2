@@ -43,7 +43,7 @@ class MaskedMetrics:
     @tf.function
     def masked_accuracy(y_true, y_pred_logits):
         """Compute accuracy ignoring -1 labels."""
-        if MaskedMetrics.num_classes == 2:
+        if MaskedMetrics.num_classes == 1:
             # Binary classification (similar to original)
             y_pred = tf.nn.sigmoid(y_pred_logits)
             y_pred_binary = tf.cast(y_pred > 0.5, tf.float32)
@@ -78,7 +78,7 @@ class MaskedMetrics:
     @tf.function
     def masked_focal_loss(y_true, y_pred_logits):
         """Focal loss ignoring -1 labels."""
-        if MaskedMetrics.num_classes == 2:
+        if MaskedMetrics.num_classes == 1:
             # Binary focal loss (original implementation) - DO NOT CHANGE
             y_true = tf.cast(y_true, tf.float32)
             y_true = tf.reshape(y_true, tf.shape(y_pred_logits))
