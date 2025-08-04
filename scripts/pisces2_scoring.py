@@ -291,7 +291,7 @@ class SleepClassifier:
         cls,
         input_shape: tuple,
         name="sleep_conv1d",
-        base_filters=2,
+        base_filters=4,
         num_classes=NUM_CLASSES,
     ) -> keras.Model:
         """Create a Conv1D-based neural network for sleep classification."""
