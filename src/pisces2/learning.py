@@ -540,11 +540,11 @@ def evaluate_model(
     return y_pred_class, y_pred_prob, metrics
 
 def evaluate_predictions(
-    y_test,
-    y_pred,
-    sleep_threshold,
-    sleep_class_label,
-    wake_class_label,
+    y_test: np.ndarray,
+    y_pred: np.ndarray,
+    sleep_threshold: float,
+    sleep_class_label: int,
+    wake_class_label: int,
     class_info: dict,
     from_logits: bool = True,
 ):
@@ -552,13 +552,21 @@ def evaluate_predictions(
     class_names = list(class_info.values())
     y_pred = y_pred[0] if y_pred.shape[0] == 1 else y_pred
     if num_classes == 2:
+
         # Binary classification
         # Convert to probabilities
-        y_pred_prob = 1 / (1 + np.exp(-y_pred)) if from_logits else y_pred
+        y_pred_sleep: np.ndarray
+        if y_pred.shape[-1] == 2:
+            y_pred_prob = tf.nn.sigmoid(y_pred, axis=-1).numpy() if from_logits else y_pred
+            y_pred_sleep = y_pred_prob[..., sleep_class_label].flatten()
+        else:
+            y_pred_prob = 1/ (1 + np.exp(-y_pred)) if from_logits else y_pred
+            y_pred_sleep = y_pred_prob.flatten()
+
         y_test_flat = y_test.flatten() if y_test.ndim > 1 else y_test
 
         # Apply threshold
-        y_pred_class = (y_pred_prob > sleep_threshold).astype(int)
+        y_pred_class = (y_pred_sleep > sleep_threshold).astype(int)
 
         # Filter out masked values
         mask = y_test_flat != -1
@@ -571,18 +579,18 @@ def evaluate_predictions(
 
         metrics: Dict[str, float | np.ndarray] = {
             "sleep_accuracy": (
-                np.mean(y_pred_filtered[sleep_mask])
+                float(np.mean(y_pred_filtered[sleep_mask]))
                 if np.sum(sleep_mask) > 0
-                else 0
+                else 0.0
             ),
             "wake_accuracy": (
-                np.mean((1 - y_pred_filtered)[wake_mask])
+                float(np.mean((1 - y_pred_filtered)[wake_mask]))
                 if np.sum(wake_mask) > 0
-                else 0
+                else 0.0
             ),
             "overall_accuracy": accuracy_score(y_true_filtered, y_pred_filtered),
             "f1_score": f1_score(y_true_filtered, y_pred_filtered, average="weighted"),
-            "threshold": sleep_threshold,
+            "threshold": float(sleep_threshold),
         }
 
     else:

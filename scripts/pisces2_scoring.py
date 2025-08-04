@@ -27,12 +27,17 @@ from pisces2.constants import TIMESTAMP_COL
 # Global configuration
 WAKE_CLASS = 0
 SLEEP_CLASS = 1 - WAKE_CLASS
-NUM_CLASSES = 4  # Wake, Sleep (can be changed to 4 for full stages)
+# 1 for binary (sleep logits only), 
+# 2 for binary (wake+sleep probs), 
+# 3 for wake-NREM-REM,
+# 4 for full stages
+NUM_CLASSES = 2  
 ALPHA_TUNING = False
 CLASS_NAMES = {
     4: ["Wake", "Light", "Deep", "REM"],
     3: ["Wake", "NREM", "REM"],
     2: ["Wake", "Sleep"],
+    1: ["Wake", "Sleep"],  # Still binary, but only sleep output
 }[NUM_CLASSES]
 
 CLASS_INFO = {
@@ -51,32 +56,28 @@ CLASS_INFO = {
         0: "Wake",
         1: "Sleep",
     },
-}[
-    NUM_CLASSES
-]  # {class_index: class_name}
+    1: {
+        0: "Wake",
+        1: "Sleep",
+    },
+}[NUM_CLASSES]
+
+CLASS_WEIGHTS = {
+    4: [9.0, 1.0, 1.0, 1.0],
+    3: [1.0] * 3,
+    2: [9.0, 1.0],
+    1: [9.0, 1.0],  # [wake_weight, sleep_weight] even though we only output sleep
+}[NUM_CLASSES]
 
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
-accs = np.array([0.450367, 0.708897, 0.135995, 0.607648])
-CLASS_WEIGHTS = {
-    # 4: [0.25] * 4,  # equal weights, to fine-tune per split
-    4: [9.0, 1.0, 1.0, 1.0],  # tuned weights based on class accuracy, to balance the class outcome.
-    # tuned weights based on class accuracy, to balance the class outcome.
-    # 4: (0.25 * np.sum(accs) / accs).tolist(),
-    3: [1.0] * 3,  # equal weights for 3 classes
-    # 3: [0.33 * 1.205 / x for x in [0.23, 0.43, 0.545]],
-    # 3: [0.33 / x for x in [0.556, 0.487, 0.157]],
-    2: [9.0, 1.0],
-}[NUM_CLASSES]
-
-# These provide a rich metric at the end
-# When N_CLASSES == 2 and sleep class == 1, this is WASA95
+# When N_CLASSES <= 2 and sleep class == 1, this is WASA95
 CLASS_TARGET_ACCS = {
     4: [0.95, 0.33, 0.33],
     3: [0.95, 0.5],
-    2: [0.95]
+    2: [0.95],
+    1: [0.95]  # Wake accuracy target (sleep threshold will be derived)
 }[NUM_CLASSES]
-
 
 BASE_FREQUENCY = {
     "walch": 50.0,  # Hz
@@ -389,7 +390,7 @@ class SleepClassifier:
         # output = layers.ReLU()(output)
 
         # Polish the distribution with a final 1D conv
-        final_filters = num_classes if num_classes > 2 else 1
+        final_filters = num_classes
         output = layers.Conv1D(
             final_filters,
             kernel_size=1,
@@ -442,6 +443,7 @@ class SleepClassifier:
             with open(csv_path, "w") as f:
                 f.write(",".join(headers) + "\n")
 
+        plearn.MaskedMetrics.num_classes = max(NUM_CLASSES, 2)
         # First, prepare all sequences and find max length
         all_X_sequences_source = defaultdict(
             list
@@ -493,7 +495,7 @@ class SleepClassifier:
             print(f">>> {unique_key} unique labels: {np.unique(labels)}")
 
             all_X_sequences_source[dataset_name].append(features)
-            if NUM_CLASSES == 2:
+            if NUM_CLASSES == 1:
                 all_y_sequences.append(
                     labels.reshape(-1, 1)
                 )  # Ensure labels are 2D for binary
@@ -538,8 +540,8 @@ class SleepClassifier:
         big_X_inputs = np.zeros(
             (len(unique_keys), max_X, all_X_sequences[0].shape[1]), dtype=np.float32
         )
-        if NUM_CLASSES == 2:
-            big_y_inputs = np.full((len(unique_keys), max_y, 1), -1.0)
+        if NUM_CLASSES == 1:
+            big_y_inputs = np.full((len(unique_keys), max_y, 1), -1, dtype=np.int32)
         else:
             big_y_inputs = np.full((len(unique_keys), max_y), -1, dtype=np.int32)
         big_time = (
@@ -549,10 +551,7 @@ class SleepClassifier:
         # Fill arrays with actual data
         for i, (X_seq, y_seq) in enumerate(zip(all_X_sequences, all_y_sequences)):
             big_X_inputs[i, : X_seq.shape[0]] = X_seq
-            if NUM_CLASSES == 2:
-                big_y_inputs[i, : y_seq.shape[0]] = y_seq
-            else:
-                big_y_inputs[i, : y_seq.shape[0]] = y_seq.astype(np.int32)
+            big_y_inputs[i, : y_seq.shape[0]] = y_seq.astype(np.int32)
 
         # Clear temporary sequences to free memory
         del all_X_sequences
@@ -562,7 +561,7 @@ class SleepClassifier:
         gc.collect()
 
         training_metrics = [plearn.MaskedMetrics.masked_accuracy]
-        if NUM_CLASSES > 2:
+        if NUM_CLASSES > 1:
             # Add per-class accuracy metrics for multi-class
             for idx in range(NUM_CLASSES):
                 training_metrics.append(plearn.MaskedMetrics.get_class_accuracy(idx))
@@ -686,7 +685,7 @@ class SleepClassifier:
             if adaptive_alpha_tuning:
                 # Replace your existing loss function
                 config = plearn.AdaptiveFocalConfig(
-                    num_classes=NUM_CLASSES,
+                    num_classes=max(NUM_CLASSES, 2),
                     focal_alpha=plearn.MaskedMetrics.focal_alpha,  # Your existing alpha values
                     focal_gamma=2.0,
                     # penalty_update_rule="inverse_freq",
@@ -754,15 +753,19 @@ class SleepClassifier:
             X_train_from_test_set = X_train[set_select]
             y_train_from_test_set = y_train[set_select]
             y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
-            if NUM_CLASSES == 2:
-                y_train_pred_logits = tf.stack(
-                    [1 - y_train_pred_logits, y_train_pred_logits], axis=-1
-                )
-            y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1).numpy()
+            outputs_1d = y_train_pred_logits.shape[-1] == 1
+            if outputs_1d:
+                y_train_pred_logits = y_train_pred_logits[..., -1]  # Get logits for the sleep class
+                y_train_pred_proba = 1 / (1 + np.exp(-y_train_pred_logits))
+                y_train_pred_proba = tf.stack(
+                    [1 - y_train_pred_proba, y_train_pred_proba], axis=-1
+                ).numpy()
+            else:
+                y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1).numpy()
 
             accuracies = np.array(CLASS_TARGET_ACCS, dtype=np.float32)
             thresholds = np.zeros_like(accuracies, dtype=np.float32)
-            for i in range(NUM_CLASSES-1):
+            for i in range(len(accuracies)):
                 # i = 0: wake vs sleep
                 not_i = y_train_from_test_set != i
                 pred_not_i = 1 - y_train_pred_proba[..., i]
@@ -773,7 +776,6 @@ class SleepClassifier:
                     target_accuracy=accuracies[i],
                     from_logits=False,
                 )
-                not_i_preds = pred_not_i > thresholds[i]
                 
             print(f"Optimal thresholds from {sets_test[0]}: {thresholds.tolist()}")
             # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
@@ -801,14 +803,17 @@ class SleepClassifier:
             # Evaluate on test set
             print("Evaluating model on test data...")
             y_test_logits = model.predict(X_test[None, ...], verbose=0)
-            if NUM_CLASSES == 2:
-                y_test_logits = tf.stack(
-                    [1 - y_test_logits, y_test_logits], axis=-1
-                )
-            y_test_prob = tf.nn.softmax(y_test_logits, axis=-1).numpy()
+            if outputs_1d:
+                y_test_logits = y_test_logits[..., -1]  # Get logits for the sleep class
+                y_test_proba = 1 / (1 + np.exp(-y_test_logits))
+                y_test_proba = tf.stack(
+                    [1 - y_test_proba, y_test_proba], axis=-1
+                ).numpy()
+            else:
+                y_test_proba = tf.nn.softmax(y_test_logits, axis=-1).numpy()
             y_pred_class, y_pred_prob, metrics = plearn.evaluate_predictions(
                 y_test=y_test,
-                y_pred=y_test_prob,
+                y_pred=y_test_proba,
                 class_info=CLASS_INFO,
                 sleep_threshold=thresholds[0],
                 sleep_class_label=SLEEP_CLASS,
@@ -831,6 +836,8 @@ class SleepClassifier:
             os.makedirs(plot_dir, exist_ok=True)
             plot_save_path = plot_dir / f"{test_key}_results.png"
             y_pred_prob = y_pred_prob[0] if y_pred_prob.shape[0] == 1 else y_pred_prob
+            if NUM_CLASSES <= 2:
+                y_pred_prob = y_pred_prob[..., -1]  # Get probabilities for the sleep class
             y_test = y_test[0] if y_test.shape[0] == 1 else y_test
             accel_df = all_features[test_key].accel_df
             if accel_df[TIMESTAMP_COL].iloc[0] > 1e9:
