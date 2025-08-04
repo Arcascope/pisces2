@@ -644,8 +644,9 @@ def evaluate_predictions(
 
 def argmax_with_wake_preference(y_pred_proba, threshold_for_sleep: float, wake_class: int = 0, ):
     sleep_proba = 1 - y_pred_proba[..., wake_class]
-    wake_pred = sleep_proba < threshold_for_sleep
-    y_pred_classes = np.argmax(y_pred_proba, axis=-1)
+    wake_pred = sleep_proba <= threshold_for_sleep
+    # most likely prediction from the sleep classes
+    y_pred_classes = 1 + np.argmax(y_pred_proba[..., 1:], axis=-1)
     
     # now replace the wake predictions with the wake class, based on bias towards wake
     y_pred_classes = np.where(wake_pred, wake_class, y_pred_classes)

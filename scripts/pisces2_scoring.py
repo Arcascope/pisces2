@@ -22,9 +22,11 @@ import pisces2.data_sets as pds
 import pisces2.learning as plearn
 import pisces2.scoring as pscore
 import pisces2.plotting as plotting
-from pisces2.constants import TIMESTAMP_COL, WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL
+from pisces2.constants import TIMESTAMP_COL
 
 # Global configuration
+WAKE_CLASS = 0
+SLEEP_CLASS = 1 - WAKE_CLASS
 NUM_CLASSES = 4  # Wake, Sleep (can be changed to 4 for full stages)
 ALPHA_TUNING = False
 CLASS_NAMES = {
@@ -160,7 +162,7 @@ class SleepClassifier:
         output_dir,
         run_metadata,
         feature_cache_dir: str,
-        sleep_class_label: int = SLEEP_CLASS_LABEL,
+        sleep_class_label: int = SLEEP_CLASS,
     ):
         self.datasets = datasets  # List of datasets
         self.output_dir = Path(output_dir)
@@ -762,13 +764,17 @@ class SleepClassifier:
             thresholds = np.zeros_like(accuracies, dtype=np.float32)
             for i in range(NUM_CLASSES-1):
                 # i = 0: wake vs sleep
+                not_i = y_train_from_test_set != i
+                pred_not_i = 1 - y_train_pred_proba[..., i]
                 thresholds[i] = pscore.ThresholdFinder.find_optimal_threshold_binary_search(
-                    y_true=y_train_from_test_set != i,
-                    y_pred=1 - y_train_pred_proba[..., i],
+                    y_true=not_i,
+                    y_pred=pred_not_i,
                     target_class=1,
                     target_accuracy=accuracies[i],
                     from_logits=False,
                 )
+                not_i_preds = pred_not_i > thresholds[i]
+                
             print(f"Optimal thresholds from {sets_test[0]}: {thresholds.tolist()}")
             # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
 
@@ -785,8 +791,8 @@ class SleepClassifier:
                 y_pred=y_train_pred_proba,
                 class_info=CLASS_INFO,
                 sleep_threshold=thresholds[0],
-                sleep_class_label=SLEEP_CLASS_LABEL,
-                wake_class_label=WAKE_CLASS_LABEL,
+                sleep_class_label=SLEEP_CLASS,
+                wake_class_label=WAKE_CLASS,
                 from_logits=False
             )
             plearn.print_metrics(metrics_train)
@@ -805,8 +811,8 @@ class SleepClassifier:
                 y_pred=y_test_prob,
                 class_info=CLASS_INFO,
                 sleep_threshold=thresholds[0],
-                sleep_class_label=SLEEP_CLASS_LABEL,
-                wake_class_label=WAKE_CLASS_LABEL,
+                sleep_class_label=SLEEP_CLASS,
+                wake_class_label=WAKE_CLASS,
                 from_logits=False
             )
             plearn.print_metrics(metrics)
