@@ -28,7 +28,7 @@ from pisces2.constants import TIMESTAMP_COL
 WAKE_CLASS = 0
 SLEEP_CLASS = 1 - WAKE_CLASS
 NUM_CLASSES = 4  # Wake, Sleep (can be changed to 4 for full stages)
-ALPHA_TUNING = True
+ALPHA_TUNING = False
 CLASS_NAMES = {
     4: ["Wake", "Light", "Deep", "REM"],
     3: ["Wake", "NREM", "REM"],
@@ -360,7 +360,7 @@ class SleepClassifier:
         wide_branch = layers.Conv1D(
             2 * BASE_FILT,
             kernel_size=big_kernel,
-            dilation_rate=4,
+            dilation_rate=2,
             padding="same",
             activation=None,
             kernel_regularizer=cls._regularizer(),
@@ -371,7 +371,7 @@ class SleepClassifier:
         wide_branch = layers.Conv1D(
             4 * BASE_FILT,
             kernel_size=big_kernel,
-            dilation_rate=8,
+            dilation_rate=2,
             padding="same",
             activation=None,
             kernel_regularizer=cls._regularizer(),
