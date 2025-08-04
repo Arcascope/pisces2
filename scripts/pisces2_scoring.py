@@ -295,7 +295,7 @@ class SleepClassifier:
         num_classes=NUM_CLASSES,
     ) -> keras.Model:
         """Create a Conv1D-based neural network for sleep classification."""
-        big_kernel = 15 * 3 + 1
+        big_kernel = 15 * 4 + 1
 
         # Multi-class classification
         # Main branch - existing architecture
