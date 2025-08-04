@@ -28,7 +28,7 @@ from pisces2.constants import TIMESTAMP_COL
 WAKE_CLASS = 0
 SLEEP_CLASS = 1 - WAKE_CLASS
 NUM_CLASSES = 4  # Wake, Sleep (can be changed to 4 for full stages)
-ALPHA_TUNING = False
+ALPHA_TUNING = True
 CLASS_NAMES = {
     4: ["Wake", "Light", "Deep", "REM"],
     3: ["Wake", "NREM", "REM"],
