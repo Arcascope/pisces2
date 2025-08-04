@@ -20,6 +20,7 @@ import tensorflow as tf
 
 import pisces2.data_sets as pds
 import pisces2.learning as plearn
+import pisces2.scoring as pscore
 import pisces2.plotting as plotting
 from pisces2.constants import TIMESTAMP_COL, WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL
 
@@ -528,6 +529,9 @@ class SleepClassifier:
         max_y = max([y.shape[0] for y in all_y_sequences])
         max_X = max([x.shape[0] for x in all_X_sequences])
 
+        big_X_inputs: np.ndarray
+        big_y_inputs: np.ndarray
+
         # Create padded arrays
         big_X_inputs = np.zeros(
             (len(unique_keys), max_X, all_X_sequences[0].shape[1]), dtype=np.float32
@@ -587,14 +591,14 @@ class SleepClassifier:
             train_indices = np.array(range(len(unique_keys))) != i
 
             # Get training data by stacking all subjects except test
-            X_train = big_X_inputs[train_indices]
-            y_train = big_y_inputs[train_indices]
-            sets_train = dataset_array[train_indices]
+            X_train: np.ndarray = big_X_inputs[train_indices]
+            y_train: np.ndarray = big_y_inputs[train_indices]
+            sets_train: np.ndarray = dataset_array[train_indices]
 
             # Get test data
-            X_test = big_X_inputs[i]
-            y_test = big_y_inputs[i]
-            sets_test = dataset_array[i]
+            X_test: np.ndarray = big_X_inputs[i]
+            y_test: np.ndarray = big_y_inputs[i]
+            sets_test: np.ndarray = dataset_array[i]
 
             # Create and compile model
             model = self.create_model(input_shape=X_train[0].shape)
@@ -744,24 +748,6 @@ class SleepClassifier:
                 f"X_test\n\tmean: {np.mean(X_test, axis=0)}\n\tstd: {np.std(X_test, axis=0)}"
             )
 
-            # Find optimal threshold (binary only)
-            # optimal_threshold = 0.5
-            # if NUM_CLASSES == 2:
-            #     set_select = sets_train == sets_test
-            #     X_train_from_test_set = X_train[set_select]
-            #     y_train_from_test_set = y_train[set_select]
-            #     y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
-            #     optimal_threshold = plearn.find_optimal_threshold(
-            #         y_train_from_test_set.flatten(),
-            #         y_train_pred_logits.flatten(),
-            #         target_class=self.sleep_class_label,
-            #         target_value=0.95,
-            #         n_thresholds=750,
-            #     )
-            #     print(f"Optimal threshold from {sets_test[0]}: {optimal_threshold:.3f}")
-            #     # Clean up predictions
-            #     del y_train_pred_logits
-            optimal_threshold = ThresholdFinder(accuracies=CLASS_TARGET_ACCS)
             set_select = sets_train == sets_test
             X_train_from_test_set = X_train[set_select]
             y_train_from_test_set = y_train[set_select]
@@ -770,24 +756,21 @@ class SleepClassifier:
                 y_train_pred_logits = tf.stack(
                     [1 - y_train_pred_logits, y_train_pred_logits], axis=-1
                 )
-            y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1)
+            y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1).numpy()
 
-            # optimal_threshold.fit_thresholds(
-            #     y_proba=y_train_pred_proba,
-            #     y_true=y_train_from_test_set,
-            # )
             accuracies = np.array(CLASS_TARGET_ACCS, dtype=np.float32)
             thresholds = np.zeros_like(accuracies, dtype=np.float32)
             for i in range(NUM_CLASSES-1):
-                thresholds[i] = plearn.find_optimal_threshold(
-                    y_true=tf.reshape(tf.cast(y_train_from_test_set != i, tf.float32), [-1]),
-                    y_pred_logits=1 - tf.reshape(y_train_pred_logits[..., i], [-1]),
+                # i = 0: wake vs sleep
+                thresholds[i] = pscore.ThresholdFinder.find_optimal_threshold_binary_search(
+                    y_true=y_train_from_test_set != i,
+                    y_pred=1 - y_train_pred_proba[..., i],
                     target_class=1,
-                    target_value=accuracies[i-1],
-                    n_thresholds=int(1e4),
+                    target_accuracy=accuracies[i],
+                    from_logits=False,
                 )
             print(f"Optimal thresholds from {sets_test[0]}: {thresholds.tolist()}")
-            optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
+            # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
 
             # oacc, cacc = optimal_threshold.evaluate(
             #     y_true=y_train_from_test_set,
@@ -796,43 +779,43 @@ class SleepClassifier:
             # print(f"Overall: {oacc.numpy():.4f}")
             # for i in range(NUM_CLASSES):
             #     print(f"{CLASS_INFO[i]}: {cacc[i].numpy():.4f}")
-            # metrics_train, y_train_proba = plearn.evaluate_model_with_scorer(
-            #     model=model,
-            #     X_test=X_train_from_test_set,
-            #     y_test=y_train_from_test_set,
-            #     threshold_finder=optimal_threshold,
-            #     class_info=CLASS_INFO,
-            # )
-            # plearn.print_metrics(metrics_train)
+            print("Evaluating model on training data to find optimal thresholds...")
+            y_train_pred, y_train_proba, metrics_train = plearn.evaluate_predictions(
+                y_test=y_train_from_test_set,
+                y_pred=y_train_pred_proba,
+                class_info=CLASS_INFO,
+                sleep_threshold=thresholds[0],
+                sleep_class_label=SLEEP_CLASS_LABEL,
+                wake_class_label=WAKE_CLASS_LABEL,
+                from_logits=False
+            )
+            plearn.print_metrics(metrics_train)
+
+
+            # Evaluate on test set
+            print("Evaluating model on test data...")
+            y_test_logits = model.predict(X_test[None, ...], verbose=0)
+            if NUM_CLASSES == 2:
+                y_test_logits = tf.stack(
+                    [1 - y_test_logits, y_test_logits], axis=-1
+                )
+            y_test_prob = tf.nn.softmax(y_test_logits, axis=-1).numpy()
+            y_pred_class, y_pred_prob, metrics = plearn.evaluate_predictions(
+                y_test=y_test,
+                y_pred=y_test_prob,
+                class_info=CLASS_INFO,
+                sleep_threshold=thresholds[0],
+                sleep_class_label=SLEEP_CLASS_LABEL,
+                wake_class_label=WAKE_CLASS_LABEL,
+                from_logits=False
+            )
+            plearn.print_metrics(metrics)
 
             # Save the model
             model_save_path = self.cache_dir / "final" / f"model_{test_key}.keras"
             os.makedirs(model_save_path.parent, exist_ok=True)
             model.save(model_save_path)
             print(f"Model saved to {model_save_path}")
-
-            # Evaluate on test set
-            # metrics, y_pred_prob = plearn.evaluate_model_with_scorer(
-            #     model=model,
-            #     X_test=X_test[None, ...],
-            #     y_test=y_test,
-            #     threshold_finder=optimal_threshold,
-            #     class_info=CLASS_INFO,
-            # )
-            # print(">>>> y_pred_prob shape:", y_pred_prob.shape)
-            # print(">>>> y_test shape:", y_test.shape)
-            # plearn.print_metrics(metrics)
-
-            metrics, y_pred_class, y_pred_prob = plearn.evaluate_model(
-                model,
-                X_test[None, ...],
-                y_test,
-                CLASS_INFO,
-                threshold=thresholds[0] if NUM_CLASSES == 2 else thresholds,
-                sleep_class_label=1
-            )
-            print("OLD STYLE")
-            plearn.print_metrics(metrics)
 
             # Get original test features for plotting
             test_features = X_test
@@ -876,7 +859,7 @@ class SleepClassifier:
                 "test_dataset": test_dataset,
                 "test_subject": test_subject,
                 "metrics": metrics,
-                "optimal_threshold": optimal_threshold if NUM_CLASSES == 2 else None,
+                "optimal_threshold": thresholds[0],
             }
 
             # Append to CSV immediately
@@ -899,8 +882,6 @@ class SleepClassifier:
                 for i in range(len(cm)):
                     for j in range(len(cm[i])):
                         row_data[f"t{i}p{j}"] = cm[i, j]
-            if "threshold" in row_data and NUM_CLASSES > 2:
-                del row_data["threshold"]
 
             # Write row to CSV
             with open(csv_path, "a") as f:
@@ -1080,7 +1061,7 @@ if __name__ == "__main__":
     results_base_dir = pisces_dir / "results"
     dataset_configs = [
         ("walch_et_al", pisces_dir / "data/walch_et_al"),
-        ("hf_disordered", pisces_dir / "data/hf_disordered"),
+        # ("hf_disordered", pisces_dir / "data/hf_disordered"),
         # ("dreamt", pisces_dir / "data/dreamt"),
     ]
 

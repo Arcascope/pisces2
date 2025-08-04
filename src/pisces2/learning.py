@@ -1,5 +1,6 @@
 import os
 import json
+import sys
 import numpy as np
 import tensorflow as tf
 from pathlib import Path
@@ -454,46 +455,6 @@ def create_adaptive_focal_loss(num_classes: int = 3) -> AdaptiveFocalLoss:
     return AdaptiveFocalLoss(config)
 
 
-def find_optimal_threshold(
-    y_true: np.ndarray,
-    y_pred_logits: np.ndarray,
-    target_class: int,
-    target_value: float = 0.95,
-    n_thresholds: int = 2999
-) -> float | None:
-    """Find threshold that achieves target performance on specified metric (binary only)."""
-
-    # Convert logits to probabilities
-    y_pred_prob = tf.sigmoid(y_pred_logits).numpy().flatten()
-
-    # Filter out masked values
-    mask = y_true != -1
-    y_true_filtered = y_true[mask]
-    y_pred_filtered = y_pred_prob[mask]
-
-    # Try different thresholds
-    thresholds = np.linspace(0.01, 0.99, n_thresholds)
-    best_threshold = 0.5
-    best_diff = float("inf")
-
-    for thresh in thresholds:
-        y_pred_binary = (y_pred_filtered > thresh).astype(int)
-
-        # Calculate accuracy for target class
-        target_mask = y_true_filtered == target_class
-        if np.sum(target_mask) > 0:
-            target_accuracy = np.mean(
-                y_pred_binary[target_mask] == y_true_filtered[target_mask]
-            )
-
-            diff = abs(target_accuracy - target_value)
-            if diff < best_diff:
-                best_diff = diff
-                best_threshold = thresh
-
-    return best_threshold
-
-
 def print_metrics(metrics: Dict[str, float | np.ndarray]):
     """Pretty print metrics, handle confusion matrix nicely."""
     metrics_to_print = {}
@@ -552,13 +513,11 @@ def evaluate_model(
     X_test: np.ndarray,
     y_test: np.ndarray,
     class_info: Dict[int, str],  # {class_index: class_name}
-    threshold: float = 0.5,
+    sleep_threshold: float = 0.5,
     sleep_class_label: int = SLEEP_CLASS_LABEL,
     wake_class_label: int = None,
 ) -> Tuple[Dict[str, float | np.ndarray], np.ndarray]:
     """Evaluate model performance."""
-    num_classes = len(class_info)
-    class_names = list(class_info.values())
     # Get predictions (logits)
     y_pred_logits = model.predict(X_test, verbose=0)
 
@@ -569,28 +528,28 @@ def evaluate_model(
     y_pred_class, y_pred_prob, metrics = evaluate_predictions(
         y_test=y_test,
         y_pred=y_pred_logits,
-        threshold=threshold,
+        threshold=sleep_threshold,
         sleep_class_label=sleep_class_label,
         wake_class_label=wake_class_label,
-        num_classes=num_classes,
-        class_names=class_names,
+        class_info=class_info,
         from_logits=True,
     )
 
     print_metrics(metrics)
 
-    return metrics, y_pred_class, y_pred_prob
+    return y_pred_class, y_pred_prob, metrics
 
 def evaluate_predictions(
     y_test,
     y_pred,
-    threshold,
+    sleep_threshold,
     sleep_class_label,
     wake_class_label,
-    num_classes,
-    class_names,
+    class_info: dict,
     from_logits: bool = True,
 ):
+    num_classes = len(class_info)
+    class_names = list(class_info.values())
     y_pred = y_pred[0] if y_pred.shape[0] == 1 else y_pred
     if num_classes == 2:
         # Binary classification
@@ -599,7 +558,7 @@ def evaluate_predictions(
         y_test_flat = y_test.flatten() if y_test.ndim > 1 else y_test
 
         # Apply threshold
-        y_pred_class = (y_pred_prob > threshold).astype(int)
+        y_pred_class = (y_pred_prob > sleep_threshold).astype(int)
 
         # Filter out masked values
         mask = y_test_flat != -1
@@ -612,26 +571,31 @@ def evaluate_predictions(
 
         metrics: Dict[str, float | np.ndarray] = {
             "sleep_accuracy": (
-                np.mean(y_pred_filtered[sleep_mask] == y_true_filtered[sleep_mask])
+                np.mean(y_pred_filtered[sleep_mask])
                 if np.sum(sleep_mask) > 0
                 else 0
             ),
             "wake_accuracy": (
-                np.mean(y_pred_filtered[wake_mask] == y_true_filtered[wake_mask])
+                np.mean((1 - y_pred_filtered)[wake_mask])
                 if np.sum(wake_mask) > 0
                 else 0
             ),
             "overall_accuracy": accuracy_score(y_true_filtered, y_pred_filtered),
             "f1_score": f1_score(y_true_filtered, y_pred_filtered, average="weighted"),
-            "threshold": threshold,
+            "threshold": sleep_threshold,
         }
 
     else:
         # Multi-class classification
         y_pred_prob = tf.nn.softmax(y_pred, axis=-1).numpy() if from_logits else y_pred
+        # Use a threshold to pick out the wake, then go with most likely
+        sleep_threshold = sleep_threshold
         y_pred_class = np.argmax(y_pred_prob, axis=-1) \
-            if threshold is None else \
-            iterated_class_from_thresholds(y_pred_prob, thresholds=threshold)
+            if sleep_threshold is None else \
+            argmax_with_wake_preference(
+                y_pred_prob,
+                threshold_for_sleep=sleep_threshold,
+                wake_class=wake_class_label)
 
         y_test_flat = y_test.flatten() if y_test.ndim > 1 else y_test
         y_pred_class_flat = y_pred_class.flatten()
@@ -654,16 +618,16 @@ def evaluate_predictions(
             class_mask = y_true_filtered == i
             if np.sum(class_mask) > 0:
                 class_acc = np.mean(
-                    y_pred_filtered[class_mask] == y_true_filtered[class_mask]
+                    y_pred_filtered[class_mask] == i 
                 )
                 metrics[f"{class_name.lower()}_accuracy"] = class_acc
             else:
                 metrics[f"{class_name.lower()}_accuracy"] = 0.0
         
         # compute a sleep accuracy by bundling all the classes > 0 together
-        sleep_mask = y_true_filtered > 0
+        sleep_mask = y_true_filtered != wake_class_label
         # where is it truly sleep AND predicted sleep
-        sleep_pred = y_pred_filtered[sleep_mask] > 0
+        sleep_pred = y_pred_filtered[sleep_mask] != wake_class_label
 
         if np.sum(sleep_mask) > 0:
             metrics["sleep_accuracy"] = np.mean(
@@ -678,18 +642,15 @@ def evaluate_predictions(
             metrics["confusion_matrix"] = cm
     return y_pred_class, y_pred_prob, metrics
 
-def iterated_class_from_thresholds(y_pred_prob, thresholds):
-    """Iterate through thresholds to get class predictions."""
-    num_classes = len(thresholds) + 1
-    # set everything to the last class
-    y_pred_classes =  (num_classes - 1) + np.zeros_like(y_pred_prob[..., 0], dtype=int)
-    # now filter the predictions based on thresholds to lower classes
-    mask = y_pred_classes < 0 # filtering, start with everything
-    for i, threshold in enumerate(thresholds):
-        mask_i = np.logical_and(np.logical_not(mask), y_pred_prob[..., i] < threshold)
-        y_pred_classes[mask_i] = i
-        mask = np.logical_or(mask, mask_i)
+def argmax_with_wake_preference(y_pred_proba, threshold_for_sleep: float, wake_class: int = 0, ):
+    sleep_proba = 1 - y_pred_proba[..., wake_class]
+    wake_pred = sleep_proba < threshold_for_sleep
+    y_pred_classes = np.argmax(y_pred_proba, axis=-1)
+    
+    # now replace the wake predictions with the wake class, based on bias towards wake
+    y_pred_classes = np.where(wake_pred, wake_class, y_pred_classes)
     return y_pred_classes
+
 
 def main_pipeline(
     datasets: List[DataSetObject],

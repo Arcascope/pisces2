@@ -3,172 +3,130 @@ import numpy as np
 import tensorflow as tf
 
 class ThresholdFinder:
-    """Given a list of (N-1) accuracies [a0, a1, ..., aN-2] and a batch of N-class probability predictions + true values,
-    this class finds a list of (N-1) thresholds [t0, t1, ..., tN-2] that can applied sequentially to the predictions
-    to come up with an integer class label in [0, N-1]. The thresholds are computed such that the
-    '-vs-rest accuracy' in one-vs-rest scoring of the resulting class labels is as close as possible to the accuracies provided.
-
-    For example, accuracies=[0.95] with wake as class 0 produces WASA95: Wake(0) Accuracy When Sleep Accuracy is 95%.
-
-    More generally, this rule means that for a0, we assign class 0 to all predictions with a probability >= t0; 
-    t0 is chosen so that combining classes 1, 2, ..., N-1 into a single "other" gives an accuracy of a0. Then for the
-    samples with `y_proba[0] < t0` we assign class 1 to all predictions with a probability >= t1, and so on, and a similar 
-    "accuracy on combined class [2, 3, ..., N-1] is a1" statement holds.
-    """
-    def __init__(self, accuracies=float | np.ndarray | tf.Tensor | List[float]):
-        if isinstance(accuracies, float):
-            self.accuracies = tf.constant([accuracies], dtype=tf.float32)
-        if isinstance(accuracies, (np.ndarray, tf.Tensor)):
-            self.accuracies = accuracies
-        elif isinstance(accuracies, list):
-            self.accuracies = np.array(accuracies)
-        else:
-            raise ValueError("Thresholds must be a numpy array, TensorFlow tensor, or a list of floats.")
-        self.accuracies = tf.convert_to_tensor(self.accuracies, dtype=tf.float32)
-        self.thresholds = tf.zeros(shape=(len(self.accuracies),), dtype=tf.float32)
-    
-    def fit_thresholds(self, y_proba: tf.Tensor, y_true: tf.Tensor) -> tf.Tensor:
-        """Finds thresholds based on the provided accuracies and the model's probability predictions. Also saves the thresholds to this class instance to be used for scoring.
-
-        Args:
-            y_proba (tf.Tensor): A tensor of shape (batch_size, time, num_classes) containing predicted probabilities.
-            y_true (tf.Tensor): A tensor of shape (batch_size, time) containing true class labels.
-
-        Returns:
-            tf.Tensor: A tensor of shape (num_classes - 1,) containing the computed thresholds.
-        """
-        print(y_proba.shape, ".....", y_true.shape)
-        num_classes = y_proba.shape[-1]
-        if len(self.accuracies) != num_classes - 1:
-            raise ValueError(f"Number of accuracies ({len(self.accuracies)}) must be equal to number of classes ({num_classes}) minus one.")
-
-        thresholds = np.zeros(shape=(num_classes - 1,), dtype='float32')
-        remaining_proba = tf.ones(shape=(y_proba.shape[0], y_proba.shape[1]), dtype=tf.float32)
-        for i in range(num_classes - 1):
-            # Calculate the threshold for the i-th accuracy
-            target_accuracy = self.accuracies[i]
-            # Get the indices where the true label is either i or higher
-            indices = tf.where(y_true >= i)
-            # Get the corresponding probabilities
-            proba = tf.gather_nd(y_proba, indices)
-            true = tf.gather_nd(y_true, indices)
-            true_i_other = tf.cast(true > i, tf.float32)
-            proba_not_i = 1 - proba[..., i]
-
-            # "class 1" here is y_true > i, probability of that class is 1 - proba[:, i]
-            # target_accuracy is achieved by the rule "guess class 1 if 1 - proba[:, i] >= threshold"
-            # i.e. "guess class 0 if proba[:, i] < 1 - threshold"
-            # NB: "class 0" here is actually class i for the original problem
-            threshold_class_not_i = self.find_threshold_for_class_1_accuracy(
-                proba_not_i, true_i_other, target_accuracy)
-            # want thresholds to be useful as
-            # "if class_proba[i] >= thresholds[i] then i"
-            thresholds[i] = 1 - threshold_class_not_i.numpy()  # convert to "if class_proba[i] >= thresholds[i] then i"
-
-        self.thresholds = tf.convert_to_tensor(thresholds, dtype=tf.float32)
-        return self.thresholds
-
-    def find_threshold_for_class_1_accuracy(self, proba: tf.Tensor, true: tf.Tensor, target_accuracy: float) -> tf.Tensor:
-        """Finds the threshold that achieves the target accuracy on class 1 for the given probabilities and true labels.
-
-        Args:
-            proba (tf.Tensor): A tensor of shape (batch_size, time) containing per-timestamp predicted probabilities for class 1 (binary classification).
-            true (tf.Tensor): A tensor of shape (batch_size, time) containing true binary labels (0 or 1).
-            target_accuracy (float): The target accuracy to achieve for class 1.
-
-        Returns:
-            tf.Tensor: The threshold that achieves the target accuracy.
-        """
-        # Flatten batch and time dimensions
-        proba_flat = tf.reshape(proba, [-1])
-        true_flat = tf.reshape(true, [-1])
-
-        # Sort probabilities and corresponding true labels
-        sorted_indices = tf.argsort(proba_flat, direction='DESCENDING')
-        sorted_proba = tf.gather(proba_flat, sorted_indices)
-        sorted_true = tf.gather(true_flat, sorted_indices)
-
-        # Calculate cumulative sums
-        cum_true = tf.cumsum(sorted_true)
-
-        # Calculate accuracy at each threshold
-        accuracies = cum_true / tf.reduce_sum(tf.cast(sorted_true, tf.float32))
-
-        # Find the first threshold where accuracy meets or exceeds the target
-        threshold_index = tf.where(accuracies >= target_accuracy)[0]
+    @staticmethod
+    def find_optimal_threshold_brute_force(
+        y_true: np.ndarray,
+        y_pred: np.ndarray,
+        target_class: int,
+        target_accuracy: float = 0.95,
+        n_thresholds: int = 2999,
+        from_logits: bool = True,
+        verbose: bool = False
+    ) -> float | None:
+        """Find threshold that achieves target performance on specified metric (binary only).
         
-        if len(threshold_index) == 0:
-            return tf.constant(0.0)
-        threshold_index = threshold_index[0]
-        threshold = (sorted_proba[threshold_index] + sorted_proba[threshold_index + 1]) / 2.0 \
-            if threshold_index < len(sorted_proba) - 1 \
-                else sorted_proba[threshold_index]
-        return threshold
-    
-    def predict(self, y_pred: tf.Tensor) -> tf.Tensor:
-        """Applies the thresholds to the predicted probabilities to get class labels.
-
-        Args:
-            y_pred (tf.Tensor): A tensor of shape (batch_size, time, num_classes) containing predicted probabilities.
-
-        Returns:
-            tf.Tensor: A tensor of shape (batch_size, time) containing predicted class labels.
+        y_pred_logits: logits for the target class, not probabilities
+        y_true: true labels, -1 for masked values
+        target_class: class to optimize
         """
-        batch_size, time, num_classes = y_pred.shape
-        y_pred_labels = tf.zeros((batch_size, time), dtype=tf.int32) - 1
 
-        # We are going to filter through the classes. Start with a mask that selects all predictions.
-        mask = tf.zeros(shape=(batch_size, time), dtype=tf.bool)
-        for i in range(num_classes - 1):
-            mask = tf.logical_and(
-                tf.logical_not(mask),  # mask we did NOT do before
-                y_pred[:, :, i] >= self.thresholds[i] # AND achieves normalized probability for class i
+        # Convert logits to probabilities
+        if from_logits:
+            y_pred_prob = tf.sigmoid(y_pred).numpy().flatten()
+        else:
+            y_pred_prob = y_pred.flatten() if isinstance(y_pred, np.ndarray) \
+                else y_pred.numpy().flatten()
+
+        # Filter out masked values
+        mask = y_true != -1
+        y_true_filtered = y_true[mask]
+        target_mask = y_true_filtered == target_class
+        if np.sum(target_mask) == 0:
+            if verbose:
+                print(f"find_optimal_threshold_brute_force: No instances of target class found out of {len(y_true_filtered)}, returning threshold 1.0")
+                print("np.unique(y_true_filtered):", np.unique(y_true_filtered))
+            return 1.0
+        y_pred_filtered = y_pred_prob[mask]
+
+        # Try different thresholds
+        thresholds = np.linspace(0.01, 0.99, n_thresholds)
+        best_threshold = 0.5
+        best_diff = float("inf")
+
+        for thresh in thresholds:
+            y_pred_binary = (y_pred_filtered > thresh).astype(int)
+
+            # Calculate accuracy for target class
+            thresh_accuracy = np.mean(
+                y_pred_binary[target_mask] == y_true_filtered[target_mask]
             )
-            y_pred_labels = tf.where(mask, i, y_pred_labels)
 
-        # # Assign the last class label to all remaining predictions
-        y_pred_labels = tf.where(y_pred_labels == -1, num_classes - 1, y_pred_labels)
+            if verbose:
+                print(f"Threshold: {thresh:.3f}, Accuracy: {thresh_accuracy:.3f}")
+            diff = abs(thresh_accuracy - target_accuracy)
+            if diff < best_diff:
+                best_diff = diff
+                best_threshold = thresh
 
-        return y_pred_labels
-    
-    def evaluate(self, y_pred: tf.Tensor, y_true: tf.Tensor,
-                 mask: int = -1) -> Tuple[tf.Tensor, tf.Tensor]:
-        """Evaluates the model's predictions against the true labels using the thresholds.
+        return best_threshold
 
-        Args:
-            y_pred (tf.Tensor): A tensor of shape (batch_size, time, num_classes) containing predicted probabilities.
-            y_true (tf.Tensor): A tensor of shape (batch_size, time) containing true class labels.
+    @staticmethod
+    def find_optimal_threshold_binary_search(
+        y_true: np.ndarray,
+        y_pred: np.ndarray | tf.Tensor,
+        target_class: int,
+        target_accuracy: float = 0.95,
+        from_logits: bool = False,
+        verbose: bool = False
+    ) -> float | None:
+        """Find threshold that achieves target performance on specified metric (binary only)."""
 
-        Returns:
-            tf.Tensor: A tensor of shape (batch_size, time) containing predicted class labels.
-        """
-        if y_true.shape[-1] == 1:
-            y_true = tf.squeeze(y_true, axis=-1)
-        predictions = tf.reshape(self.predict(y_pred), y_true.shape)
-        y_true = tf.cast(y_true, tf.int32)
-        # Remove masked values
-        scorable_mask = tf.not_equal(y_true, mask)
-        # print shapes
-        y_true = tf.boolean_mask(y_true, scorable_mask)
-        predictions = tf.boolean_mask(predictions, scorable_mask)
-        # Calculate accuracy
-        correct_predictions = tf.equal(predictions, y_true)
-        accuracy = tf.reduce_mean(tf.cast(correct_predictions, tf.float32))
+        # Convert logits to probabilities
+        # elements here represent the probability of the target class
+        y_pred_prob = tf.sigmoid(y_pred).numpy().flatten() if from_logits \
+            else y_pred.flatten() if isinstance(y_pred, np.ndarray) \
+            else y_pred.numpy().flatten()
+
+        # Filter out masked values
+        y_true = y_true.flatten() if isinstance(y_true, np.ndarray) \
+            else y_true.numpy().flatten()
+        mask = y_true != -1
+        # apply the mask to both y_true and y_pred_prob, so target_mask and y_pred_filtered have the same length
+        y_true_filtered = y_true[mask]
+        target_mask = y_true_filtered == target_class
+        if np.sum(target_mask) == 0:
+            return 1.0 # want no instances returned, ever
+        y_pred_filtered = y_pred_prob[mask]
+
+        # Binary search for optimal threshold
+        eps = np.finfo(np.float32).eps
+        low, high = eps, 1 - eps
+        best_threshold = None
+        best_accuracy = 0.0
+
+        while low <= high:
+            mid = (low + high) / 2
+            # Convert probabilities to binary predictions
+            y_pred_binary = (y_pred_filtered > mid).astype(int)
+            y_pred_correct = y_pred_binary[target_mask]
+
+            # Calculate accuracy for target class
+            # This is just the sum of correct predictions divided by the number of target class instances
+            # Since the length is the number of target class instances, this is the accuracy
+            threshold_accuracy = np.mean(
+                y_pred_correct
+            )
+            if verbose:
+                print(f"Threshold: {mid:.3f}, Accuracy: {threshold_accuracy:.3f}")
+            # Guessing too many positives
+            # Need to raise the threshold
+            if best_threshold is None or np.abs(threshold_accuracy - target_accuracy) < np.abs(best_accuracy - target_accuracy):
+                best_accuracy = threshold_accuracy
+                best_threshold = mid
+            if threshold_accuracy > target_accuracy:
+                low = mid + eps
+            else:
+                high = mid - eps
+            
+            # Thinking through this:
+            # If we guess all positives (e.g. threshold = 0.0), we will have 100% accuracy on the target class
+            # As we exclude more positives (e.g. raise the threshold), the accuracy will drop. 
+            # At threshold 1.0, there are no positives predicted, so accuracy is 0.
+            # So we move from too high accuracy (increasing threshold) to too low accuracy (decreasing threshold).
+
+        return best_threshold
 
 
-        # for each class, calculate accuracy
-        y_true_onehot = tf.one_hot(y_true, depth=len(self.thresholds) + 1)
-        y_pred_onehot = tf.one_hot(predictions, depth=len(self.thresholds) + 1)
-        class_totals = tf.reduce_sum(y_true_onehot, axis=0)
-        # one hots have shape (batch_size, time, num_classes), we want to sum over time and batch
-        class_correct = tf.reduce_sum(y_true_onehot * y_pred_onehot, axis=0)
-        class_accuracies = tf.where(
-            class_totals > 0,
-            class_correct / class_totals,
-            tf.zeros_like(class_totals, dtype=tf.float32)
-        )
-
-        return accuracy, class_accuracies
 
 """Example of the threshold finding algorithm
 
@@ -200,69 +158,84 @@ print(f"Accuracies: {accuracies.numpy()}") # [0.333, 0.667, 0.667, 1.0, 1.0]
 accuracies >= 0.8  # [False, False, False, True, True]
 """
 def run_simple_example():
-    proba_flat = tf.constant([0.9, 0.8, 0.7, 0.6, 0.5], dtype=tf.float32)
-    true_flat = tf.constant([1, 1, 0, 0, 0], dtype=tf.float32)
-    target_accuracy = 0.8
+    proba_flat = np.array([0.9, 0.8, 0.7, 0.6, 0.5], dtype=np.float32)
+    true_flat = np.array([1, 1, 0, 0, 0], dtype=np.float32)
+    target_accuracy = 0.66
 
-    finder = ThresholdFinder(accuracies=[target_accuracy])
-    threshold = finder.find_threshold_for_class_1_accuracy(proba_flat, true_flat, target_accuracy)
-    print(f"Threshold for accuracy {target_accuracy}: {threshold.numpy()}")
+    finder = ThresholdFinder
+    threshold_binary = finder.find_optimal_threshold_binary_search(
+        y_pred=proba_flat,
+        y_true=true_flat,
+        target_class=1,
+        target_accuracy=target_accuracy,
+        from_logits=False)
+    threshold_brute = finder.find_optimal_threshold_brute_force(
+        y_pred=proba_flat,
+        y_true=true_flat,
+        target_class=1,
+        target_accuracy=target_accuracy,
+        from_logits=False)
+    print(f"Threshold for accuracy {target_accuracy}: \nbinary: {threshold_binary}, brute: {threshold_brute}")
+
+def run_simple_full_gradient(fuzzy: bool = False):
+    proba_flat = np.linspace(0.0, 1.0, 1000, dtype=np.float32)
+    if fuzzy:
+        jump = (proba_flat[1] - proba_flat[0]) * 2
+        # proba_flat += np.random.normal(0, scale=jump, size=proba_flat.shape)
+        proba_flat += np.random.uniform(0, jump, size=proba_flat.shape)
+        proba_flat = np.clip(proba_flat, 0.0, 1.0)
+
+    threshold_perfect = 0.95
+
+    true_flat_bool = (proba_flat > threshold_perfect)
+    true_flat = true_flat_bool.astype(np.int32)  # True if probability > 0.95
+
+    print("# true positives:", np.sum(true_flat == 1))
+    print("# true negatives:", np.sum(true_flat == 0))
+
+    # THIS is distinct from threshold_perfect!! We want to get the true simple classification right 95% of the time.
+    # The math works out nicely when both are 0.95, see below
+    target_accuracy = 0.95
+
+    finder = ThresholdFinder
+    threshold_binary = finder.find_optimal_threshold_binary_search(
+        y_pred=proba_flat,
+        y_true=true_flat,
+        target_class=1,
+        target_accuracy=target_accuracy,
+        from_logits=False
+    )
+    threshold_brute = finder.find_optimal_threshold_brute_force(
+        y_pred=proba_flat,
+        y_true=true_flat,
+        target_class=1,
+        target_accuracy=target_accuracy,
+        from_logits=False,
+        n_thresholds=int(1e4),
+    )
+    print(f"Threshold for accuracy {target_accuracy}: \nbinary: {threshold_binary}, brute: {threshold_brute}")
+    y_pred_binary = proba_flat > threshold_binary
+    binary_extra = true_flat_bool & ~y_pred_binary
+    binary_acc = np.mean(y_pred_binary[true_flat_bool])
+    print(f"Binary extra 1s: {np.sum(binary_extra)}")
+    print(f"Binary accuracy: {binary_acc}")
+    y_pred_brute = proba_flat > threshold_brute
+    brute_extra = true_flat_bool & ~y_pred_brute
+    brute_acc = np.mean(y_pred_brute[true_flat_bool])
+    print(f"Brute accuracy: {brute_acc}")
+    print(f"Brute extra 1s: {np.sum(brute_extra)}")
 
 def print_list_floats(lst, places: int = 3) -> str:
     """Prints a list of floats with specified number of decimal places."""
     return "[" + ", ".join(f"{x:.{places}f}" for x in lst) + "]"
 
-def run_simple_example_fitting():
-    proba_flat = tf.constant([[0.9, 0.8, 0.7, 0.6, 0.5]], dtype=tf.float32)
-    proba = tf.stack([1 - proba_flat, proba_flat], axis=-1)  # shape (5, 2)
-    true_flat = tf.constant([[1, 1, 0, 0, 0]], dtype=tf.float32)
-    target_accuracy = 0.8
-
-    finder = ThresholdFinder(accuracies=[target_accuracy])
-    threshold = finder.fit_thresholds(proba, true_flat)
-    preds = finder.predict(proba)
-
-    print("Probability of class 1:\n", print_list_floats(proba_flat[0].numpy().tolist()))
-    print("True labels:\n", print_list_floats(true_flat[0].numpy().tolist()))
-    print(f"Class 0 Threshold for accuracy {target_accuracy}:\n", threshold[0].numpy())
-    print("Probability of class 0:\n", print_list_floats((1 - proba_flat)[0].numpy().tolist()))
-    print(f"Predicted class labels:\n", print_list_floats(preds[0].numpy().tolist()))
-
-def run_picante_1():
-    proba_flat_1 = tf.constant([[0.9, 0.8, 0.7, 0.6, 0.5]], dtype=tf.float32)
-    proba = tf.stack([1 - proba_flat_1, proba_flat_1], axis=-1)  # shape (1, 5, 2)
-    true = tf.constant([[1, 1, 0, 1, 0]], dtype=tf.float32)
-    target_accuracy = 0.8
-
-    finder = ThresholdFinder(accuracies=[target_accuracy])
-    threshold = finder.fit_thresholds(proba, true)
-    print(f"Threshold for accuracy {target_accuracy}: {threshold.numpy()}")
-    print(f"Thresholds: {finder.thresholds.numpy()}")
-    preds = finder.predict(proba)
-    print(f"Predicted class labels: {preds.numpy()}")
-    acc, cacc = finder.evaluate(proba, true)
-    print(f"Accuracy: {acc.numpy()}")
-    print(f"Class accuracies: {cacc.numpy()}")
-
-def run_multiclass():
-    # do 3 classes, 5 timestamps, batch of 1
-    proba = tf.constant([[[0.9, 0.05, 0.05],
-                          [0.1, 0.8, 0.1],
-                          [0.2, 0.3, 0.5],
-                          [0.9, 0.0, 0.1],
-                          [0.3, 0.3, 0.4]]], dtype=tf.float32)  # shape (1, 5, 3)
-    true = tf.constant([[0, 1, 2, 1, 0]], dtype=tf.int32)  # shape (1, 5)
-    accuracies = [0.95, 0.85]  # target accuracies for classes 0 and 1
-    finder = ThresholdFinder(accuracies=accuracies)
-    thresholds = finder.fit_thresholds(proba, true)
-    print(f"Thresholds for accuracies {accuracies}: {thresholds.numpy()}")
-    preds = finder.predict(proba)
-    print(f"Predicted class labels: {preds.numpy()}")
-
 
 
 if __name__ == "__main__":
     # run_simple_example()
+    run_simple_full_gradient()
+    print("FUZZZY")
+    run_simple_full_gradient(fuzzy=True)
     # run_simple_example_fitting()
-    run_picante_1()
+    # run_picante_1()
     # run_multiclass()
