@@ -420,7 +420,7 @@ class SleepClassifier:
         csv_path = self.output_dir.parent / f"cv_results_{NUM_CLASSES}_stages.csv"
         if not csv_path.exists():
             # Create header
-            if NUM_CLASSES == 2:
+            if NUM_CLASSES <= 2:
                 headers = [
                     "unique_key",
                     "dataset",
