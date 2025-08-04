@@ -274,7 +274,8 @@ class SleepClassifier:
     @classmethod
     def _regularizer(cls):
         """Return a regularizer for Conv1D layers."""
-        return cls._l1reg()
+        # return cls._l1reg()
+        return cls._l1l2reg()
     
     @classmethod
     def _l1reg(cls):
