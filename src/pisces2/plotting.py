@@ -917,11 +917,10 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
         for dataset, color in zip(metrics_by_dataset.keys(), dataset_colors)
     }
 
+    bins_to_use = np.arange(0, 1.01, 0.05)
     if num_classes == 2:
         # Binary classification histograms
         fig, axes = plt.subplots(2, 2, figsize=(12, 10))
-
-        bins_to_use = np.linspace(0, 1, 15)
 
         for dataset_name, metrics in metrics_by_dataset.items():
             sleep_acc = [m["sleep_accuracy"] for m in metrics]
@@ -937,6 +936,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
                 color=color,
                 edgecolor="black",
                 label=dataset_label,
+                density=True
             )
             axes[0, 1].hist(
                 wake_acc,
@@ -945,6 +945,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
                 color=color,
                 edgecolor="black",
                 label=dataset_label,
+                density=True
             )
             axes[1, 1].hist(
                 overall_acc,
@@ -953,6 +954,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
                 color=color,
                 edgecolor="black",
                 label=dataset_label,
+                density=True
             )
 
             # plot the mean as a vertical dashed line at 60% opacity
@@ -988,7 +990,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
 
 
         axes[1, 1].hist(
-            overall_acc, bins=bins_to_use, alpha=0.7, color="red", edgecolor="black"
+            overall_acc, bins=bins_to_use, alpha=0.7, color="red", edgecolor="black", density=True
         )
         axes[1, 1].set_xlabel("Overall Accuracy")
         axes[1, 1].set_ylabel("Count")
@@ -1008,7 +1010,6 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
         fig, axes = plt.subplots(n_rows, n_cols, figsize=(12, 4 * n_rows))
         axes = axes.flatten()
 
-        bins_to_use = np.linspace(0, 1, 15)
 
         # Overall accuracy
         for dataset_name, metrics in metrics_by_dataset.items():
@@ -1022,6 +1023,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
                 color=color,
                 edgecolor="black",
                 label=dataset_label,
+                density=True
             )
             axes[0].axvline(
                 np.mean(overall_acc), color=color, linestyle="--", alpha=0.6
@@ -1052,6 +1054,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
                     color=color,
                     edgecolor="black",
                     label=dataset_label,
+                    density=True
                 )
 
             axes[i + 1].set_xlabel(f"{class_name} Accuracy")
