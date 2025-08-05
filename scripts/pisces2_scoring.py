@@ -31,7 +31,7 @@ SLEEP_CLASS = 1 - WAKE_CLASS
 # 2 for binary (wake+sleep probs), 
 # 3 for wake-NREM-REM,
 # 4 for full stages
-NUM_CLASSES = 2  
+NUM_CLASSES = 3  
 ALPHA_TUNING = False
 CLASS_NAMES = {
     4: ["Wake", "Light", "Deep", "REM"],
@@ -62,12 +62,14 @@ CLASS_INFO = {
     },
 }[NUM_CLASSES]
 
-CLASS_WEIGHTS = {
-    4: [9.0, 1.0, 1.0, 1.0],
-    3: [1.0] * 3,
-    2: [9.0, 1.0],
-    1: [9.0, 1.0],  # [wake_weight, sleep_weight] even though we only output sleep
-}[NUM_CLASSES]
+# [wake_weight, ...sleep_weight(s)]
+CLASS_WEIGHTS = [9.0] + [1.0] * max(NUM_CLASSES - 1, 1)  
+# {
+#     4: [9.0, 1.0, 1.0, 1.0],
+#     3: [1.0] * 3,
+#     2: [9.0, 1.0],
+#     1: [9.0, 1.0],  # [wake_weight, sleep_weight] even though we only output sleep
+# }[NUM_CLASSES]
 
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
@@ -296,7 +298,7 @@ class SleepClassifier:
         num_classes=NUM_CLASSES,
     ) -> keras.Model:
         """Create a Conv1D-based neural network for sleep classification."""
-        big_kernel = 15 * 2 + 1
+        big_kernel = 15 * 4 + 1
 
         # Multi-class classification
         # Main branch - existing architecture
@@ -384,14 +386,9 @@ class SleepClassifier:
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
 
-        # pre_output = SleepClassifier.tcn_block(
-        #     combined,
-        #     filters=4,
-        #     kernel_size=5,
-        #     dilation_rate=1
-        # )
         pre_output = SleepClassifier.attention_block(
             combined,
+            num_heads=8,
         )
         # Polish the distribution with a final 1D conv
         final_filters = num_classes
@@ -409,22 +406,6 @@ class SleepClassifier:
         return model
 
     @staticmethod
-    def tcn_block(x, filters, kernel_size, dilation_rate):
-        """Temporal Convolutional Block with residual connection."""
-        residual = x
-        x = layers.Conv1D(filters, kernel_size, dilation_rate=dilation_rate, 
-                        padding='causal', activation='relu')(x)
-        x = layers.Dropout(0.1)(x)
-        x = layers.Conv1D(filters, kernel_size, dilation_rate=dilation_rate, 
-                        padding='causal', activation='relu')(x)
-        
-        # Residual connection with 1x1 conv if needed
-        if residual.shape[-1] != filters:
-            residual = layers.Conv1D(filters, 1)(residual)
-        
-        return layers.Add()([x, residual])
-    
-    @staticmethod
     def attention_block(x, num_heads=4, ff_filters=None, ff_kernel_size=1):
         if ff_filters is None:
             ff_filters = x.shape[-1] * 2
@@ -441,6 +422,22 @@ class SleepClassifier:
         x = layers.Add()([x, ff])
         x = layers.LayerNormalization()(x)
         return x
+
+    @staticmethod
+    def tcn_block(x, filters, kernel_size, dilation_rate):
+        """Temporal Convolutional Block with residual connection."""
+        residual = x
+        x = layers.Conv1D(filters, kernel_size, dilation_rate=dilation_rate, 
+                        padding='causal', activation='relu')(x)
+        x = layers.Dropout(0.1)(x)
+        x = layers.Conv1D(filters, kernel_size, dilation_rate=dilation_rate, 
+                        padding='causal', activation='relu')(x)
+        
+        # Residual connection with 1x1 conv if needed
+        if residual.shape[-1] != filters:
+            residual = layers.Conv1D(filters, 1)(residual)
+        
+        return layers.Add()([x, residual])
 
     def leave_one_out_cv(
         self,
@@ -604,6 +601,8 @@ class SleepClassifier:
             # Add per-class accuracy metrics for multi-class
             for idx in range(NUM_CLASSES):
                 training_metrics.append(plearn.MaskedMetrics.get_class_accuracy(idx))
+        
+        summary_model = self.create_model(input_shape=big_X_inputs[0].shape)
 
         # Now perform leave-one-out CV
         for i, test_key in enumerate(tqdm(unique_keys, desc="Cross-validation")):
@@ -966,22 +965,22 @@ class SleepClassifier:
 
             results.append(fold_result)
 
-            # Aggressive memory cleanup
-            del model
-            del history
-            del metrics
-            del y_pred_prob
-            del X_train
-            del y_train
-            del X_test
-            del y_test
+            # # Aggressive memory cleanup
+            # del model
+            # del history
+            # del metrics
+            # del y_pred_prob
+            # del X_train
+            # del y_train
+            # del X_test
+            # del y_test
 
-            # Clear Keras session
-            keras.backend.clear_session()
-            tf.keras.backend.clear_session()
+            # # Clear Keras session
+            # keras.backend.clear_session()
+            # tf.keras.backend.clear_session()
 
-            # Force garbage collection
-            gc.collect()
+            # # Force garbage collection
+            # gc.collect()
 
             # Optional: print memory usage
             if i % 2 == 0:
@@ -989,6 +988,10 @@ class SleepClassifier:
 
                 process = psutil.Process()
                 print(f"Memory usage: {process.memory_info().rss / 1024 / 1024:.1f} MB")
+        
+        # Print summary of model architecture
+        summary_model.summary()
+
 
         return results
 

@@ -737,8 +737,6 @@ def main_pipeline(
         adaptive_alpha_tuning=adaptive_alpha_tuning,
     )
 
-    # Summarize results
-    print("\nSummarizing results...")
     summary_df = classifier.summarize_results(
         cv_results
     )
