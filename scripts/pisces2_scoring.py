@@ -175,6 +175,7 @@ class ModelXY:
 class SleepClassifier(plearn.LOOClassifier):
 
     def prepare_io(
+            self,
             all_sequences_by_source: List[ModelXY]
             ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Prepare input/output arrays from sequences grouped by source dataset."""
@@ -599,7 +600,7 @@ class SleepClassifier(plearn.LOOClassifier):
             # Get training data by stacking all subjects except test
             X_train: np.ndarray = big_X_inputs[train_indices]
             y_train: np.ndarray = big_y_inputs[train_indices]
-            train_datasets: np.ndarray = dataset_array[train_indices]
+            sets_train: np.ndarray = dataset_array[train_indices]
 
             # Get test data
             X_test: np.ndarray = big_X_inputs[i]
@@ -758,7 +759,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 f"X_test\n\tmean: {np.mean(X_test, axis=0)}\n\tstd: {np.std(X_test, axis=0)}"
             )
 
-            set_select = train_datasets == test_dataset
+            set_select = sets_train == test_dataset
             X_train_from_test_set = X_train[set_select]
             y_train_from_test_set = y_train[set_select]
             y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
