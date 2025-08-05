@@ -318,15 +318,15 @@ class SleepClassifier:
         main_branch = layers.LeakyReLU()(main_branch)
 
         # 2
-        # main_branch = layers.Conv1D(
-        #     2 * BASE_FILT,
-        #     kernel_size=big_kernel,
-        #     padding="same",
-        #     activation=None,
-        #     kernel_regularizer=cls._regularizer(),
-        # )(main_input)
-        # main_branch = layers.BatchNormalization()(main_branch)
-        # main_branch = layers.LeakyReLU()(main_branch)
+        main_branch = layers.Conv1D(
+            2 * BASE_FILT,
+            kernel_size=big_kernel,
+            padding="same",
+            activation=None,
+            kernel_regularizer=cls._regularizer(),
+        )(main_input)
+        main_branch = layers.BatchNormalization()(main_branch)
+        main_branch = layers.LeakyReLU()(main_branch)
 
         # main_branch = layers.Conv1D(
         #     4 * BASE_FILT,
