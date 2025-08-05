@@ -167,6 +167,7 @@ def prepare_io(
 @dataclass
 class ModelXY:
     X: np.ndarray
+    time: np.ndarray
     y: np.ndarray | None
     data_set_name: str | None = None
 
@@ -185,15 +186,12 @@ class SleepClassifier(plearn.LOOClassifier):
         feature_dt = None
         for model_xy in all_sequences_by_source:
             X_seq = model_xy.X
+            t_seq = model_xy.time
             y_seq = model_xy.y
             dataset_name = model_xy.data_set_name
 
             if feature_dt is None:
-                feature_dt = X_seq[1] - X_seq[0]
-            else:
-                assert (
-                    feature_dt == (X_seq[1] - X_seq[0])
-                ), f"Feature time step mismatch for {dataset_name}: {feature_dt} vs {X_seq[1] - X_seq[0]}"
+                feature_dt = t_seq[1] - t_seq[0]
 
             print(
                 f"Processing {dataset_name} with input shaped like: {X_seq.shape} and labels: {y_seq.shape}"
@@ -528,6 +526,7 @@ class SleepClassifier(plearn.LOOClassifier):
         plearn.MaskedMetrics.num_classes = NUM_CLASSES
         # First, prepare all sequences and find max length
         all_sequences_with_source = []
+        subject_ids = []
 
         print("Preparing sequences for all subjects from all datasets...")
         feature_dt = None
@@ -535,6 +534,7 @@ class SleepClassifier(plearn.LOOClassifier):
             features = all_features[unique_key].features
             labels = all_features[unique_key].labels
             dataset_name = all_features[unique_key].dataset_name
+            times = all_features[unique_key].feature_time
             subject_id = all_features[unique_key].subject_id
 
             print(
@@ -564,8 +564,10 @@ class SleepClassifier(plearn.LOOClassifier):
             print(f">>> {unique_key} unique labels: {np.unique(labels)}")
 
             all_sequences_with_source.append(
-                ModelXY(X=features, y=labels, data_set_name=dataset_name)
+                ModelXY(X=features, y=labels, time=times,
+                        data_set_name=dataset_name)
             )
+            subject_ids.append(subject_id)
 
         big_X_inputs, big_y_inputs, big_time, dataset_array = self.prepare_io(
             all_sequences_with_source
@@ -581,8 +583,10 @@ class SleepClassifier(plearn.LOOClassifier):
         summary_model = self.create_model(input_shape=big_X_inputs[0].shape)
 
         # Now perform leave-one-out CV
-        for i, test_key in enumerate(tqdm(range(len(big_X_inputs)), desc="Cross-validation")):
-            test_subject = all_features[test_key].subject_id
+        for i in tqdm(range(len(big_X_inputs)), desc="Cross-validation"):
+            test_subject = subject_ids[i]
+            test_key = test_subject
+
 
             # Check cache
             cache_file = self.cache_dir / f"cv_fold_{test_key}_minimal.pkl"
@@ -609,7 +613,7 @@ class SleepClassifier(plearn.LOOClassifier):
             if "walch" not in test_dataset:
                 continue
             print(
-                f"\nLeaving out: {test_key} (dataset: {test_dataset}, subject: {test_subject})"
+                f"\nLeaving out: (dataset: {test_dataset}, subject: {test_subject})"
             )
 
 
@@ -787,7 +791,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     from_logits=False,
                 )
                 
-            print(f"Optimal thresholds from {sets_test[0]}: {thresholds.tolist()}")
+            print(f"Optimal thresholds from {test_dataset}: {thresholds.tolist()}")
             # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
 
             # oacc, cacc = optimal_threshold.evaluate(
