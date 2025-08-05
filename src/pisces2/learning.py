@@ -660,14 +660,56 @@ def argmax_with_wake_preference(y_pred_proba, threshold_for_sleep: float, wake_c
     y_pred_classes = np.where(wake_pred, wake_class, y_pred_classes)
     return y_pred_classes
 
+@dataclass
+class LOOClassifierConfig:
+    """Configuration for LOOClassifier."""
+    num_classes: int  # Number of classes
+    focal_alpha: List[float]  # Focal loss alpha values
+    sleep_class_label: int  # Label for sleep class
+    kernel_width: int = 61  # Default kernel width
+    base_filters: int = 4  # Base number of filters
+    base_dilation: int = 2  # Base dilation factor
+    dilation_multiplier: int = 2  # Dilation multiplier for each layer
+    filters_multiplier: int = 2  # Filters multiplier for each layer
+    adaptive_alpha_tuning: bool = False  # Whether to use adaptive alpha tuning
+    balance_weights: bool = True # Whether to balance class weights
+
 class LOOClassifier:
     """Base class for classifiers that implement leave-one-out cross-validation."""
+    def __init__(
+        self,
+        datasets: List[DataSetObject],
+        output_dir,
+        run_metadata,
+        feature_cache_dir: str,
+        config: LOOClassifierConfig
+    ):
+        self.datasets = datasets  # List of datasets
+        self.output_dir = Path(output_dir)
+        self.output_dir.mkdir(exist_ok=True, parents=True)
+        self.cache_dir = self.output_dir / "cache"  # Run-specific cache for models/CV
+        self.cache_dir.mkdir(exist_ok=True)
 
-    def __init__(self, datasets: List[DataSetObject], output_dir: Path, run_metadata: Dict[str, str], feature_cache_dir: Path):
-        self.datasets = datasets
-        self.output_dir = output_dir
+        # Consistent cache directory for preprocessed features
+        if feature_cache_dir:
+            self.features_cache_dir = Path(feature_cache_dir)
+        else:
+            # Default to run-specific if not specified (backward compatibility)
+            self.features_cache_dir = self.cache_dir
+
         self.run_metadata = run_metadata
-        self.feature_cache_dir = feature_cache_dir
+        self.sleep_class_label = config.sleep_class_label
+
+        # Model hyperparameters
+        self.kernel_width = config.kernel_width
+        self.base_filters = config.base_filters
+        self.base_dilation = config.base_dilation
+        self.dilation_multiplier = config.dilation_multiplier
+        self.filters_multiplier = config.filters_multiplier
+        self.num_classes = config.num_classes
+        
+        # hold onto this for ease of access
+        self.config = config
 
     def extract_all_features_multi_dataset(self,
                                            dataset_ignore_ids: Optional[Dict[str, List[str]]] = None,
@@ -690,12 +732,10 @@ class LOOClassifier:
 def main_pipeline(
     datasets: List[DataSetObject],
     sleep_classifier_class: LOOClassifier,
-    num_classes: int,
-    focal_alpha: List[float],
+    config: LOOClassifierConfig,
     dataset_ignore_ids: Dict[str, List[str]] = None,
     results_base_dir: Path = None,
     feature_cache_dir: Path = None,
-    adaptive_alpha_tuning: bool = False,
     force_retrain: bool = False,  # If True, not skip training splits when cached results exist
 ):
     """Main pipeline execution for multiple datasets."""
@@ -703,7 +743,7 @@ def main_pipeline(
     # Build output directory
     if results_base_dir is None:
         results_base_dir = Path(__file__).parent
-    if num_classes == 2:
+    if config.num_classes == 2:
         results_dir = results_base_dir / "sleep_wake_results_multi"
     else:
         results_dir = results_base_dir / "sleep_stage_results_multi"
@@ -736,7 +776,7 @@ def main_pipeline(
     # CUT end
     classifier = sleep_classifier_class(
         datasets, output_dir=run_dir, run_metadata=run_metadata,
-        feature_cache_dir=feature_cache_dir,
+        feature_cache_dir=feature_cache_dir, config=config,
     )
 
     # Extract features
@@ -758,11 +798,10 @@ def main_pipeline(
 
     # Run cross-validation
     print("\nRunning leave-one-out cross-validation...")
-    MaskedMetrics.num_classes = num_classes
-    MaskedMetrics.focal_alpha = focal_alpha
+    MaskedMetrics.num_classes = config.num_classes
+    MaskedMetrics.focal_alpha = config.focal_alpha
     cv_results = classifier.leave_one_out_cv(
         all_features, epochs=500, batch=8, initial_lr=5e-4,
-        adaptive_alpha_tuning=adaptive_alpha_tuning,
     )
 
     summary_df = classifier.summarize_results(
@@ -861,12 +900,10 @@ class LOOSplitArtifacts:
 def run_multi_dataset_analysis(
     dataset_configs: List[Tuple[str, str]],
     sleep_classifier_class: LOOClassifier,
-    num_classes: int,
-    focal_alpha: List[float],
+    config: LOOClassifierConfig,
     dataset_ignore_ids: Dict[str, List[str]] = None,
     results_base_dir: Path = None,
     feature_cache_dir: Path = None,
-    adaptive_alpha_tuning: bool = False,
     force_retrain: bool = False,
 ):
     """
@@ -907,12 +944,10 @@ def run_multi_dataset_analysis(
         classifier, cv_results, summary = main_pipeline(
             datasets,
             sleep_classifier_class,
-            num_classes,
+            config=config,
             dataset_ignore_ids=dataset_ignore_ids,
             results_base_dir=results_base_dir,
-            focal_alpha=focal_alpha,
             feature_cache_dir=feature_cache_dir,
-            adaptive_alpha_tuning=adaptive_alpha_tuning,
             force_retrain=force_retrain,
         )
 

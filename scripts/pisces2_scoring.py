@@ -24,6 +24,12 @@ import pisces2.scoring as pscore
 import pisces2.plotting as plotting
 from pisces2.constants import TIMESTAMP_COL
 
+# configuration
+KERNEL_WIDTH = 15 * 4 + 1  # 15 minutes, 0.25 minutes per step
+BASE_FILTERS = 128  # Base number of filters for Conv1D layers
+BASE_DILATION = 2  # Base dilation rate for Conv1D layers
+
+
 # Global configuration
 WAKE_CLASS = 0
 SLEEP_CLASS = 1 - WAKE_CLASS
@@ -158,31 +164,7 @@ def prepare_io(
     return X, y, dt
 
 
-class SleepClassifier:
-
-    def __init__(
-        self,
-        datasets: List[pds.DataSetObject],
-        output_dir,
-        run_metadata,
-        feature_cache_dir: str,
-        sleep_class_label: int = SLEEP_CLASS,
-    ):
-        self.datasets = datasets  # List of datasets
-        self.output_dir = Path(output_dir)
-        self.output_dir.mkdir(exist_ok=True, parents=True)
-        self.cache_dir = self.output_dir / "cache"  # Run-specific cache for models/CV
-        self.cache_dir.mkdir(exist_ok=True)
-
-        # Consistent cache directory for preprocessed features
-        if feature_cache_dir:
-            self.features_cache_dir = Path(feature_cache_dir)
-        else:
-            # Default to run-specific if not specified (backward compatibility)
-            self.features_cache_dir = self.cache_dir
-
-        self.run_metadata = run_metadata
-        self.sleep_class_label = sleep_class_label
+class SleepClassifier(plearn.LOOClassifier):
 
     def extract_all_features_multi_dataset(
         self,
@@ -290,17 +272,10 @@ class SleepClassifier:
         """Return a L1L2 regularizer for Conv1D layers."""
         return keras.regularizers.L1L2(l1=1e-5, l2=1e-4)
 
-    @classmethod
     def create_model(
-        cls,
+        self,
         input_shape: tuple,
         name="sleep_conv1d",
-        kernel_width=15 * 4 + 1,
-        base_filters=4,
-        base_dilation=2,
-        dilation_multiplier=2,
-        filters_multiplier=2,
-        num_classes=NUM_CLASSES,
     ) -> keras.Model:
         """Create a Conv1D-based neural network for sleep classification."""
 
@@ -308,24 +283,24 @@ class SleepClassifier:
         # Main branch - existing architecture
         main_input = layers.Input(shape=input_shape)
 
-        main_filters = base_filters
-        dilation = base_dilation
+        main_filters = self.base_filters
+        dilation = self.base_dilation
         # Main processing path
-        main_branch = cls.create_main_path(
+        main_branch = self.create_main_path(
             main_input,
             n_layers=1,
             base_filters=main_filters,
-            filters_multiplier=filters_multiplier,
-            big_kernel=kernel_width,
+            filters_multiplier=self.filters_multiplier,
+            big_kernel=self.kernel_width,
         )
 
-        wide_branch = cls.create_wide_path(
+        wide_branch = self.create_wide_path(
             main_input,
             n_layers=1,
-            base_filters=base_filters,
-            big_kernel=kernel_width,
+            base_filters=self.base_filters,
+            big_kernel=self.kernel_width,
             base_dilation=dilation,
-            dilation_multiplier=dilation_multiplier,
+            dilation_multiplier=self.dilation_multiplier,
         )
 
         # Concatenate branches before final classification
@@ -338,13 +313,13 @@ class SleepClassifier:
         )
         # pre_output = combined
         # Polish the distribution with a final 1D conv
-        final_filters = num_classes
+        final_filters = self.num_classes
         output = layers.Conv1D(
             final_filters,
             kernel_size=1,
             padding="same",
             activation=None,
-            kernel_regularizer=cls._regularizer(),
+            kernel_regularizer=self._regularizer(),
         )(pre_output)
 
 
@@ -1166,6 +1141,21 @@ if __name__ == "__main__":
     #     "walch_et_al": ["subject1", "subject2", "subject3"],
     #     "dreamt": ["subject_a", "subject_b"],
     # }
+    classifier_config = plearn.LOOClassifierConfig(
+        num_classes=NUM_CLASSES,
+        focal_alpha=CLASS_WEIGHTS,
+        adaptive_alpha_tuning=ALPHA_TUNING,
+        num_classes=NUM_CLASSES,
+        focal_alpha=CLASS_WEIGHTS,
+        sleep_class_label=SLEEP_CLASS,
+        kernel_width=KERNEL_WIDTH,
+        base_filters=BASE_FILTERS,
+        base_dilation=BASE_DILATION,
+        dilation_multiplier=2,  # Dilation multiplier for each layer
+        filters_multiplier=2,  # Filters multiplier for each layer
+        adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
+        balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
+    )
 
     # Run the multi-dataset analysis
     n_iter = 1  # do this many iterations of the analysis
@@ -1174,10 +1164,8 @@ if __name__ == "__main__":
         classifier, results, summary = plearn.run_multi_dataset_analysis(
             dataset_configs,
             SleepClassifier,
-            NUM_CLASSES,
-            focal_alpha=CLASS_WEIGHTS,
             dataset_ignore_ids=dataset_ignore_ids,
             results_base_dir=results_base_dir,
-            adaptive_alpha_tuning=ALPHA_TUNING,
             force_retrain=True,  # Set to True to force retraining
+            config=classifier_config,
         )
