@@ -72,8 +72,8 @@ CLASS_WEIGHTS = [9.0] + [1.0] * max(NUM_CLASSES - 1, 1)
 # }[NUM_CLASSES]
 
 # if this is True, class weights are overwritten below with empirically determined values.
-BALANCE_WEIGHTS = False
-# When N_CLASSES <= 2 and sleep class == 1, this is WASA95
+BALANCE_WEIGHTS = True
+# When N_CLASSES <= 2 and sleep class == 1, [0.95] equiv. to WASA95
 CLASS_TARGET_ACCS = {
     4: [0.95, 0.33, 0.33],
     3: [0.95, 0.5],
@@ -349,6 +349,7 @@ class SleepClassifier:
 
         # Wide/dilated branch for long-term temporal context
         # 1
+        dilation_multiplier = 2
         dilation = 2
         wide_branch = layers.Conv1D(
             BASE_FILT,
@@ -362,7 +363,7 @@ class SleepClassifier:
         wide_branch = layers.LeakyReLU()(wide_branch)
 
         # 2
-        dilation *= 2
+        dilation *= dilation_multiplier
         wide_branch = layers.Conv1D(
             2 * BASE_FILT,
             kernel_size=big_kernel,
@@ -374,6 +375,8 @@ class SleepClassifier:
         wide_branch = layers.BatchNormalization()(wide_branch)
         wide_branch = layers.LeakyReLU()(wide_branch)
 
+        # 3
+        dilation *= dilation_multiplier
         wide_branch = layers.Conv1D(
             4 * BASE_FILT,
             kernel_size=big_kernel,
