@@ -364,7 +364,7 @@ class SleepClassifier:
         wide_branch = layers.Conv1D(
             2 * BASE_FILT,
             kernel_size=big_kernel,
-            dilation_rate=2,
+            dilation_rate=4,
             padding="same",
             activation=None,
             kernel_regularizer=cls._regularizer(),
