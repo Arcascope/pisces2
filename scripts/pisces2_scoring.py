@@ -652,17 +652,15 @@ class SleepClassifier:
                     y_train + 1,
                     minlength=NUM_CLASSES + 1,  # +1 to account for -1 class)
                 )
-                print("padded counts shape 1: ", class_counts.shape)
                 # Remove the count for -1 (masked) class
                 class_counts = class_counts[1:]
-                print("[1:]counts shape 2: ", class_counts.shape)
                 # 2. Calculate balanced class weights
                 total_count = tf.reduce_sum(class_counts)
                 balanced_weights = tf.cast(total_count, tf.float32) / (
                     NUM_CLASSES * tf.cast(class_counts, tf.float32) + 1e-7
-                ).numpy()
-                balanced_weights[0] *= 9  # Boost wake class weight
-                plearn.MaskedMetrics.focal_alpha = balanced_weights.tolist()
+                )
+                plearn.MaskedMetrics.focal_alpha = balanced_weights.numpy().tolist()
+                plearn.MaskedMetrics.focal_alpha[0] *= 9.0
             # always print the weights, to verify
             print("class weights (focal alpha):", plearn.MaskedMetrics.focal_alpha)
 
