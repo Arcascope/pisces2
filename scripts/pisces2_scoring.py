@@ -1144,9 +1144,6 @@ if __name__ == "__main__":
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=NUM_CLASSES,
         focal_alpha=CLASS_WEIGHTS,
-        adaptive_alpha_tuning=ALPHA_TUNING,
-        num_classes=NUM_CLASSES,
-        focal_alpha=CLASS_WEIGHTS,
         sleep_class_label=SLEEP_CLASS,
         kernel_width=KERNEL_WIDTH,
         base_filters=BASE_FILTERS,
