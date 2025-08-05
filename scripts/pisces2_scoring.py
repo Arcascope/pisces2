@@ -384,23 +384,12 @@ class SleepClassifier:
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
 
-        # output = layers.Conv1D(BASE_FILT, kernel_size=5, padding='same', activation=None,
-        #                 kernel_regularizer=cls._regularizer())(combined)
-        # output = layers.BatchNormalization()(output)
-        # output = layers.ReLU()(output)
-        # apply LSTM to the output
-        if num_classes > 1:
-            output_lstm = layers.LSTM(
-                4,
-                return_sequences=True,
-                # kernel_regularizer=cls._regularizer(),
-                # activation=None,
-                # recurrent_activation='relu',
-            )(combined)
-        
-            output = layers.Concatenate()([combined, output_lstm])
-        else:
-            output = combined
+        pre_output = SleepClassifier.tcn_block(
+            combined,
+            4,
+            kernel_size=5,
+            dilation_rate=1
+        )
 
         # Polish the distribution with a final 1D conv
         final_filters = num_classes
@@ -410,12 +399,28 @@ class SleepClassifier:
             padding="same",
             activation=None,
             kernel_regularizer=cls._regularizer(),
-        )(output)
+        )(pre_output)
 
 
         model = keras.Model(inputs=main_input, outputs=output, name=name)
 
         return model
+
+    @staticmethod
+    def tcn_block(x, filters, kernel_size, dilation_rate):
+        """Temporal Convolutional Block with residual connection."""
+        residual = x
+        x = layers.Conv1D(filters, kernel_size, dilation_rate=dilation_rate, 
+                        padding='causal', activation='relu')(x)
+        x = layers.Dropout(0.1)(x)
+        x = layers.Conv1D(filters, kernel_size, dilation_rate=dilation_rate, 
+                        padding='causal', activation='relu')(x)
+        
+        # Residual connection with 1x1 conv if needed
+        if residual.shape[-1] != filters:
+            residual = layers.Conv1D(filters, 1)(residual)
+        
+        return layers.Add()([x, residual])
 
     def leave_one_out_cv(
         self,
