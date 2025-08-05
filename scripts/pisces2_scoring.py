@@ -391,11 +391,11 @@ class SleepClassifier:
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
 
-        # pre_output = SleepClassifier.attention_block(
-        #     combined,
-        #     num_heads=4,
-        # )
-        pre_output = combined
+        pre_output = SleepClassifier.attention_block(
+            combined,
+            num_heads=4,
+        )
+        # pre_output = combined
         # Polish the distribution with a final 1D conv
         final_filters = num_classes
         output = layers.Conv1D(
