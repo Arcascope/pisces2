@@ -383,12 +383,24 @@ class SleepClassifier:
 
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
-        output = combined
 
         # output = layers.Conv1D(BASE_FILT, kernel_size=5, padding='same', activation=None,
         #                 kernel_regularizer=cls._regularizer())(combined)
         # output = layers.BatchNormalization()(output)
         # output = layers.ReLU()(output)
+        # apply LSTM to the output
+        if num_classes > 1:
+            output_lstm = layers.LSTM(
+                4,
+                return_sequences=True,
+                # kernel_regularizer=cls._regularizer(),
+                # activation=None,
+                # recurrent_activation='relu',
+            )(combined)
+        
+            output = layers.Concatenate()([combined, output_lstm])
+        else:
+            output = combined
 
         # Polish the distribution with a final 1D conv
         final_filters = num_classes
@@ -400,15 +412,6 @@ class SleepClassifier:
             kernel_regularizer=cls._regularizer(),
         )(output)
 
-        # apply LSTM to the output
-        if num_classes > 1:
-            output = layers.LSTM(
-                final_filters,
-                return_sequences=True,
-                # kernel_regularizer=cls._regularizer(),
-                activation=None,
-                recurrent_activation='relu',
-            )(output)
 
         model = keras.Model(inputs=main_input, outputs=output, name=name)
 
