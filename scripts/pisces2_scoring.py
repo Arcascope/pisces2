@@ -32,7 +32,7 @@ SLEEP_CLASS = 1 - WAKE_CLASS
 # 3 for wake-NREM-REM,
 # 4 for full stages
 NUM_CLASSES = 3  
-ALPHA_TUNING = False
+ALPHA_TUNING = True
 CLASS_NAMES = {
     4: ["Wake", "Light", "Deep", "REM"],
     3: ["Wake", "NREM", "REM"],
