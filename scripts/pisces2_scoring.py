@@ -32,7 +32,7 @@ SLEEP_CLASS = 1 - WAKE_CLASS
 # 3 for wake-NREM-REM,
 # 4 for full stages
 NUM_CLASSES = 3  
-ALPHA_TUNING = True
+ALPHA_TUNING = False
 CLASS_NAMES = {
     4: ["Wake", "Light", "Deep", "REM"],
     3: ["Wake", "NREM", "REM"],
@@ -318,34 +318,34 @@ class SleepClassifier:
         main_branch = layers.LeakyReLU()(main_branch)
 
         # 2
-        main_branch = layers.Conv1D(
-            2 * BASE_FILT,
-            kernel_size=big_kernel,
-            padding="same",
-            activation=None,
-            kernel_regularizer=cls._regularizer(),
-        )(main_input)
-        main_branch = layers.BatchNormalization()(main_branch)
-        main_branch = layers.LeakyReLU()(main_branch)
+        # main_branch = layers.Conv1D(
+        #     2 * BASE_FILT,
+        #     kernel_size=big_kernel,
+        #     padding="same",
+        #     activation=None,
+        #     kernel_regularizer=cls._regularizer(),
+        # )(main_input)
+        # main_branch = layers.BatchNormalization()(main_branch)
+        # main_branch = layers.LeakyReLU()(main_branch)
 
-        main_branch = layers.Conv1D(
-            4 * BASE_FILT,
-            kernel_size=big_kernel,
-            padding="same",
-            activation=None,
-            kernel_regularizer=cls._regularizer(),
-        )(main_branch)
-        main_branch = layers.BatchNormalization()(main_branch)
-        main_branch = layers.LeakyReLU()(main_branch)
-        main_branch = layers.Conv1D(
-            8 * BASE_FILT,
-            kernel_size=big_kernel,
-            padding="same",
-            activation=None,
-            kernel_regularizer=cls._regularizer(),
-        )(main_branch)
-        main_branch = layers.BatchNormalization()(main_branch)
-        main_branch = layers.LeakyReLU()(main_branch)
+        # main_branch = layers.Conv1D(
+        #     4 * BASE_FILT,
+        #     kernel_size=big_kernel,
+        #     padding="same",
+        #     activation=None,
+        #     kernel_regularizer=cls._regularizer(),
+        # )(main_branch)
+        # main_branch = layers.BatchNormalization()(main_branch)
+        # main_branch = layers.LeakyReLU()(main_branch)
+        # main_branch = layers.Conv1D(
+        #     8 * BASE_FILT,
+        #     kernel_size=big_kernel,
+        #     padding="same",
+        #     activation=None,
+        #     kernel_regularizer=cls._regularizer(),
+        # )(main_branch)
+        # main_branch = layers.BatchNormalization()(main_branch)
+        # main_branch = layers.LeakyReLU()(main_branch)
 
         # Wide/dilated branch for long-term temporal context
         # 1
@@ -361,34 +361,34 @@ class SleepClassifier:
         wide_branch = layers.LeakyReLU()(wide_branch)
 
         # 2
-        wide_branch = layers.Conv1D(
-            2 * BASE_FILT,
-            kernel_size=big_kernel,
-            dilation_rate=2,
-            padding="same",
-            activation=None,
-            kernel_regularizer=cls._regularizer(),
-        )(wide_branch)
-        wide_branch = layers.BatchNormalization()(wide_branch)
-        wide_branch = layers.LeakyReLU()(wide_branch)
+        # wide_branch = layers.Conv1D(
+        #     2 * BASE_FILT,
+        #     kernel_size=big_kernel,
+        #     dilation_rate=2,
+        #     padding="same",
+        #     activation=None,
+        #     kernel_regularizer=cls._regularizer(),
+        # )(wide_branch)
+        # wide_branch = layers.BatchNormalization()(wide_branch)
+        # wide_branch = layers.LeakyReLU()(wide_branch)
 
-        wide_branch = layers.Conv1D(
-            4 * BASE_FILT,
-            kernel_size=big_kernel,
-            dilation_rate=2,
-            padding="same",
-            activation=None,
-            kernel_regularizer=cls._regularizer(),
-        )(wide_branch)
-        wide_branch = layers.BatchNormalization()(wide_branch)
-        wide_branch = layers.LeakyReLU()(wide_branch)
+        # wide_branch = layers.Conv1D(
+        #     4 * BASE_FILT,
+        #     kernel_size=big_kernel,
+        #     dilation_rate=2,
+        #     padding="same",
+        #     activation=None,
+        #     kernel_regularizer=cls._regularizer(),
+        # )(wide_branch)
+        # wide_branch = layers.BatchNormalization()(wide_branch)
+        # wide_branch = layers.LeakyReLU()(wide_branch)
 
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
 
         pre_output = SleepClassifier.attention_block(
             combined,
-            num_heads=8,
+            num_heads=4,
         )
         # Polish the distribution with a final 1D conv
         final_filters = num_classes
