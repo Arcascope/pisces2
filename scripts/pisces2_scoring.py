@@ -1,4 +1,6 @@
 import os
+import csv
+from dataclasses import dataclass
 
 from pisces2.scoring import ThresholdFinder
 from collections import defaultdict
@@ -28,6 +30,10 @@ from pisces2.constants import TIMESTAMP_COL
 KERNEL_WIDTH = 15 * 4 + 1  # 15 minutes, 0.25 minutes per step
 BASE_FILTERS = 128  # Base number of filters for Conv1D layers
 BASE_DILATION = 2  # Base dilation rate for Conv1D layers
+# if this is True, class weights are overwritten below with empirically determined values.
+BALANCE_WEIGHTS = False
+ALPHA_TUNING = False
+NUM_CLASSES = 3  
 
 
 # Global configuration
@@ -37,8 +43,6 @@ SLEEP_CLASS = 1 - WAKE_CLASS
 # 2 for binary (wake+sleep probs), 
 # 3 for wake-NREM-REM,
 # 4 for full stages
-NUM_CLASSES = 3  
-ALPHA_TUNING = False
 CLASS_NAMES = {
     4: ["Wake", "Light", "Deep", "REM"],
     3: ["Wake", "NREM", "REM"],
@@ -78,8 +82,6 @@ CLASS_WEIGHTS = [10.0, 0.1, 0.5]
 #     1: [9.0, 1.0],  # [wake_weight, sleep_weight] even though we only output sleep
 # }[NUM_CLASSES]
 
-# if this is True, class weights are overwritten below with empirically determined values.
-BALANCE_WEIGHTS = False
 # When N_CLASSES <= 2 and sleep class == 1, [0.95] equiv. to WASA95
 CLASS_TARGET_ACCS = {
     4: [0.95, 0.33, 0.33],
@@ -124,7 +126,6 @@ def get_acc_g_factor(data_set_name):
         if key in data_set_name:
             return ACC_G[key]
 
-
 def prepare_io(
     all_X_sequences: List[np.ndarray],
     all_y_sequences: List[np.ndarray],
@@ -163,8 +164,86 @@ def prepare_io(
 
     return X, y, dt
 
+@dataclass
+class ModelXY:
+    X: np.ndarray
+    y: np.ndarray | None
+    data_set_name: str | None = None
+
+
 
 class SleepClassifier(plearn.LOOClassifier):
+
+    def prepare_io(
+            all_sequences_by_source: List[ModelXY]
+            ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Prepare input/output arrays from sequences grouped by source dataset."""
+        all_X_sequences = []
+        all_y_sequences = []
+        all_data_set_names = []
+        feature_dt = None
+        for model_xy in all_sequences_by_source:
+            X_seq = model_xy.X
+            y_seq = model_xy.y
+            dataset_name = model_xy.data_set_name
+
+            if feature_dt is None:
+                feature_dt = X_seq[1] - X_seq[0]
+            else:
+                assert (
+                    feature_dt == (X_seq[1] - X_seq[0])
+                ), f"Feature time step mismatch for {dataset_name}: {feature_dt} vs {X_seq[1] - X_seq[0]}"
+
+            print(
+                f"Processing {dataset_name} with input shaped like: {X_seq.shape} and labels: {y_seq.shape}"
+            )
+            all_X_sequences.append(X_seq)
+            all_y_sequences.append(y_seq)
+            all_data_set_names.append(dataset_name)
+        
+        # Convert to numpy arrays
+        dataset_array = np.array(all_data_set_names)
+
+        # Find maximum number of sequences
+        max_y = max([y.shape[0] for y in all_y_sequences])
+        max_X = max([x.shape[0] for x in all_X_sequences])
+        max_y = int(2 ** np.ceil(np.log2(max_y)))  # Round up to nearest power of 2
+        max_X = int(2 ** np.ceil(np.log2(max_X)))  # Round up to nearest power of 2
+
+        big_X_inputs: np.ndarray
+        big_y_inputs: np.ndarray
+
+        # Create padded arrays
+        big_X_inputs = np.zeros(
+            (len(all_X_sequences), max_X, all_X_sequences[0].shape[1]), dtype=np.float32
+        )
+        if NUM_CLASSES == 1:
+            big_y_inputs = np.full((len(all_X_sequences), max_y, 1), -1, dtype=np.int32)
+        else:
+            big_y_inputs = np.full((len(all_X_sequences), max_y), -1, dtype=np.int32)
+        big_time = (
+            np.arange(max_X, dtype=np.float32) * feature_dt
+        )  # Time axis for each sequence
+
+        # Fill arrays with actual data
+        for i, (X_seq, y_seq) in enumerate(zip(all_X_sequences, all_y_sequences)):
+            big_X_inputs[i, : X_seq.shape[0]] = X_seq
+            big_y_inputs[i, : y_seq.shape[0]] = y_seq.astype(np.int32)
+        
+        # now do normalization by dataset
+        unique_sets = np.unique(dataset_array)
+        for dataset_name in unique_sets:
+            select = dataset_array == dataset_name
+            # Stack all sequences for this dataset
+            dataset_X = big_X_inputs[select]
+            # Compute mean and std for this dataset
+            eps = 0.05
+            max_X, min_X = np.quantile(dataset_X, [1 - eps, eps], axis=0)
+            # Normalize each sequence
+            dataset_X = (dataset_X - min_X) / (max_X - min_X + 1e-8)
+            big_X_inputs[select] = dataset_X
+        
+        return big_X_inputs, big_y_inputs, big_time, dataset_array
 
     def extract_all_features_multi_dataset(
         self,
@@ -443,37 +522,11 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # Initialize CSV file with headers if it doesn't exist
         csv_path = self.output_dir.parent / f"cv_results_{NUM_CLASSES}_stages.csv"
-        if not csv_path.exists():
-            # Create header
-            if NUM_CLASSES <= 2:
-                headers = [
-                    "unique_key",
-                    "dataset",
-                    "subject",
-                    "sleep_accuracy",
-                    "wake_accuracy",
-                    "overall_accuracy",
-                    "optimal_threshold",
-                    "datasets_combined",
-                    "commit_hash",
-                    "run_start_time",
-                ]
-            else:
-                headers = (
-                    ["unique_key", "dataset", "subject", "overall_accuracy"]
-                    + [f"{class_name.lower()}_accuracy" for class_name in CLASS_NAMES]
-                    + ["datasets_combined", "commit_hash", "run_start_time"]
-                )
-
-            with open(csv_path, "w") as f:
-                f.write(",".join(headers) + "\n")
+        # we'll use csv DictWriter below, headers are defined via the keys
 
         plearn.MaskedMetrics.num_classes = NUM_CLASSES
         # First, prepare all sequences and find max length
-        all_X_sequences_source = defaultdict(
-            list
-        )  # Use defaultdict to handle missing keys
-        all_y_sequences = []
+        all_sequences_with_source = []
 
         print("Preparing sequences for all subjects from all datasets...")
         feature_dt = None
@@ -482,16 +535,6 @@ class SleepClassifier(plearn.LOOClassifier):
             labels = all_features[unique_key].labels
             dataset_name = all_features[unique_key].dataset_name
             subject_id = all_features[unique_key].subject_id
-            this_dt = (
-                all_features[unique_key].feature_time[1]
-                - all_features[unique_key].feature_time[0]
-            )
-            if feature_dt is None:
-                feature_dt = this_dt
-            else:
-                assert (
-                    feature_dt == this_dt
-                ), f"Feature time step mismatch for {unique_key}: {feature_dt} vs {this_dt}"
 
             print(
                 f"Processing {unique_key} (dataset: {dataset_name}, subject: {subject_id}) "
@@ -519,73 +562,14 @@ class SleepClassifier(plearn.LOOClassifier):
             )
             print(f">>> {unique_key} unique labels: {np.unique(labels)}")
 
-            all_X_sequences_source[dataset_name].append(features)
-            if NUM_CLASSES == 1:
-                all_y_sequences.append(
-                    labels.reshape(-1, 1)
-                )  # Ensure labels are 2D for binary
-            else:
-                all_y_sequences.append(labels)  # Keep as is for multi-class
+            all_sequences_with_source.append(
+                ModelXY(X=features, y=labels, data_set_name=dataset_name)
+            )
 
-        # normalize features within a data set
-        # we tried several different things, like mean 0/std 1, [min, max] to [0, 1], etc.
-        # settled on [0.05, 0.95] quantiles to [0, 1]
-        all_X_sequences = []
-        dataset_list = []
-        for dataset_name, sequences in all_X_sequences_source.items():
-            # all_X_sequences.extend(sequences)
-            # continue  # turn off normalization for now
-            print(f"Normalizing features for dataset: {dataset_name}")
-            # Stack all sequences for this dataset
-            stacked_X = np.vstack(sequences)
-            # Compute mean and std for this dataset
-            eps = 0.05
-            max_X, min_X = np.quantile(stacked_X, [1 - eps, eps], axis=0)
-            # Normalize each sequence
-            normalized_sequences = [
-                (seq - min_X) / (max_X - min_X + 1e-7) for seq in sequences
-            ]
-            # raw_stacked_with_norm = [tf.concat([seq, (seq - min_X) / (max_X - min_X + 1e-7)], axis=-1) for seq in sequences]
-            # normalized_sequences = raw_stacked_with_norm
-            # no normalization, just use the raw sequences
-            # normalized_sequences = sequences
-            all_X_sequences.extend(normalized_sequences)
-            dataset_list.extend([dataset_name] * len(normalized_sequences))
-        # Convert to numpy arrays
-        dataset_array = np.array(dataset_list)
-
-        # Find maximum number of sequences
-        max_y = max([y.shape[0] for y in all_y_sequences])
-        max_X = max([x.shape[0] for x in all_X_sequences])
-        max_y = int(2 ** np.ceil(np.log2(max_y)))  # Round up to nearest power of 2
-        max_X = int(2 ** np.ceil(np.log2(max_X)))  # Round up to nearest power of 2
-
-        big_X_inputs: np.ndarray
-        big_y_inputs: np.ndarray
-
-        # Create padded arrays
-        big_X_inputs = np.zeros(
-            (len(unique_keys), max_X, all_X_sequences[0].shape[1]), dtype=np.float32
+        big_X_inputs, big_y_inputs, big_time, dataset_array = self.prepare_io(
+            all_sequences_with_source
         )
-        if NUM_CLASSES == 1:
-            big_y_inputs = np.full((len(unique_keys), max_y, 1), -1, dtype=np.int32)
-        else:
-            big_y_inputs = np.full((len(unique_keys), max_y), -1, dtype=np.int32)
-        big_time = (
-            np.arange(max_X, dtype=np.float32) * feature_dt
-        )  # Time axis for each sequence
 
-        # Fill arrays with actual data
-        for i, (X_seq, y_seq) in enumerate(zip(all_X_sequences, all_y_sequences)):
-            big_X_inputs[i, : X_seq.shape[0]] = X_seq
-            big_y_inputs[i, : y_seq.shape[0]] = y_seq.astype(np.int32)
-
-        # Clear temporary sequences to free memory
-        del all_X_sequences
-        del all_y_sequences
-        import gc
-
-        gc.collect()
 
         training_metrics = [plearn.MaskedMetrics.masked_accuracy]
         if NUM_CLASSES > 1:
@@ -596,16 +580,8 @@ class SleepClassifier(plearn.LOOClassifier):
         summary_model = self.create_model(input_shape=big_X_inputs[0].shape)
 
         # Now perform leave-one-out CV
-        for i, test_key in enumerate(tqdm(unique_keys, desc="Cross-validation")):
-            test_dataset = all_features[test_key].dataset_name
+        for i, test_key in enumerate(tqdm(range(len(big_X_inputs)), desc="Cross-validation")):
             test_subject = all_features[test_key].subject_id
-            print(
-                f"\nLeaving out: {test_key} (dataset: {test_dataset}, subject: {test_subject})"
-            )
-
-            if "walch" not in test_dataset:
-                print(f"Skipping {test_key} as it is not from the 'walch' dataset.")
-                continue
 
             # Check cache
             cache_file = self.cache_dir / f"cv_fold_{test_key}_minimal.pkl"
@@ -618,17 +594,23 @@ class SleepClassifier(plearn.LOOClassifier):
                 continue
 
             # Prepare train/test split
-            train_indices = np.array(range(len(unique_keys))) != i
+            train_indices = np.array(range(len(big_X_inputs))) != i
 
             # Get training data by stacking all subjects except test
             X_train: np.ndarray = big_X_inputs[train_indices]
             y_train: np.ndarray = big_y_inputs[train_indices]
-            sets_train: np.ndarray = dataset_array[train_indices]
+            train_datasets: np.ndarray = dataset_array[train_indices]
 
             # Get test data
             X_test: np.ndarray = big_X_inputs[i]
             y_test: np.ndarray = big_y_inputs[i]
-            sets_test: np.ndarray = dataset_array[i]
+            test_dataset: np.ndarray = dataset_array[i]
+            if "walch" not in test_dataset:
+                continue
+            print(
+                f"\nLeaving out: {test_key} (dataset: {test_dataset}, subject: {test_subject})"
+            )
+
 
             # Create and compile model
             model = self.create_model(input_shape=X_train[0].shape)
@@ -648,7 +630,6 @@ class SleepClassifier(plearn.LOOClassifier):
                     NUM_CLASSES * tf.cast(class_counts, tf.float32) + 1e-7
                 )
                 plearn.MaskedMetrics.focal_alpha = balanced_weights.numpy().tolist()
-                plearn.MaskedMetrics.focal_alpha[1] = 0.01
             # always print the weights, to verify
             print("class weights (focal alpha):", plearn.MaskedMetrics.focal_alpha)
 
@@ -677,7 +658,7 @@ class SleepClassifier(plearn.LOOClassifier):
             callbacks = [
                 keras.callbacks.EarlyStopping(
                     monitor=monitor_metric,
-                    patience=20,
+                    patience=30,
                     restore_best_weights=True,
                     verbose=0,
                     mode=metric_mode,
@@ -777,7 +758,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 f"X_test\n\tmean: {np.mean(X_test, axis=0)}\n\tstd: {np.std(X_test, axis=0)}"
             )
 
-            set_select = sets_train == sets_test
+            set_select = train_datasets == test_dataset
             X_train_from_test_set = X_train[set_select]
             y_train_from_test_set = y_train[set_select]
             y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
@@ -894,16 +875,6 @@ class SleepClassifier(plearn.LOOClassifier):
 
             plt.close("all")
 
-            # Save results with minimal data
-            fold_result = {
-                "test_key": test_key,
-                "test_dataset": test_dataset,
-                "test_subject": test_subject,
-                "metrics": metrics,
-                "optimal_threshold": thresholds[0],
-            }
-
-            # Append to CSV immediately
             datasets_combined = "+".join([ds.name for ds in self.datasets])
             row_data = {
                 "unique_key": test_key,
@@ -925,35 +896,19 @@ class SleepClassifier(plearn.LOOClassifier):
                         row_data[f"t{i}p{j}"] = cm[i, j]
 
             # Write row to CSV
-            with open(csv_path, "a") as f:
-                row = [
-                    row_data["unique_key"],
-                    row_data["dataset"],
-                    row_data["subject"],
-                    row_data["overall_accuracy"],
-                ]
-                try:
-                    for class_name in CLASS_NAMES:
-                        row.append(row_data[f"{class_name.lower()}_accuracy"])
-                except KeyError as ke:
-                    print(f"Possible keys: {list(row_data.keys())}")
-                    raise ke 
-                row.extend(
-                    [
-                        row_data["datasets_combined"],
-                        row_data["commit_hash"],
-                        row_data["run_start_time"],
-                    ]
-                )
-
-                f.write(",".join(map(str, row)) + "\n")
+            # Write row to CSV using csv.DictWriter
+            with open(csv_path, "a", newline="") as f:
+                fieldnames = list(row_data.keys())
+                writer = csv.DictWriter(f, fieldnames=fieldnames)
+                # Write header only if file is empty
+                if f.tell() == 0:
+                    writer.writeheader()
+                writer.writerow(row_data)
 
             # Save minimal cache (no history)
             cache_file = self.cache_dir / f"cv_fold_{test_key}_minimal.pkl"
-            with open(cache_file, "wb") as f:
-                pickle.dump(fold_result, f)
 
-            results.append(fold_result)
+            results.append(row_data)
 
             # # Aggressive memory cleanup
             # del model
