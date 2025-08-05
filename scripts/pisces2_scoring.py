@@ -405,8 +405,9 @@ class SleepClassifier:
             output = layers.LSTM(
                 final_filters,
                 return_sequences=True,
-                kernel_regularizer=cls._regularizer(),
+                # kernel_regularizer=cls._regularizer(),
                 activation=None,
+                recurrent_activation='relu',
             )(output)
 
         model = keras.Model(inputs=main_input, outputs=output, name=name)
