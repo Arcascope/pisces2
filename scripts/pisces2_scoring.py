@@ -393,7 +393,7 @@ class SleepClassifier:
         combined = layers.Concatenate()([main_branch, wide_branch])
 
         pre_output = SleepClassifier.attention_block(
-            combined,
+            main_input,
             num_heads=10,
         )
         # pre_output = combined
