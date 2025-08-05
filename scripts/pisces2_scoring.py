@@ -295,106 +295,46 @@ class SleepClassifier:
         cls,
         input_shape: tuple,
         name="sleep_conv1d",
+        kernel_width=15 * 4 + 1,
         base_filters=4,
+        base_dilation=2,
+        dilation_multiplier=2,
+        filters_multiplier=2,
         num_classes=NUM_CLASSES,
     ) -> keras.Model:
         """Create a Conv1D-based neural network for sleep classification."""
-        big_kernel = 15 * 4 + 1
 
         # Multi-class classification
         # Main branch - existing architecture
         main_input = layers.Input(shape=input_shape)
 
-        BASE_FILT = base_filters
+        main_filters = base_filters
+        dilation = base_dilation
         # Main processing path
-        # 1
-        main_branch = layers.Conv1D(
-            BASE_FILT,
-            kernel_size=big_kernel,
-            padding="same",
-            activation=None,
-            kernel_regularizer=cls._regularizer(),
-        )(main_input)
-        main_branch = layers.BatchNormalization()(main_branch)
-        main_branch = layers.LeakyReLU()(main_branch)
+        main_branch = cls.create_main_path(
+            main_input,
+            n_layers=1,
+            base_filters=main_filters,
+            filters_multiplier=filters_multiplier,
+            big_kernel=kernel_width,
+        )
 
-        # 2
-        main_branch = layers.Conv1D(
-            2 * BASE_FILT,
-            kernel_size=big_kernel,
-            padding="same",
-            activation=None,
-            kernel_regularizer=cls._regularizer(),
-        )(main_input)
-        main_branch = layers.BatchNormalization()(main_branch)
-        main_branch = layers.LeakyReLU()(main_branch)
-
-        # main_branch = layers.Conv1D(
-        #     4 * BASE_FILT,
-        #     kernel_size=big_kernel,
-        #     padding="same",
-        #     activation=None,
-        #     kernel_regularizer=cls._regularizer(),
-        # )(main_branch)
-        # main_branch = layers.BatchNormalization()(main_branch)
-        # main_branch = layers.LeakyReLU()(main_branch)
-        # main_branch = layers.Conv1D(
-        #     8 * BASE_FILT,
-        #     kernel_size=big_kernel,
-        #     padding="same",
-        #     activation=None,
-        #     kernel_regularizer=cls._regularizer(),
-        # )(main_branch)
-        # main_branch = layers.BatchNormalization()(main_branch)
-        # main_branch = layers.LeakyReLU()(main_branch)
-
-        # Wide/dilated branch for long-term temporal context
-        # 1
-        dilation_multiplier = 2
-        dilation = 2
-        wide_branch = layers.Conv1D(
-            BASE_FILT,
-            kernel_size=big_kernel,
-            dilation_rate=dilation,
-            padding="same",
-            activation=None,
-            kernel_regularizer=cls._regularizer(),
-        )(main_input)
-        wide_branch = layers.BatchNormalization()(wide_branch)
-        wide_branch = layers.LeakyReLU()(wide_branch)
-
-        # 2
-        dilation *= dilation_multiplier
-        wide_branch = layers.Conv1D(
-            2 * BASE_FILT,
-            kernel_size=big_kernel,
-            dilation_rate=dilation,
-            padding="same",
-            activation=None,
-            kernel_regularizer=cls._regularizer(),
-        )(wide_branch)
-        wide_branch = layers.BatchNormalization()(wide_branch)
-        wide_branch = layers.LeakyReLU()(wide_branch)
-
-        # 3
-        dilation *= dilation_multiplier
-        wide_branch = layers.Conv1D(
-            4 * BASE_FILT,
-            kernel_size=big_kernel,
-            dilation_rate=dilation,
-            padding="same",
-            activation=None,
-            kernel_regularizer=cls._regularizer(),
-        )(wide_branch)
-        wide_branch = layers.BatchNormalization()(wide_branch)
-        wide_branch = layers.LeakyReLU()(wide_branch)
+        wide_branch = cls.create_wide_path(
+            main_input,
+            n_layers=1,
+            base_filters=base_filters,
+            big_kernel=kernel_width,
+            base_dilation=dilation,
+            dilation_multiplier=dilation_multiplier,
+        )
 
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
 
+        # embedding = layers.Conv1D(256, kernel_size=1, padding="same", activation=None)(main_input)
         pre_output = SleepClassifier.attention_block(
-            main_input,
-            num_heads=10,
+            combined,
+            num_heads=16,
         )
         # pre_output = combined
         # Polish the distribution with a final 1D conv
@@ -411,6 +351,71 @@ class SleepClassifier:
         model = keras.Model(inputs=main_input, outputs=output, name=name)
 
         return model
+    
+    @classmethod
+    def create_wide_path(
+        cls,
+        main_input: layers.Input,
+        n_layers: int = 3,
+        base_filters: int = 4,
+        big_kernel: int = 15 * 4 + 1,
+        base_dilation: int = 2,
+        dilation_multiplier: int = 2,
+    ) -> layers.Layer:
+        """Create a wide path for long-term temporal context."""
+        filters = base_filters
+        dilation = base_dilation
+
+        # Wide/dilated branch for long-term temporal context
+        wide_branch = main_input
+        for _ in range(n_layers):
+            wide_branch = cls.conv1d_block(
+                x=wide_branch,
+                filters=int(filters),
+                kernel_size=big_kernel,
+                dilation_rate=dilation,
+            )
+            dilation *= dilation_multiplier
+
+        return wide_branch
+
+    @classmethod
+    def create_main_path(
+        cls,
+        main_input: layers.Input,
+        n_layers: int = 2,
+        base_filters: int = 4,
+        filters_multipler: int = 2,
+        big_kernel: int = 15 * 4 + 1,
+    ) -> layers.Layer:
+        """Create the main path for short-term temporal context."""
+        filters = base_filters
+
+        main_branch = main_input
+        for _ in range(n_layers):
+            main_branch = cls.conv1d_block(
+                x=main_branch,
+                filters=int(filters),
+                kernel_size=big_kernel,
+            )
+            filters *= filters_multipler
+
+        return main_branch
+
+    @classmethod
+    def conv1d_block(cls, x, filters: int, kernel_size: int, dilation_rate: int = 1, leaky_alpha: float = 0.1):
+        y = layers.Conv1D(
+            filters,
+            kernel_size=kernel_size,
+            dilation_rate=dilation_rate,
+            padding="same",
+            activation=None,
+            kernel_regularizer=cls._regularizer(),
+        )(x)
+        y = layers.BatchNormalization()(y)
+        y = layers.LeakyReLU(negative_slope=leaky_alpha)(y)
+
+
 
     @staticmethod
     def attention_block(x, num_heads=4, ff_filters=None, ff_kernel_size=1):
