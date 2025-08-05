@@ -568,6 +568,8 @@ class SleepClassifier:
         # Find maximum number of sequences
         max_y = max([y.shape[0] for y in all_y_sequences])
         max_X = max([x.shape[0] for x in all_X_sequences])
+        max_y = int(2 ** np.ceil(np.log2(max_y)))  # Round up to nearest power of 2
+        max_X = int(2 ** np.ceil(np.log2(max_X)))  # Round up to nearest power of 2
 
         big_X_inputs: np.ndarray
         big_y_inputs: np.ndarray
