@@ -385,7 +385,7 @@ class SleepClassifier:
         main_input: layers.Input,
         n_layers: int = 2,
         base_filters: int = 4,
-        filters_multipler: int = 2,
+        filters_multiplier: int = 2,
         big_kernel: int = 15 * 4 + 1,
     ) -> layers.Layer:
         """Create the main path for short-term temporal context."""
@@ -398,7 +398,7 @@ class SleepClassifier:
                 filters=int(filters),
                 kernel_size=big_kernel,
             )
-            filters *= filters_multipler
+            filters *= filters_multiplier
 
         return main_branch
 
@@ -414,6 +414,8 @@ class SleepClassifier:
         )(x)
         y = layers.BatchNormalization()(y)
         y = layers.LeakyReLU(negative_slope=leaky_alpha)(y)
+
+        return y
 
 
 
