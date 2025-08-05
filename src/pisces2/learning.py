@@ -699,6 +699,41 @@ def main_pipeline(
     force_retrain: bool = False,  # If True, not skip training splits when cached results exist
 ):
     """Main pipeline execution for multiple datasets."""
+    # CUT: moved to Cache/Artifact object, but not complete
+    # Build output directory
+    if results_base_dir is None:
+        results_base_dir = Path(__file__).parent
+    if num_classes == 2:
+        results_dir = results_base_dir / "sleep_wake_results_multi"
+    else:
+        results_dir = results_base_dir / "sleep_stage_results_multi"
+    results_dir.mkdir(parents=True, exist_ok=True)
+
+
+    # Get run metadata
+    commit_hash = get_git_commit_hash()
+    dataset_names_combined = "+".join([ds.name for ds in datasets])
+
+    # Check for existing directories
+    existing_dirs = list(results_dir.glob(f"{dataset_names_combined}/*_{commit_hash}"))
+    if existing_dirs and not force_retrain:
+        # Extract the start time from the existing directory name
+        start_time = "_".join(existing_dirs[0].name.split("_")[:2])
+        print(f"FOUND EXISTING DIR, setting 'start_time' to existing name {start_time}")
+    else:
+        start_time = datetime.now().strftime("%Y-%m-%d_%H-%M")
+
+    run_metadata = {
+        "data_set_names": dataset_names_combined,
+        "commit_hash": commit_hash,
+        "start_time": start_time,
+    }
+
+    run_dir = results_dir / dataset_names_combined / f"{start_time}_{commit_hash}"
+    if feature_cache_dir is None:
+        feature_cache_dir = results_dir / dataset_names_combined / "all_features"
+    feature_cache_dir.mkdir(parents=True, exist_ok=True)
+    # CUT end
     classifier = sleep_classifier_class(
         datasets, output_dir=run_dir, run_metadata=run_metadata,
         feature_cache_dir=feature_cache_dir,
