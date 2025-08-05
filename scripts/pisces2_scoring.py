@@ -384,13 +384,15 @@ class SleepClassifier:
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
 
-        pre_output = SleepClassifier.tcn_block(
+        # pre_output = SleepClassifier.tcn_block(
+        #     combined,
+        #     filters=4,
+        #     kernel_size=5,
+        #     dilation_rate=1
+        # )
+        pre_output = SleepClassifier.attention_block(
             combined,
-            4,
-            kernel_size=5,
-            dilation_rate=1
         )
-
         # Polish the distribution with a final 1D conv
         final_filters = num_classes
         output = layers.Conv1D(
@@ -421,6 +423,24 @@ class SleepClassifier:
             residual = layers.Conv1D(filters, 1)(residual)
         
         return layers.Add()([x, residual])
+    
+    @staticmethod
+    def attention_block(x, num_heads=4, ff_filters=None, ff_kernel_size=1):
+        if ff_filters is None:
+            ff_filters = x.shape[-1] * 2
+        
+        # Multi-head attention
+        attention = layers.MultiHeadAttention(num_heads=num_heads, key_dim=x.shape[-1]//num_heads)
+        attn_out = attention(x, x)
+        x = layers.Add()([x, attn_out])
+        x = layers.LayerNormalization()(x)
+        
+        # Feed forward with optional wider kernels for local temporal patterns
+        ff = layers.Conv1D(ff_filters, kernel_size=ff_kernel_size, padding='same', activation='relu')(x)
+        ff = layers.Conv1D(x.shape[-1], kernel_size=ff_kernel_size, padding='same')(ff)
+        x = layers.Add()([x, ff])
+        x = layers.LayerNormalization()(x)
+        return x
 
     def leave_one_out_cv(
         self,
