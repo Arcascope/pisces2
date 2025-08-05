@@ -660,7 +660,6 @@ class SleepClassifier:
                     NUM_CLASSES * tf.cast(class_counts, tf.float32) + 1e-7
                 )
                 plearn.MaskedMetrics.focal_alpha = balanced_weights.numpy().tolist()
-                plearn.MaskedMetrics.focal_alpha[0] *= 9.0
             # always print the weights, to verify
             print("class weights (focal alpha):", plearn.MaskedMetrics.focal_alpha)
 
