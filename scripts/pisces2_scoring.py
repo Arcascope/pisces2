@@ -72,7 +72,7 @@ CLASS_WEIGHTS = [9.0] + [1.0] * max(NUM_CLASSES - 1, 1)
 # }[NUM_CLASSES]
 
 # if this is True, class weights are overwritten below with empirically determined values.
-BALANCE_WEIGHTS = True
+BALANCE_WEIGHTS = False
 # When N_CLASSES <= 2 and sleep class == 1, this is WASA95
 CLASS_TARGET_ACCS = {
     4: [0.95, 0.33, 0.33],
