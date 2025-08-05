@@ -63,7 +63,8 @@ CLASS_INFO = {
 }[NUM_CLASSES]
 
 # [wake_weight, ...sleep_weight(s)]
-CLASS_WEIGHTS = [9.0] + [1.0] * max(NUM_CLASSES - 1, 1)  
+# CLASS_WEIGHTS = [9.0] + [1.0] * max(NUM_CLASSES - 1, 1)  
+CLASS_WEIGHTS = [10.0, 0.1, 0.5]
 # {
 #     4: [9.0, 1.0, 1.0, 1.0],
 #     3: [1.0] * 3,
@@ -72,7 +73,7 @@ CLASS_WEIGHTS = [9.0] + [1.0] * max(NUM_CLASSES - 1, 1)
 # }[NUM_CLASSES]
 
 # if this is True, class weights are overwritten below with empirically determined values.
-BALANCE_WEIGHTS = True
+BALANCE_WEIGHTS = False
 # When N_CLASSES <= 2 and sleep class == 1, [0.95] equiv. to WASA95
 CLASS_TARGET_ACCS = {
     4: [0.95, 0.33, 0.33],
@@ -393,7 +394,7 @@ class SleepClassifier:
 
         pre_output = SleepClassifier.attention_block(
             combined,
-            num_heads=4,
+            num_heads=10,
         )
         # pre_output = combined
         # Polish the distribution with a final 1D conv
@@ -665,6 +666,7 @@ class SleepClassifier:
                     NUM_CLASSES * tf.cast(class_counts, tf.float32) + 1e-7
                 )
                 plearn.MaskedMetrics.focal_alpha = balanced_weights.numpy().tolist()
+                plearn.MaskedMetrics.focal_alpha[1] = 0.01
             # always print the weights, to verify
             print("class weights (focal alpha):", plearn.MaskedMetrics.focal_alpha)
 
