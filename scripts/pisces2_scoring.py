@@ -584,9 +584,23 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # Now perform leave-one-out CV
         for i in tqdm(range(len(big_X_inputs)), desc="Cross-validation"):
+            # Prepare train/test split
+            # Get test data
             test_subject = subject_ids[i]
-            test_key = test_subject
+            X_test: np.ndarray = big_X_inputs[i]
+            y_test: np.ndarray = big_y_inputs[i]
+            test_dataset: np.ndarray = dataset_array[i]
+            if "walch" not in test_dataset:
+                continue
 
+            # Get training data by stacking all subjects except test
+            train_indices = np.array(range(len(big_X_inputs))) != i
+            X_train: np.ndarray = big_X_inputs[train_indices]
+            y_train: np.ndarray = big_y_inputs[train_indices]
+            sets_train: np.ndarray = dataset_array[train_indices]
+
+
+            test_key = f"{test_dataset}_{test_subject}"
 
             # Check cache
             cache_file = self.cache_dir / f"cv_fold_{test_key}_minimal.pkl"
@@ -598,20 +612,6 @@ class SleepClassifier(plearn.LOOClassifier):
                 results.append(fold_result)
                 continue
 
-            # Prepare train/test split
-            train_indices = np.array(range(len(big_X_inputs))) != i
-
-            # Get training data by stacking all subjects except test
-            X_train: np.ndarray = big_X_inputs[train_indices]
-            y_train: np.ndarray = big_y_inputs[train_indices]
-            sets_train: np.ndarray = dataset_array[train_indices]
-
-            # Get test data
-            X_test: np.ndarray = big_X_inputs[i]
-            y_test: np.ndarray = big_y_inputs[i]
-            test_dataset: np.ndarray = dataset_array[i]
-            if "walch" not in test_dataset:
-                continue
             print(
                 f"\nLeaving out: (dataset: {test_dataset}, subject: {test_subject})"
             )
