@@ -349,10 +349,11 @@ class SleepClassifier:
 
         # Wide/dilated branch for long-term temporal context
         # 1
+        dilation = 2
         wide_branch = layers.Conv1D(
             BASE_FILT,
             kernel_size=big_kernel,
-            dilation_rate=2,
+            dilation_rate=dilation,
             padding="same",
             activation=None,
             kernel_regularizer=cls._regularizer(),
@@ -361,10 +362,11 @@ class SleepClassifier:
         wide_branch = layers.LeakyReLU()(wide_branch)
 
         # 2
+        dilation *= 2
         wide_branch = layers.Conv1D(
             2 * BASE_FILT,
             kernel_size=big_kernel,
-            dilation_rate=4,
+            dilation_rate=dilation,
             padding="same",
             activation=None,
             kernel_regularizer=cls._regularizer(),
@@ -372,16 +374,16 @@ class SleepClassifier:
         wide_branch = layers.BatchNormalization()(wide_branch)
         wide_branch = layers.LeakyReLU()(wide_branch)
 
-        # wide_branch = layers.Conv1D(
-        #     4 * BASE_FILT,
-        #     kernel_size=big_kernel,
-        #     dilation_rate=2,
-        #     padding="same",
-        #     activation=None,
-        #     kernel_regularizer=cls._regularizer(),
-        # )(wide_branch)
-        # wide_branch = layers.BatchNormalization()(wide_branch)
-        # wide_branch = layers.LeakyReLU()(wide_branch)
+        wide_branch = layers.Conv1D(
+            4 * BASE_FILT,
+            kernel_size=big_kernel,
+            dilation_rate=dilation,
+            padding="same",
+            activation=None,
+            kernel_regularizer=cls._regularizer(),
+        )(wide_branch)
+        wide_branch = layers.BatchNormalization()(wide_branch)
+        wide_branch = layers.LeakyReLU()(wide_branch)
 
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
