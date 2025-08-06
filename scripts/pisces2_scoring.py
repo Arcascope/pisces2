@@ -377,14 +377,14 @@ class SleepClassifier(plearn.LOOClassifier):
             n_layers=3,
             base_filters=main_filters,
             filters_multiplier=self.filters_multiplier,
-            big_kernel=self.kernel_width,
+            kernel_width=self.kernel_width,
         )
 
         wide_branch = self.create_wide_path(
             main_input,
             n_layers=3,
             base_filters=self.base_filters,
-            big_kernel=self.kernel_width,
+            kernel_width=self.kernel_width,
             base_dilation=dilation,
             dilation_multiplier=self.dilation_multiplier,
         )
@@ -392,12 +392,12 @@ class SleepClassifier(plearn.LOOClassifier):
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
 
-        # embedding = layers.Conv1D(256, kernel_size=1, padding="same", activation=None)(main_input)
-        pre_output = SleepClassifier.attention_block(
-            combined,
-            num_heads=2,
-        )
-        # pre_output = combined
+        # # embedding = layers.Conv1D(256, kernel_size=1, padding="same", activation=None)(main_input)
+        # pre_output = SleepClassifier.attention_block(
+        #     combined,
+        #     num_heads=2,
+        # )
+        pre_output = combined
         # Polish the distribution with a final 1D conv
         final_filters = self.num_classes
         output = layers.Conv1D(
@@ -417,9 +417,9 @@ class SleepClassifier(plearn.LOOClassifier):
     def create_wide_path(
         cls,
         main_input: layers.Input,
+        kernel_width: int,
         n_layers: int = 3,
         base_filters: int = 4,
-        big_kernel: int = 15 * 4 + 1,
         base_dilation: int = 2,
         dilation_multiplier: int = 2,
     ) -> layers.Layer:
@@ -433,7 +433,7 @@ class SleepClassifier(plearn.LOOClassifier):
             wide_branch = cls.conv1d_block(
                 x=wide_branch,
                 filters=int(filters),
-                kernel_size=big_kernel,
+                kernel_size=kernel_width,
                 dilation_rate=dilation,
             )
             dilation *= dilation_multiplier
@@ -444,10 +444,10 @@ class SleepClassifier(plearn.LOOClassifier):
     def create_main_path(
         cls,
         main_input: layers.Input,
+        kernel_width: int,
         n_layers: int = 2,
         base_filters: int = 4,
         filters_multiplier: int = 2,
-        big_kernel: int = 15 * 4 + 1,
     ) -> layers.Layer:
         """Create the main path for short-term temporal context."""
         filters = base_filters
@@ -457,14 +457,14 @@ class SleepClassifier(plearn.LOOClassifier):
             main_branch = cls.conv1d_block(
                 x=main_branch,
                 filters=int(filters),
-                kernel_size=big_kernel,
+                kernel_size=kernel_width,
             )
             filters *= filters_multiplier
 
         return main_branch
 
     @classmethod
-    def conv1d_block(cls, x, filters: int, kernel_size: int, dilation_rate: int = 1, leaky_alpha: float = 0.1):
+    def conv1d_block(cls, x, filters: int, kernel_size: int, dilation_rate: int = 1, leaky_alpha: float = 0.3):
         y = layers.Conv1D(
             filters,
             kernel_size=kernel_size,
