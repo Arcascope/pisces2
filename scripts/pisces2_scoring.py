@@ -794,17 +794,16 @@ class SleepClassifier(plearn.LOOClassifier):
                 y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1).numpy()
 
             if SLEEP_CLASS_TARGET_ACCS is not None:
-                accuracies = np.array(SLEEP_CLASS_TARGET_ACCS, dtype=np.float32)
-                thresholds = np.zeros_like(accuracies, dtype=np.float32)
+                thresholds = np.zeros(len(SLEEP_CLASS_TARGET_ACCS), dtype=np.float32)
                 # Find optimal threshold for each sleep accuracy point
                 sleep_proba = 1 - y_train_pred_proba[..., WAKE_CLASS]
                 not_i = y_train_from_test_set != WAKE_CLASS
-                for i in range(len(accuracies)):
+                for i in range(len(SLEEP_CLASS_TARGET_ACCS)):
                     thresholds[i] = pscore.ThresholdFinder.find_optimal_threshold_binary_search(
                         y_true=not_i,
                         y_pred=sleep_proba,
                         target_class=1,
-                        target_accuracy=accuracies[i],
+                        target_accuracy=SLEEP_CLASS_TARGET_ACCS[i],
                         from_logits=False,
                     )
                 
