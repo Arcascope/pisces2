@@ -385,7 +385,7 @@ class SleepClassifier(plearn.LOOClassifier):
         # Main processing path
         main_branch = self.create_main_path(
             main_input,
-            n_layers=1,
+            n_layers=2,
             base_filters=main_filters,
             filters_multiplier=self.filters_multiplier,
             kernel_width=self.kernel_width,
