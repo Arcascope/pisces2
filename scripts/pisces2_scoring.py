@@ -232,10 +232,13 @@ class SleepClassifier(plearn.LOOClassifier):
             # pad with zeros before + after
             pad_before = (max_X_len - X_seq.shape[0]) // 2
             pad_after = max_X_len - X_seq.shape[0] - pad_before
+            X_data_select = np.full_like(X_seq, True, dtype=bool)
             X_seq_padded = np.pad(X_seq, ((pad_before, pad_after), (0, 0)), mode="constant")
-        
+            # pad this boolean array with "False" entries, to show where we do NOT have data
+            X_data_select_padded = np.pad(X_data_select, ((pad_before, pad_after), (0, 0)), mode="constant", constant_values=False)
+
             big_X_inputs[i] = X_seq_padded
-            big_X_data_select[i, pad_before : pad_before + X_seq.shape[0], :] = True
+            big_X_data_select[i] = X_data_select_padded
 
             # find the same padding for y
             pad_before_y = (max_y_len - y_seq.shape[0]) // 2
@@ -250,9 +253,13 @@ class SleepClassifier(plearn.LOOClassifier):
             # Stack all sequences for this dataset
             dataset_X = big_X_inputs[select]
             dataset_not_padded = big_X_data_select[select]
+            dataset_to_normalize = dataset_X[dataset_not_padded]
+            dataset_to_normalize = dataset_to_normalize.reshape(-1, dataset_X.shape[-1])
             # Compute mean and std for this dataset
             eps = 0.05
-            max_X, min_X = np.quantile(dataset_X[dataset_not_padded], [1 - eps, eps], axis=0)
+            max_X, min_X = np.quantile(dataset_to_normalize, [1 - eps, eps], axis=0)
+            print(dataset_X.shape)
+            print(max_X, min_X)
             # Normalize each sequence
             dataset_X = (dataset_X - min_X) / (max_X - min_X + 1e-8)
             dataset_X = np.clip(dataset_X, 0.0, 1.0)  # Ensure values are in [0, 1]
