@@ -6,3 +6,4 @@ figures/*
 results/*
 !results/**/cv_results*.csv
 .pisces2/*
+.vscode/*

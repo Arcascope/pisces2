@@ -972,3 +972,20 @@ def run_multi_dataset_analysis(
     except Exception as e:
         print(f"Error during analysis: {e}")
         raise
+
+def keras_to_tflite(
+    model_path: Path,
+    save_path: Path,
+    ) -> None:
+    model = tf.keras.models.load_model(
+        model_path,
+        compile=False
+    )
+    converter = tf.lite.TFLiteConverter.from_keras_model(model)
+    converter.optimizations = [tf.lite.Optimize.DEFAULT]
+    # Supported types are important for matching .keras and .tflite model outputs
+    converter.target_spec.supported_types = [tf.float32] 
+    tflite_model = converter.convert()
+    with open(save_path, "wb") as f:
+        f.write(tflite_model)
+    print(f"Converted Keras model to TFLite and saved to {save_path}")
