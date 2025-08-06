@@ -75,7 +75,7 @@ CLASS_INFO = {
 # [wake_weight, ...sleep_weight(s)]
 wake_bias_weights = [10.0] + [1.0] * max(NUM_CLASSES - 1, 1)  
 CLASS_WEIGHTS = {
-    3: [10.0, 0.2, 0.2],
+    3: [10.0, 0.2, 1.0],
 }.get(NUM_CLASSES, wake_bias_weights)
 
 # When N_CLASSES <= 2 and sleep class == 1, [0.95] equiv. to WASA95
@@ -408,8 +408,8 @@ class SleepClassifier(plearn.LOOClassifier):
         #     combined,
         #     num_heads=2,
         # )
-        # pre_output = combined
-        pre_output = main_branch
+        pre_output = combined
+        # pre_output = main_branch
         # Polish the distribution with a final 1D conv
         final_filters = self.num_classes
         output = layers.Conv1D(
