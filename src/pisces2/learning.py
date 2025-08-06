@@ -543,13 +543,13 @@ def evaluate_predictions(
     sleep_threshold: float,
     sleep_class_label: int,
     wake_class_label: int,
+    num_classes: int,
     class_info: dict,
     from_logits: bool = True,
 ):
-    num_classes = len(class_info)
     class_names = list(class_info.values())
     y_pred = y_pred[0] if y_pred.shape[0] == 1 else y_pred
-    if num_classes == 2:
+    if num_classes == 1:
 
         # Binary classification
         # Convert to probabilities

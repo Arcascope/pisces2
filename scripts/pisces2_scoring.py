@@ -816,6 +816,7 @@ class SleepClassifier(plearn.LOOClassifier):
             # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
 
             print("Evaluating model on training data to find optimal thresholds...")
+            thresholds = [None] # hacky way to turn off threshold, just argmax
             y_train_pred, y_train_proba, metrics_train = plearn.evaluate_predictions(
                 y_test=y_train_from_test_set,
                 y_pred=y_train_pred_proba,
@@ -823,7 +824,8 @@ class SleepClassifier(plearn.LOOClassifier):
                 sleep_threshold=thresholds[0],
                 sleep_class_label=SLEEP_CLASS,
                 wake_class_label=WAKE_CLASS,
-                from_logits=False
+                from_logits=False,
+                num_classes=NUM_CLASSES,
             )
             plearn.print_metrics(metrics_train)
 
@@ -846,7 +848,8 @@ class SleepClassifier(plearn.LOOClassifier):
                 sleep_threshold=thresholds[0],
                 sleep_class_label=SLEEP_CLASS,
                 wake_class_label=WAKE_CLASS,
-                from_logits=False
+                from_logits=False,
+                num_classes=NUM_CLASSES,
             )
             plearn.print_metrics(metrics)
 
@@ -900,10 +903,18 @@ class SleepClassifier(plearn.LOOClassifier):
                 "subject_id": test_subject,
                 "test_dataset": test_dataset,
                 "train_dataset": datasets_combined,
-                "datasets_combined": datasets_combined,
                 "commit_hash": self.run_metadata["commit_hash"],
                 "run_start_time": self.run_metadata["start_time"],
                 **metrics,
+            }
+            row_data_training = {
+                "unique_key": f"{test_key}_train",
+                "subject_id": test_subject,
+                "test_dataset": f"{test_dataset}_train",
+                "train_dataset": datasets_combined,
+                "commit_hash": self.run_metadata["commit_hash"],
+                "run_start_time": self.run_metadata["start_time"],
+                **metrics_train,
             }
 
             # convert confusion matrix to list if it exists
@@ -932,6 +943,8 @@ class SleepClassifier(plearn.LOOClassifier):
             cache_file = self.cache_dir / f"cv_fold_{test_key}_minimal.pkl"
 
             results.append(row_data)
+            # spike in training metrics
+            results.append(row_data_training)
 
             # # Aggressive memory cleanup
             # del model
