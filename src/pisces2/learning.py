@@ -671,6 +671,10 @@ class LOOClassifierConfig:
     filters_multiplier: int = 2  # Filters multiplier for each layer
     adaptive_alpha_tuning: bool = False  # Whether to use adaptive alpha tuning
     balance_weights: bool = True # Whether to balance class weights
+    # these control which datasets to use for training/testing,
+    # allows you to do somethign like "train on set A, test on set B" or "train on set A + B, test only on set A"
+    training_sets: List[str] = None # controls which datasets to use for training; if None, use all datasets
+    testing_sets: List[str] = None # controls which datasets to use for testing; if None, use all datasets
 
 class LOOClassifier:
     """Base class for classifiers that implement leave-one-out cross-validation."""

@@ -33,7 +33,7 @@ BASE_DILATION = 2  # Base dilation rate for Conv1D layers
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
 ALPHA_TUNING = False
-NUM_CLASSES = 3
+NUM_CLASSES = 4
 
 
 # Global configuration
@@ -75,11 +75,12 @@ CLASS_INFO = {
 # [wake_weight, ...sleep_weight(s)]
 wake_bias_weights = [10.0] + [1.0] * max(NUM_CLASSES - 1, 1)  
 CLASS_WEIGHTS = {
+    4: [10.0, 0.2, 1.0, 1.0],
     3: [10.0, 0.2, 1.0],
 }.get(NUM_CLASSES, wake_bias_weights)
 
 # When N_CLASSES <= 2 and sleep class == 1, [0.95] equiv. to WASA95
-SLEEP_CLASS_TARGET_ACCS = [0.95, 0.93, 0.9, 0.6]
+SLEEP_CLASS_TARGET_ACCS = [0.93, 0.90, 0.85, 0.6]
 
 BASE_FREQUENCY = {
     "walch": 50.0,  # Hz
@@ -597,6 +598,8 @@ class SleepClassifier(plearn.LOOClassifier):
                                                                                 class_name=CLASS_NAMES[idx]))
         
         summary_model = self.create_model(input_shape=big_X_inputs[0].shape)
+        training_sets = self.config.training_sets
+        testing_sets = self.config.testing_sets
 
         # Now perform leave-one-out CV
         for i in tqdm(range(len(big_X_inputs)), desc="Cross-validation"):
@@ -606,7 +609,8 @@ class SleepClassifier(plearn.LOOClassifier):
             X_test: np.ndarray = big_X_inputs[i]
             y_test: np.ndarray = big_y_inputs[i]
             test_dataset: np.ndarray = dataset_array[i]
-            if "walch" not in test_dataset:
+            if testing_sets and not any([ts in test_dataset for ts in testing_sets]):
+                print(f"Skipping subject {test_subject} from dataset {test_dataset} as it's not in testing sets.")
                 continue
 
             # Get training data by stacking all subjects except test
@@ -614,6 +618,13 @@ class SleepClassifier(plearn.LOOClassifier):
             X_train: np.ndarray = big_X_inputs[train_indices]
             y_train: np.ndarray = big_y_inputs[train_indices]
             sets_train: np.ndarray = dataset_array[train_indices]
+
+            # filter out those training sets that are not in the training_sets list
+            if training_sets:
+                train_indices = np.isin(sets_train, training_sets)
+                X_train = X_train[train_indices]
+                y_train = y_train[train_indices]
+                sets_train = sets_train[train_indices]
 
 
             test_key = f"{test_dataset}_{test_subject}"
@@ -709,7 +720,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 epochs=epochs,
                 validation_split=0.2,
                 callbacks=callbacks,
-                verbose=1,
+                verbose=0,
             )
 
             if adaptive_alpha_tuning:
@@ -779,9 +790,13 @@ class SleepClassifier(plearn.LOOClassifier):
                 f"X_test\n\tmean: {np.mean(X_test, axis=0)}\n\tstd: {np.std(X_test, axis=0)}"
             )
 
-            set_select = sets_train == test_dataset
-            X_train_from_test_set = X_train[set_select]
-            y_train_from_test_set = y_train[set_select]
+            if test_dataset in training_sets:
+                set_select = sets_train == test_dataset
+                X_train_from_test_set = X_train[set_select]
+                y_train_from_test_set = y_train[set_select]
+            else:
+                X_train_from_test_set = X_train
+                y_train_from_test_set = y_train
             y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
             outputs_1d = y_train_pred_logits.shape[-1] == 1
             if outputs_1d:
@@ -940,7 +955,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
             results.append(row_data)
             # spike in training metrics
-            results.append(row_data_training)
+            # results.append(row_data_training)
 
             # # Aggressive memory cleanup
             # del model
@@ -1089,7 +1104,7 @@ if __name__ == "__main__":
     results_base_dir = pisces_dir / "results"
     dataset_configs = [
         ("walch_et_al", pisces_dir / "data/walch_et_al"),
-        # ("hf_disordered", pisces_dir / "data/hf_disordered"),
+        ("hf_disordered", pisces_dir / "data/hf_disordered"),
         # ("dreamt", pisces_dir / "data/dreamt"),
     ]
 
@@ -1135,6 +1150,8 @@ if __name__ == "__main__":
         filters_multiplier=2,  # Filters multiplier for each layer
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
+        training_sets=["walch_et_al"],  # Datasets to use for training
+        testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
     )
 
     # Run the multi-dataset analysis
