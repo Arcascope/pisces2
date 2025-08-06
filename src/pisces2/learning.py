@@ -1,6 +1,8 @@
 import os
 import json
 import sys
+from typing import List, Optional, Tuple
+from dataclasses import dataclass
 import numpy as np
 import tensorflow as tf
 from pathlib import Path
@@ -168,11 +170,6 @@ class MaskedMetrics:
             )
 
             return mean_loss
-
-import tensorflow as tf
-import numpy as np
-from typing import List, Optional, Tuple
-from dataclasses import dataclass
 
 @dataclass
 class AdaptiveFocalConfig:
@@ -802,7 +799,7 @@ def main_pipeline(
     MaskedMetrics.num_classes = config.num_classes
     MaskedMetrics.focal_alpha = config.focal_alpha
     cv_results = classifier.leave_one_out_cv(
-        all_features, epochs=500, batch=8, initial_lr=5e-4,
+        all_features, epochs=500, batch=8, initial_lr=5e-3,
     )
 
     summary_df = classifier.summarize_results(
