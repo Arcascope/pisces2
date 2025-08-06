@@ -255,6 +255,7 @@ class SleepClassifier(plearn.LOOClassifier):
             max_X, min_X = np.quantile(dataset_X[dataset_not_padded], [1 - eps, eps], axis=0)
             # Normalize each sequence
             dataset_X = (dataset_X - min_X) / (max_X - min_X + 1e-8)
+            dataset_X = np.clip(dataset_X, 0.0, 1.0)  # Ensure values are in [0, 1]
             big_X_inputs[select] = dataset_X
         
         return big_X_inputs, big_y_inputs, big_time, dataset_array
