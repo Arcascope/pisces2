@@ -33,7 +33,7 @@ BASE_DILATION = 2  # Base dilation rate for Conv1D layers
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
 ALPHA_TUNING = False
-NUM_CLASSES = 2  
+NUM_CLASSES = 3
 
 
 # Global configuration
@@ -73,14 +73,10 @@ CLASS_INFO = {
 }[NUM_CLASSES]
 
 # [wake_weight, ...sleep_weight(s)]
-CLASS_WEIGHTS = [10.0] + [1.0] * max(NUM_CLASSES - 1, 1)  
-# CLASS_WEIGHTS = [10.0, 0.1, 0.1, 0.1]
-# {
-#     4: [9.0, 1.0, 1.0, 1.0],
-#     3: [1.0] * 3,
-#     2: [9.0, 1.0],
-#     1: [9.0, 1.0],  # [wake_weight, sleep_weight] even though we only output sleep
-# }[NUM_CLASSES]
+wake_bias_weights = [10.0] + [1.0] * max(NUM_CLASSES - 1, 1)  
+CLASS_WEIGHTS = {
+    3: [10.0, 0.2, 0.2],
+}.get(NUM_CLASSES, wake_bias_weights)
 
 # When N_CLASSES <= 2 and sleep class == 1, [0.95] equiv. to WASA95
 CLASS_TARGET_ACCS = {
