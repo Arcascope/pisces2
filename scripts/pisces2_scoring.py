@@ -79,7 +79,7 @@ CLASS_WEIGHTS = {
 }.get(NUM_CLASSES, wake_bias_weights)
 
 # When N_CLASSES <= 2 and sleep class == 1, [0.95] equiv. to WASA95
-SLEEP_CLASS_TARGET_ACCS = [0.95, 0.93, 0.9, 0.6],
+SLEEP_CLASS_TARGET_ACCS = [0.95, 0.93, 0.9, 0.6]
 
 BASE_FREQUENCY = {
     "walch": 50.0,  # Hz
