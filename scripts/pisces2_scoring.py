@@ -204,31 +204,39 @@ class SleepClassifier(plearn.LOOClassifier):
         dataset_array = np.array(all_data_set_names)
 
         # Find maximum number of sequences
-        max_y = max([y.shape[0] for y in all_y_sequences])
-        max_X = max([x.shape[0] for x in all_X_sequences])
-        max_y = int(2 ** np.ceil(np.log2(max_y)))  # Round up to nearest power of 2
-        max_X = int(2 ** np.ceil(np.log2(max_X)))  # Round up to nearest power of 2
+        max_y_len = max([y.shape[0] for y in all_y_sequences])
+        max_X_len = max([x.shape[0] for x in all_X_sequences])
+        max_y_len = int(2 ** np.ceil(np.log2(max_y_len)))  # Round up to nearest power of 2
+        max_X_len = int(2 ** np.ceil(np.log2(max_X_len)))  # Round up to nearest power of 2
 
         big_X_inputs: np.ndarray
         big_y_inputs: np.ndarray
 
         # Create padded arrays
         big_X_inputs = np.zeros(
-            (len(all_X_sequences), max_X, all_X_sequences[0].shape[1]), dtype=np.float32
+            (len(all_X_sequences), max_X_len, all_X_sequences[0].shape[1]), dtype=np.float32
         )
         if NUM_CLASSES == 1:
-            big_y_inputs = np.full((len(all_X_sequences), max_y, 1), -1, dtype=np.int32)
+            big_y_inputs = np.full((len(all_X_sequences), max_y_len, 1), -1, dtype=np.int32)
         else:
-            big_y_inputs = np.full((len(all_X_sequences), max_y), -1, dtype=np.int32)
+            big_y_inputs = np.full((len(all_X_sequences), max_y_len), -1, dtype=np.int32)
         big_time = (
-            np.arange(max_X, dtype=np.float32) * feature_dt
+            np.arange(max_X_len, dtype=np.float32) * feature_dt
         )  # Time axis for each sequence
 
         # Fill arrays with actual data
         for i, (X_seq, y_seq) in enumerate(zip(all_X_sequences, all_y_sequences)):
-            big_X_inputs[i, : X_seq.shape[0]] = X_seq
-            big_y_inputs[i, : y_seq.shape[0]] = y_seq.astype(np.int32)
-        
+            # pad with zeros before + after
+            pad_before = (max_X_len - X_seq.shape[0]) // 2
+            pad_after = max_X_len - X_seq.shape[0] - pad_before
+            X_seq = np.pad(X_seq, ((pad_before, pad_after), (0, 0)), mode="constant")
+            big_X_inputs[i] = X_seq
+            # find the same padding for y
+            pad_before_y = (max_y_len - y_seq.shape[0]) // 2
+            pad_after_y = max_y_len - y_seq.shape[0] - pad_before_y
+            y_seq = np.pad(y_seq, (pad_before_y, pad_after_y), mode="constant", constant_values=-1)
+            big_y_inputs[i] = y_seq.astype(np.int32)
+
         # now do normalization by dataset
         unique_sets = np.unique(dataset_array)
         for dataset_name in unique_sets:
@@ -678,7 +686,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 keras.callbacks.ReduceLROnPlateau(
                     monitor=monitor_metric,
                     factor=0.8,
-                    patience=5,
+                    patience=15,
                     min_lr=1e-6,
                     verbose=0,
                     mode=metric_mode,
@@ -693,7 +701,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 epochs=epochs,
                 validation_split=0.2,
                 callbacks=callbacks,
-                verbose=0,
+                verbose=1,
             )
 
             if adaptive_alpha_tuning:
@@ -794,13 +802,6 @@ class SleepClassifier(plearn.LOOClassifier):
             print(f"Optimal thresholds from {test_dataset}: {thresholds.tolist()}")
             # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
 
-            # oacc, cacc = optimal_threshold.evaluate(
-            #     y_true=y_train_from_test_set,
-            #     y_pred=y_train_pred_proba)
-            # print(f"Optimal threshold evaluation ON TRAINING DATA matching eval set")
-            # print(f"Overall: {oacc.numpy():.4f}")
-            # for i in range(NUM_CLASSES):
-            #     print(f"{CLASS_INFO[i]}: {cacc[i].numpy():.4f}")
             print("Evaluating model on training data to find optimal thresholds...")
             y_train_pred, y_train_proba, metrics_train = plearn.evaluate_predictions(
                 y_test=y_train_from_test_set,
