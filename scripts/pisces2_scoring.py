@@ -407,7 +407,7 @@ class SleepClassifier(plearn.LOOClassifier):
         # # embedding = layers.Conv1D(256, kernel_size=1, padding="same", activation=None)(main_input)
         pre_output = SleepClassifier.attention_block(
             combined,
-            num_heads=4,
+            num_heads=6,
         )
         # pre_output = combined
         # pre_output = main_branch
