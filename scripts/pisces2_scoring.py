@@ -404,11 +404,11 @@ class SleepClassifier(plearn.LOOClassifier):
         combined = layers.Concatenate()([main_branch, wide_branch])
 
         # # embedding = layers.Conv1D(256, kernel_size=1, padding="same", activation=None)(main_input)
-        # pre_output = SleepClassifier.attention_block(
-        #     combined,
-        #     num_heads=2,
-        # )
-        pre_output = combined
+        pre_output = SleepClassifier.attention_block(
+            combined,
+            num_heads=4,
+        )
+        # pre_output = combined
         # pre_output = main_branch
         # Polish the distribution with a final 1D conv
         final_filters = self.num_classes
