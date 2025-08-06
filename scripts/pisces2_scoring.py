@@ -31,7 +31,7 @@ KERNEL_WIDTH = 15 * 4 + 1  # 15 minutes, 0.25 minutes per step
 BASE_FILTERS = 4 # Base number of filters for Conv1D layers
 BASE_DILATION = 2  # Base dilation rate for Conv1D layers
 # if this is True, class weights are overwritten below with empirically determined values.
-BALANCE_WEIGHTS = True
+BALANCE_WEIGHTS = False
 ALPHA_TUNING = False
 NUM_CLASSES = 3  
 
@@ -73,8 +73,8 @@ CLASS_INFO = {
 }[NUM_CLASSES]
 
 # [wake_weight, ...sleep_weight(s)]
-# CLASS_WEIGHTS = [9.0] + [1.0] * max(NUM_CLASSES - 1, 1)  
-CLASS_WEIGHTS = [10.0, 0.1, 0.5]
+CLASS_WEIGHTS = [10.0] + [1.0] * max(NUM_CLASSES - 1, 1)  
+# CLASS_WEIGHTS = [10.0, 0.1, 0.1, 0.1]
 # {
 #     4: [9.0, 1.0, 1.0, 1.0],
 #     3: [1.0] * 3,
@@ -463,7 +463,7 @@ class SleepClassifier(plearn.LOOClassifier):
         return main_branch
 
     @classmethod
-    def conv1d_block(cls, x, filters: int, kernel_size: int, dilation_rate: int = 1, leaky_alpha: float = 0.3):
+    def conv1d_block(cls, x, filters: int, kernel_size: int, dilation_rate: int = 1):
         y = layers.Conv1D(
             filters,
             kernel_size=kernel_size,
@@ -473,7 +473,7 @@ class SleepClassifier(plearn.LOOClassifier):
             kernel_regularizer=cls._regularizer(),
         )(x)
         y = layers.BatchNormalization()(y)
-        y = layers.LeakyReLU(negative_slope=leaky_alpha)(y)
+        y = layers.LeakyReLU()(y)
 
         return y
 
@@ -858,16 +858,16 @@ class SleepClassifier(plearn.LOOClassifier):
                 accel_df[TIMESTAMP_COL] /= 1000  # Convert to seconds if needed
             try:
                 plotting.plot_subject_results(
-                    test_subject,
-                    accel_df,
-                    test_features,
+                    subject_id=test_subject,
+                    accel_df=None, # comment out for now, it's not aligned with the time-centered features
+                    features=test_features,
                     # trim the data to test_features;
                     # this might do nothing, or it
                     # might cut off the padding added
                     # to the end of this subject.
-                    big_time[: len(test_features)],
-                    y_pred_prob[: len(test_features)],
-                    y_test[: len(test_features)],
+                    feature_times=big_time[: len(test_features)],
+                    y_pred_prob=y_pred_prob[: len(test_features)],
+                    true_psg=y_test[: len(test_features)],
                     y_pred_class=y_pred_class[: len(test_features)],
                     num_classes=NUM_CLASSES,
                     class_names=CLASS_NAMES,
