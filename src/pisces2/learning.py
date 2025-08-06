@@ -2,6 +2,7 @@ import os
 import json
 import numpy as np
 import tensorflow as tf
+import keras
 from pathlib import Path
 from datetime import datetime
 from typing import List, Tuple, Dict
@@ -467,7 +468,7 @@ def keras_to_tflite(
     model_path: Path,
     save_path: Path,
     ) -> None:
-    model = tf.keras.models.load_model(
+    model = keras.models.load_model(
         model_path,
         compile=False
     )
