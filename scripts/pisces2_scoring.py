@@ -79,13 +79,7 @@ CLASS_WEIGHTS = {
 }.get(NUM_CLASSES, wake_bias_weights)
 
 # When N_CLASSES <= 2 and sleep class == 1, [0.95] equiv. to WASA95
-CLASS_TARGET_ACCS = None
-# {
-#     4: [0.95, 0.33, 0.33],
-#     3: [0.95, 0.5],
-#     2: [0.95],
-#     1: [0.95]  # Wake accuracy target (sleep threshold will be derived)
-# }[NUM_CLASSES]
+SLEEP_CLASS_TARGET_ACCS = [0.95, 0.93, 0.9, 0.6],
 
 BASE_FREQUENCY = {
     "walch": 50.0,  # Hz
@@ -799,16 +793,16 @@ class SleepClassifier(plearn.LOOClassifier):
             else:
                 y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1).numpy()
 
-            if CLASS_TARGET_ACCS is not None:
-                accuracies = np.array(CLASS_TARGET_ACCS, dtype=np.float32)
+            if SLEEP_CLASS_TARGET_ACCS is not None:
+                accuracies = np.array(SLEEP_CLASS_TARGET_ACCS, dtype=np.float32)
                 thresholds = np.zeros_like(accuracies, dtype=np.float32)
+                # Find optimal threshold for each sleep accuracy point
+                sleep_proba = 1 - y_train_pred_proba[..., WAKE_CLASS]
+                not_i = y_train_from_test_set != WAKE_CLASS
                 for i in range(len(accuracies)):
-                    # i = 0: wake vs sleep
-                    not_i = y_train_from_test_set != i
-                    pred_not_i = 1 - y_train_pred_proba[..., i]
                     thresholds[i] = pscore.ThresholdFinder.find_optimal_threshold_binary_search(
                         y_true=not_i,
-                        y_pred=pred_not_i,
+                        y_pred=sleep_proba,
                         target_class=1,
                         target_accuracy=accuracies[i],
                         from_logits=False,
