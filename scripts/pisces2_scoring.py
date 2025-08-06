@@ -816,7 +816,7 @@ class SleepClassifier(plearn.LOOClassifier):
             # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
 
             print("Evaluating model on training data to find optimal thresholds...")
-            thresholds = [None] # hacky way to turn off threshold, just argmax
+            # thresholds = [None] # hacky way to turn off threshold, just argmax
             y_train_pred, y_train_proba, metrics_train = plearn.evaluate_predictions(
                 y_test=y_train_from_test_set,
                 y_pred=y_train_pred_proba,
