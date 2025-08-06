@@ -33,7 +33,7 @@ BASE_DILATION = 2  # Base dilation rate for Conv1D layers
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
 ALPHA_TUNING = False
-NUM_CLASSES = 3  
+NUM_CLASSES = 2  
 
 
 # Global configuration
@@ -373,7 +373,7 @@ class SleepClassifier(plearn.LOOClassifier):
         # Main processing path
         main_branch = self.create_main_path(
             main_input,
-            n_layers=4,
+            n_layers=1,
             base_filters=main_filters,
             filters_multiplier=self.filters_multiplier,
             kernel_width=self.kernel_width,
@@ -396,7 +396,8 @@ class SleepClassifier(plearn.LOOClassifier):
         #     combined,
         #     num_heads=2,
         # )
-        pre_output = combined
+        # pre_output = combined
+        pre_output = main_branch
         # Polish the distribution with a final 1D conv
         final_filters = self.num_classes
         output = layers.Conv1D(
