@@ -21,7 +21,7 @@ class MaskedMetrics:
     num_classes: int = 2
 
     @staticmethod
-    def get_class_accuracy(class_idx):
+    def get_class_accuracy(class_idx, class_name=None):
         """Compute accuracy for a specific class ignoring -1 labels."""
 
         def class_accuracy(y_true, y_pred_logits):
@@ -36,7 +36,8 @@ class MaskedMetrics:
             num_valid = tf.reduce_sum(true_class)
             return tf.reduce_sum(masked_correct) / num_valid
 
-        class_accuracy.__name__ = f"{class_idx}_{PSG_CLASS_TO_NAME[class_idx]}_acc"
+        class_name = PSG_CLASS_TO_NAME[class_idx] if class_name is None else class_name
+        class_accuracy.__name__ = f"{class_idx}_{class_name}_acc"
         return class_accuracy
 
     @staticmethod

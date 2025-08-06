@@ -264,6 +264,7 @@ class SleepClassifier(plearn.LOOClassifier):
             dataset_X = (dataset_X - min_X) / (max_X - min_X + 1e-8)
             dataset_X = np.clip(dataset_X, 0.0, 1.0)  # Ensure values are in [0, 1]
             big_X_inputs[select] = dataset_X
+            big_X_inputs[select][~dataset_not_padded] = 0.0  # Set padded values to 0
         
         return big_X_inputs, big_y_inputs, big_time, dataset_array
 
@@ -601,7 +602,8 @@ class SleepClassifier(plearn.LOOClassifier):
         if NUM_CLASSES > 1:
             # Add per-class accuracy metrics for multi-class
             for idx in range(NUM_CLASSES):
-                training_metrics.append(plearn.MaskedMetrics.get_class_accuracy(idx))
+                training_metrics.append(plearn.MaskedMetrics.get_class_accuracy(idx,
+                                                                                class_name=CLASS_NAMES[idx]))
         
         summary_model = self.create_model(input_shape=big_X_inputs[0].shape)
 
