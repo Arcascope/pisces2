@@ -79,12 +79,13 @@ CLASS_WEIGHTS = {
 }.get(NUM_CLASSES, wake_bias_weights)
 
 # When N_CLASSES <= 2 and sleep class == 1, [0.95] equiv. to WASA95
-CLASS_TARGET_ACCS = {
-    4: [0.95, 0.33, 0.33],
-    3: [0.95, 0.5],
-    2: [0.95],
-    1: [0.95]  # Wake accuracy target (sleep threshold will be derived)
-}[NUM_CLASSES]
+CLASS_TARGET_ACCS = None
+# {
+#     4: [0.95, 0.33, 0.33],
+#     3: [0.95, 0.5],
+#     2: [0.95],
+#     1: [0.95]  # Wake accuracy target (sleep threshold will be derived)
+# }[NUM_CLASSES]
 
 BASE_FREQUENCY = {
     "walch": 50.0,  # Hz
@@ -798,25 +799,27 @@ class SleepClassifier(plearn.LOOClassifier):
             else:
                 y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1).numpy()
 
-            accuracies = np.array(CLASS_TARGET_ACCS, dtype=np.float32)
-            thresholds = np.zeros_like(accuracies, dtype=np.float32)
-            for i in range(len(accuracies)):
-                # i = 0: wake vs sleep
-                not_i = y_train_from_test_set != i
-                pred_not_i = 1 - y_train_pred_proba[..., i]
-                thresholds[i] = pscore.ThresholdFinder.find_optimal_threshold_binary_search(
-                    y_true=not_i,
-                    y_pred=pred_not_i,
-                    target_class=1,
-                    target_accuracy=accuracies[i],
-                    from_logits=False,
-                )
+            if CLASS_TARGET_ACCS is not None:
+                accuracies = np.array(CLASS_TARGET_ACCS, dtype=np.float32)
+                thresholds = np.zeros_like(accuracies, dtype=np.float32)
+                for i in range(len(accuracies)):
+                    # i = 0: wake vs sleep
+                    not_i = y_train_from_test_set != i
+                    pred_not_i = 1 - y_train_pred_proba[..., i]
+                    thresholds[i] = pscore.ThresholdFinder.find_optimal_threshold_binary_search(
+                        y_true=not_i,
+                        y_pred=pred_not_i,
+                        target_class=1,
+                        target_accuracy=accuracies[i],
+                        from_logits=False,
+                    )
                 
-            print(f"Optimal thresholds from {test_dataset}: {thresholds.tolist()}")
+                print(f"Optimal thresholds from {test_dataset}: {thresholds.tolist()}")
+            else:
+                thresholds = [None]# hacky way to turn off threshold, just argmax
             # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
 
             print("Evaluating model on training data to find optimal thresholds...")
-            # thresholds = [None] # hacky way to turn off threshold, just argmax
             y_train_pred, y_train_proba, metrics_train = plearn.evaluate_predictions(
                 y_test=y_train_from_test_set,
                 y_pred=y_train_pred_proba,
