@@ -28,10 +28,10 @@ from pisces2.constants import TIMESTAMP_COL
 
 # configuration
 KERNEL_WIDTH = 15 * 4 + 1  # 15 minutes, 0.25 minutes per step
-BASE_FILTERS = 128  # Base number of filters for Conv1D layers
+BASE_FILTERS = 16  # Base number of filters for Conv1D layers
 BASE_DILATION = 2  # Base dilation rate for Conv1D layers
 # if this is True, class weights are overwritten below with empirically determined values.
-BALANCE_WEIGHTS = False
+BALANCE_WEIGHTS = True
 ALPHA_TUNING = False
 NUM_CLASSES = 3  
 
@@ -366,7 +366,7 @@ class SleepClassifier(plearn.LOOClassifier):
         # Main processing path
         main_branch = self.create_main_path(
             main_input,
-            n_layers=1,
+            n_layers=3,
             base_filters=main_filters,
             filters_multiplier=self.filters_multiplier,
             big_kernel=self.kernel_width,
@@ -374,7 +374,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         wide_branch = self.create_wide_path(
             main_input,
-            n_layers=1,
+            n_layers=3,
             base_filters=self.base_filters,
             big_kernel=self.kernel_width,
             base_dilation=dilation,
@@ -387,7 +387,7 @@ class SleepClassifier(plearn.LOOClassifier):
         # embedding = layers.Conv1D(256, kernel_size=1, padding="same", activation=None)(main_input)
         pre_output = SleepClassifier.attention_block(
             combined,
-            num_heads=16,
+            num_heads=4,
         )
         # pre_output = combined
         # Polish the distribution with a final 1D conv
@@ -883,12 +883,13 @@ class SleepClassifier(plearn.LOOClassifier):
             datasets_combined = "+".join([ds.name for ds in self.datasets])
             row_data = {
                 "unique_key": test_key,
-                "dataset": test_dataset,
-                "subject": test_subject,
-                **metrics,
+                "subject_id": test_subject,
+                "test_dataset": test_dataset,
+                "train_dataset": datasets_combined,
                 "datasets_combined": datasets_combined,
                 "commit_hash": self.run_metadata["commit_hash"],
                 "run_start_time": self.run_metadata["start_time"],
+                **metrics,
             }
 
             # convert confusion matrix to list if it exists
@@ -904,6 +905,9 @@ class SleepClassifier(plearn.LOOClassifier):
             # Write row to CSV using csv.DictWriter
             with open(csv_path, "a", newline="") as f:
                 fieldnames = list(row_data.keys())
+                if "confusion_matrix" in fieldnames:
+                    fieldnames.remove("confusion_matrix")
+                    row_data.pop("confusion_matrix", None)  # Remove it from row_data
                 writer = csv.DictWriter(f, fieldnames=fieldnames)
                 # Write header only if file is empty
                 if f.tell() == 0:
@@ -947,9 +951,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
     def summarize_results(self, cv_results, hist_path=None, cm_path=None):
         """Summarize cross-validation results with dataset breakdown."""
-        all_metrics = [
-            {**r["metrics"], "test_dataset": r.get("test_dataset")} for r in cv_results
-        ]
+        all_metrics = cv_results
 
         # Plot performance histograms
         hist_path = (

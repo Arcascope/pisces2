@@ -843,7 +843,7 @@ class LOOSplitArtifacts:
         else:
             start_time = datetime.now().strftime("%Y-%m-%d_%H-%M")
 
-        run_metadata = {
+        self.run_metadata = {
             "data_set_names": dataset_names_combined,
             "commit_hash": commit_hash,
             "start_time": start_time,
