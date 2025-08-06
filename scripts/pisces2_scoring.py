@@ -255,7 +255,6 @@ class SleepClassifier(plearn.LOOClassifier):
     def extract_all_features_multi_dataset(
         self,
         dataset_ignore_ids: Dict[str, List[str]] = None,
-        cache_dir=None,  # Deprecated - will use self.features_cache_dir instead
         sleep_class_label: int = None,
     ) -> Dict[str, pds.MotionExtraction]:
         """Extract features for all subjects from all datasets."""
@@ -374,7 +373,7 @@ class SleepClassifier(plearn.LOOClassifier):
         # Main processing path
         main_branch = self.create_main_path(
             main_input,
-            n_layers=3,
+            n_layers=4,
             base_filters=main_filters,
             filters_multiplier=self.filters_multiplier,
             kernel_width=self.kernel_width,
@@ -382,7 +381,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         wide_branch = self.create_wide_path(
             main_input,
-            n_layers=3,
+            n_layers=2,
             base_filters=self.base_filters,
             kernel_width=self.kernel_width,
             base_dilation=dilation,
@@ -402,7 +401,7 @@ class SleepClassifier(plearn.LOOClassifier):
         final_filters = self.num_classes
         output = layers.Conv1D(
             final_filters,
-            kernel_size=1,
+            kernel_size=5,
             padding="same",
             activation=None,
             kernel_regularizer=self._regularizer(),
