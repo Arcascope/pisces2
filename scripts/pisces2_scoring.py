@@ -28,7 +28,7 @@ from pisces2.constants import TIMESTAMP_COL
 
 # configuration
 KERNEL_WIDTH = 15 * 4 + 1  # 15 minutes, 0.25 minutes per step
-BASE_FILTERS = 16  # Base number of filters for Conv1D layers
+BASE_FILTERS = 4 # Base number of filters for Conv1D layers
 BASE_DILATION = 2  # Base dilation rate for Conv1D layers
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = True
@@ -387,7 +387,7 @@ class SleepClassifier(plearn.LOOClassifier):
         # embedding = layers.Conv1D(256, kernel_size=1, padding="same", activation=None)(main_input)
         pre_output = SleepClassifier.attention_block(
             combined,
-            num_heads=4,
+            num_heads=2,
         )
         # pre_output = combined
         # Polish the distribution with a final 1D conv
@@ -1030,12 +1030,10 @@ class SleepClassifier(plearn.LOOClassifier):
         print("-" * 50)
 
         # Group results by dataset
-        dataset_results = {}
+        dataset_results = defaultdict(list)
         for result in cv_results:
             dataset = result["test_dataset"]
-            if dataset not in dataset_results:
-                dataset_results[dataset] = []
-            dataset_results[dataset].append(result["metrics"])
+            dataset_results[dataset].append(result)
 
         # Print statistics for each dataset
         for dataset_name, dataset_metrics in dataset_results.items():
