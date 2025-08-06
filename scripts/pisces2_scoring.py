@@ -877,6 +877,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 "fpr": fpr,
                 "tpr": tpr,
                 "thresholds": thresholds,
+                "test_dataset": test_dataset,
             }
 
             # Save the model
