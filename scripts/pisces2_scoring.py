@@ -216,6 +216,9 @@ class SleepClassifier(plearn.LOOClassifier):
         big_X_inputs = np.zeros(
             (len(all_X_sequences), max_X_len, all_X_sequences[0].shape[1]), dtype=np.float32
         )
+        # used to be able to select the values that are actually from data, versus padded to fit a fixed-size input
+        # starts out all "False" because by default we assume it's padding. When processing, we will set the True where data is present
+        big_X_data_select = np.full_like(big_X_inputs, False, dtype=bool)
         if NUM_CLASSES == 1:
             big_y_inputs = np.full((len(all_X_sequences), max_y_len, 1), -1, dtype=np.int32)
         else:
@@ -229,13 +232,16 @@ class SleepClassifier(plearn.LOOClassifier):
             # pad with zeros before + after
             pad_before = (max_X_len - X_seq.shape[0]) // 2
             pad_after = max_X_len - X_seq.shape[0] - pad_before
-            X_seq = np.pad(X_seq, ((pad_before, pad_after), (0, 0)), mode="constant")
-            big_X_inputs[i] = X_seq
+            X_seq_padded = np.pad(X_seq, ((pad_before, pad_after), (0, 0)), mode="constant")
+        
+            big_X_inputs[i] = X_seq_padded
+            big_X_data_select[i, pad_before : pad_before + X_seq.shape[0], :] = True
+
             # find the same padding for y
             pad_before_y = (max_y_len - y_seq.shape[0]) // 2
             pad_after_y = max_y_len - y_seq.shape[0] - pad_before_y
-            y_seq = np.pad(y_seq, (pad_before_y, pad_after_y), mode="constant", constant_values=-1)
-            big_y_inputs[i] = y_seq.astype(np.int32)
+            y_seq_padded = np.pad(y_seq, (pad_before_y, pad_after_y), mode="constant", constant_values=-1)
+            big_y_inputs[i] = y_seq_padded.astype(np.int32)
 
         # now do normalization by dataset
         unique_sets = np.unique(dataset_array)
@@ -243,9 +249,10 @@ class SleepClassifier(plearn.LOOClassifier):
             select = dataset_array == dataset_name
             # Stack all sequences for this dataset
             dataset_X = big_X_inputs[select]
+            dataset_not_padded = big_X_data_select[select]
             # Compute mean and std for this dataset
             eps = 0.05
-            max_X, min_X = np.quantile(dataset_X, [1 - eps, eps], axis=0)
+            max_X, min_X = np.quantile(dataset_X[dataset_not_padded], [1 - eps, eps], axis=0)
             # Normalize each sequence
             dataset_X = (dataset_X - min_X) / (max_X - min_X + 1e-8)
             big_X_inputs[select] = dataset_X
@@ -344,8 +351,8 @@ class SleepClassifier(plearn.LOOClassifier):
     @classmethod
     def _regularizer(cls):
         """Return a regularizer for Conv1D layers."""
-        # return cls._l1reg()
-        return cls._l1l2reg()
+        return cls._l1reg()
+        # return cls._l1l2reg()
     
     @classmethod
     def _l1reg(cls):
