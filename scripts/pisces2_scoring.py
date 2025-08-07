@@ -339,6 +339,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
                     # Extract features
                     extraction = pds.extract_motion(
+                        # UNDO: downsample 5x
                         raw_accelerometer_data=raw_accelerometer_data[::5],
                         raw_psg_data=raw_psg_data,
                         resampling_frequency=get_base_freq(dataset_name),
@@ -519,7 +520,7 @@ class SleepClassifier(plearn.LOOClassifier):
             num_heads=num_heads, key_dim=x.shape[-1] // num_heads
         )
         attn_out = attention(x, x)
-        x = layers.Add()([x, attn_out])
+        x = layers.Add(name="attn_add_0")([x, attn_out])
         x = layers.LayerNormalization()(x)
 
         # Feed forward with optional wider kernels for local temporal patterns
@@ -527,7 +528,7 @@ class SleepClassifier(plearn.LOOClassifier):
                            name=f"attn_c1")(x)
         ff = layers.Conv1D(x.shape[-1], kernel_size=ff_kernel_size, padding='same',
                            name=f"attn_c2")(ff)
-        x = layers.Add(name="attn_+")([x, ff])
+        x = layers.Add(name="attn_add_1")([x, ff])
         x = layers.LayerNormalization(name=f"attn_ln")(x)
         return x
 
@@ -944,7 +945,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
             plt.close("all")
 
-            datasets_combined = "+".join([ds.name for ds in self.datasets])
+            datasets_combined = "+".join([ds.name for ds in self.train_datasets])
             row_data = {
                 "unique_key": test_key,
                 "subject_id": test_subject,
@@ -1352,7 +1353,7 @@ if __name__ == "__main__":
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
         training_sets=["walch_et_al"],  # Datasets to use for training
-        testing_sets=["walch_et_al"],  # Datasets to use for testing
+        testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
     )
 
     # c = SleepClassifier(datasets=[], output_dir=".", run_metadata={}, feature_cache_dir=".", config=classifier_config)
