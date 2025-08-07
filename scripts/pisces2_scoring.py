@@ -1,14 +1,12 @@
 import os
 import csv
 from dataclasses import dataclass
+from typing import Optional
 
-from pisces2.scoring import ThresholdFinder
 from collections import defaultdict
-from datetime import datetime
 import os
 import pickle
 from pathlib import Path
-import subprocess
 from typing import Dict, List, Tuple
 import pandas as pd
 import numpy as np
@@ -20,6 +18,10 @@ import sklearn.metrics
 import keras
 from keras import layers
 import tensorflow as tf
+import matplotlib.pyplot as plt
+import numpy as np
+from scipy.interpolate import interp1d
+import seaborn as sns
 
 import pisces2.data_sets as pds
 import pisces2.learning as plearn
@@ -29,7 +31,7 @@ from pisces2.constants import TIMESTAMP_COL
 
 # configuration
 KERNEL_WIDTH = 15 * 4 + 1  # 15 minutes, 0.25 minutes per step
-BASE_FILTERS = 4 # Base number of filters for Conv1D layers
+BASE_FILTERS = 4  # Base number of filters for Conv1D layers
 BASE_DILATION = 2  # Base dilation rate for Conv1D layers
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
@@ -40,8 +42,8 @@ NUM_CLASSES = 4
 # Global configuration
 WAKE_CLASS = 0
 SLEEP_CLASS = 1 - WAKE_CLASS
-# 1 for binary (sleep logits only), 
-# 2 for binary (wake+sleep probs), 
+# 1 for binary (sleep logits only),
+# 2 for binary (wake+sleep probs),
 # 3 for wake-NREM-REM,
 # 4 for full stages
 CLASS_NAMES = {
@@ -74,7 +76,7 @@ CLASS_INFO = {
 }[NUM_CLASSES]
 
 # [wake_weight, ...sleep_weight(s)]
-wake_bias_weights = [10.0] + [1.0] * max(NUM_CLASSES - 1, 1)  
+wake_bias_weights = [10.0] + [1.0] * max(NUM_CLASSES - 1, 1)
 CLASS_WEIGHTS = {
     4: [10.0, 0.2, 1.0, 1.0],
     3: [10.0, 0.2, 1.0],
@@ -119,6 +121,7 @@ def get_acc_g_factor(data_set_name):
         if key in data_set_name:
             return ACC_G[key]
 
+
 def prepare_io(
     all_X_sequences: List[np.ndarray],
     all_y_sequences: List[np.ndarray],
@@ -157,6 +160,7 @@ def prepare_io(
 
     return X, y, dt
 
+
 @dataclass
 class ModelXY:
     X: np.ndarray
@@ -165,13 +169,11 @@ class ModelXY:
     data_set_name: str | None = None
 
 
-
 class SleepClassifier(plearn.LOOClassifier):
 
     def prepare_io(
-            self,
-            all_sequences_by_source: List[ModelXY]
-            ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        self, all_sequences_by_source: List[ModelXY]
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Prepare input/output arrays from sequences grouped by source dataset."""
         all_X_sequences = []
         all_y_sequences = []
@@ -192,30 +194,39 @@ class SleepClassifier(plearn.LOOClassifier):
             all_X_sequences.append(X_seq)
             all_y_sequences.append(y_seq)
             all_data_set_names.append(dataset_name)
-        
+
         # Convert to numpy arrays
         dataset_array = np.array(all_data_set_names)
 
         # Find maximum number of sequences
         max_y_len = max([y.shape[0] for y in all_y_sequences])
         max_X_len = max([x.shape[0] for x in all_X_sequences])
-        max_y_len = int(2 ** np.ceil(np.log2(max_y_len)))  # Round up to nearest power of 2
-        max_X_len = int(2 ** np.ceil(np.log2(max_X_len)))  # Round up to nearest power of 2
+        max_y_len = int(
+            2 ** np.ceil(np.log2(max_y_len))
+        )  # Round up to nearest power of 2
+        max_X_len = int(
+            2 ** np.ceil(np.log2(max_X_len))
+        )  # Round up to nearest power of 2
 
         big_X_inputs: np.ndarray
         big_y_inputs: np.ndarray
 
         # Create padded arrays
         big_X_inputs = np.zeros(
-            (len(all_X_sequences), max_X_len, all_X_sequences[0].shape[1]), dtype=np.float32
+            (len(all_X_sequences), max_X_len, all_X_sequences[0].shape[1]),
+            dtype=np.float32,
         )
         # used to be able to select the values that are actually from data, versus padded to fit a fixed-size input
         # starts out all "False" because by default we assume it's padding. When processing, we will set the True where data is present
         big_X_data_select = np.full_like(big_X_inputs, False, dtype=bool)
         if NUM_CLASSES == 1:
-            big_y_inputs = np.full((len(all_X_sequences), max_y_len, 1), -1, dtype=np.int32)
+            big_y_inputs = np.full(
+                (len(all_X_sequences), max_y_len, 1), -1, dtype=np.int32
+            )
         else:
-            big_y_inputs = np.full((len(all_X_sequences), max_y_len), -1, dtype=np.int32)
+            big_y_inputs = np.full(
+                (len(all_X_sequences), max_y_len), -1, dtype=np.int32
+            )
         big_time = (
             np.arange(max_X_len, dtype=np.float32) * feature_dt
         )  # Time axis for each sequence
@@ -226,9 +237,16 @@ class SleepClassifier(plearn.LOOClassifier):
             pad_before = (max_X_len - X_seq.shape[0]) // 2
             pad_after = max_X_len - X_seq.shape[0] - pad_before
             X_data_select = np.full_like(X_seq, True, dtype=bool)
-            X_seq_padded = np.pad(X_seq, ((pad_before, pad_after), (0, 0)), mode="constant")
+            X_seq_padded = np.pad(
+                X_seq, ((pad_before, pad_after), (0, 0)), mode="constant"
+            )
             # pad this boolean array with "False" entries, to show where we do NOT have data
-            X_data_select_padded = np.pad(X_data_select, ((pad_before, pad_after), (0, 0)), mode="constant", constant_values=False)
+            X_data_select_padded = np.pad(
+                X_data_select,
+                ((pad_before, pad_after), (0, 0)),
+                mode="constant",
+                constant_values=False,
+            )
 
             big_X_inputs[i] = X_seq_padded
             big_X_data_select[i] = X_data_select_padded
@@ -236,7 +254,9 @@ class SleepClassifier(plearn.LOOClassifier):
             # find the same padding for y
             pad_before_y = (max_y_len - y_seq.shape[0]) // 2
             pad_after_y = max_y_len - y_seq.shape[0] - pad_before_y
-            y_seq_padded = np.pad(y_seq, (pad_before_y, pad_after_y), mode="constant", constant_values=-1)
+            y_seq_padded = np.pad(
+                y_seq, (pad_before_y, pad_after_y), mode="constant", constant_values=-1
+            )
             big_y_inputs[i] = y_seq_padded.astype(np.int32)
 
         # now do normalization by dataset
@@ -258,7 +278,7 @@ class SleepClassifier(plearn.LOOClassifier):
             dataset_X = np.clip(dataset_X, 0.0, 1.0)  # Ensure values are in [0, 1]
             big_X_inputs[select] = dataset_X
             big_X_inputs[select][~dataset_not_padded] = 0.0  # Set padded values to 0
-        
+
         return big_X_inputs, big_y_inputs, big_time, dataset_array
 
     def extract_all_features_multi_dataset(
@@ -349,18 +369,18 @@ class SleepClassifier(plearn.LOOClassifier):
                     continue
 
         return all_features
-    
+
     @classmethod
     def _regularizer(cls):
         """Return a regularizer for Conv1D layers."""
         return cls._l1reg()
         # return cls._l1l2reg()
-    
+
     @classmethod
     def _l1reg(cls):
         """Return a L1 regularizer for Conv1D layers."""
         return keras.regularizers.L1(1e-5)
-    
+
     @classmethod
     def _l1l2reg(cls):
         """Return a L1L2 regularizer for Conv1D layers."""
@@ -417,11 +437,10 @@ class SleepClassifier(plearn.LOOClassifier):
             kernel_regularizer=self._regularizer(),
         )(pre_output)
 
-
         model = keras.Model(inputs=main_input, outputs=output, name=name)
 
         return model
-    
+
     @classmethod
     def create_wide_path(
         cls,
@@ -487,41 +506,27 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return y
 
-
-
     @staticmethod
     def attention_block(x, num_heads=4, ff_filters=None, ff_kernel_size=1):
         if ff_filters is None:
             ff_filters = x.shape[-1] * 2
-        
+
         # Multi-head attention
-        attention = layers.MultiHeadAttention(num_heads=num_heads, key_dim=x.shape[-1]//num_heads)
+        attention = layers.MultiHeadAttention(
+            num_heads=num_heads, key_dim=x.shape[-1] // num_heads
+        )
         attn_out = attention(x, x)
         x = layers.Add()([x, attn_out])
         x = layers.LayerNormalization()(x)
-        
+
         # Feed forward with optional wider kernels for local temporal patterns
-        ff = layers.Conv1D(ff_filters, kernel_size=ff_kernel_size, padding='same', activation='relu')(x)
-        ff = layers.Conv1D(x.shape[-1], kernel_size=ff_kernel_size, padding='same')(ff)
+        ff = layers.Conv1D(
+            ff_filters, kernel_size=ff_kernel_size, padding="same", activation="relu"
+        )(x)
+        ff = layers.Conv1D(x.shape[-1], kernel_size=ff_kernel_size, padding="same")(ff)
         x = layers.Add()([x, ff])
         x = layers.LayerNormalization()(x)
         return x
-
-    @staticmethod
-    def tcn_block(x, filters, kernel_size, dilation_rate):
-        """Temporal Convolutional Block with residual connection."""
-        residual = x
-        x = layers.Conv1D(filters, kernel_size, dilation_rate=dilation_rate, 
-                        padding='causal', activation='relu')(x)
-        x = layers.Dropout(0.1)(x)
-        x = layers.Conv1D(filters, kernel_size, dilation_rate=dilation_rate, 
-                        padding='causal', activation='relu')(x)
-        
-        # Residual connection with 1x1 conv if needed
-        if residual.shape[-1] != filters:
-            residual = layers.Conv1D(filters, 1)(residual)
-        
-        return layers.Add()([x, residual])
 
     def leave_one_out_cv(
         self,
@@ -581,8 +586,7 @@ class SleepClassifier(plearn.LOOClassifier):
             print(f">>> {unique_key} unique labels: {np.unique(labels)}")
 
             all_sequences_with_source.append(
-                ModelXY(X=features, y=labels, time=times,
-                        data_set_name=dataset_name)
+                ModelXY(X=features, y=labels, time=times, data_set_name=dataset_name)
             )
             subject_ids.append(subject_id)
 
@@ -590,14 +594,16 @@ class SleepClassifier(plearn.LOOClassifier):
             all_sequences_with_source
         )
 
-
         training_metrics = [plearn.MaskedMetrics.masked_accuracy]
         if NUM_CLASSES > 1:
             # Add per-class accuracy metrics for multi-class
             for idx in range(NUM_CLASSES):
-                training_metrics.append(plearn.MaskedMetrics.get_class_accuracy(idx,
-                                                                                class_name=CLASS_NAMES[idx]))
-        
+                training_metrics.append(
+                    plearn.MaskedMetrics.get_class_accuracy(
+                        idx, class_name=CLASS_NAMES[idx]
+                    )
+                )
+
         summary_model = self.create_model(input_shape=big_X_inputs[0].shape)
         training_sets = self.config.training_sets
         testing_sets = self.config.testing_sets
@@ -612,7 +618,9 @@ class SleepClassifier(plearn.LOOClassifier):
             y_test: np.ndarray = big_y_inputs[i]
             test_dataset: np.ndarray = dataset_array[i]
             if testing_sets and not any([ts in test_dataset for ts in testing_sets]):
-                print(f"Skipping subject {test_subject} from dataset {test_dataset} as it's not in testing sets.")
+                print(
+                    f"Skipping subject {test_subject} from dataset {test_dataset} as it's not in testing sets."
+                )
                 continue
 
             # Get training data by stacking all subjects except test
@@ -628,7 +636,6 @@ class SleepClassifier(plearn.LOOClassifier):
                 y_train = y_train[train_indices]
                 sets_train = sets_train[train_indices]
 
-
             test_key = f"{test_dataset}_{test_subject}"
 
             # Check cache
@@ -641,10 +648,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 results.append(fold_result)
                 continue
 
-            print(
-                f"\nLeaving out: (dataset: {test_dataset}, subject: {test_subject})"
-            )
-
+            print(f"\nLeaving out: (dataset: {test_dataset}, subject: {test_subject})")
 
             # Create and compile model
             model = self.create_model(input_shape=X_train[0].shape)
@@ -802,7 +806,9 @@ class SleepClassifier(plearn.LOOClassifier):
             y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
             outputs_1d = y_train_pred_logits.shape[-1] == 1
             if outputs_1d:
-                y_train_pred_logits = y_train_pred_logits[..., -1]  # Get logits for the sleep class
+                y_train_pred_logits = y_train_pred_logits[
+                    ..., -1
+                ]  # Get logits for the sleep class
                 y_train_pred_proba = 1 / (1 + np.exp(-y_train_pred_logits))
                 y_train_pred_proba = tf.stack(
                     [1 - y_train_pred_proba, y_train_pred_proba], axis=-1
@@ -816,17 +822,19 @@ class SleepClassifier(plearn.LOOClassifier):
                 sleep_proba = 1 - y_train_pred_proba[..., WAKE_CLASS]
                 not_i = y_train_from_test_set != WAKE_CLASS
                 for i in range(len(SLEEP_CLASS_TARGET_ACCS)):
-                    thresholds[i] = pscore.ThresholdFinder.find_optimal_threshold_binary_search(
-                        y_true=not_i,
-                        y_pred=sleep_proba,
-                        target_class=1,
-                        target_accuracy=SLEEP_CLASS_TARGET_ACCS[i],
-                        from_logits=False,
+                    thresholds[i] = (
+                        pscore.ThresholdFinder.find_optimal_threshold_binary_search(
+                            y_true=not_i,
+                            y_pred=sleep_proba,
+                            target_class=1,
+                            target_accuracy=SLEEP_CLASS_TARGET_ACCS[i],
+                            from_logits=False,
+                        )
                     )
-                
+
                 print(f"Optimal thresholds from {test_dataset}: {thresholds.tolist()}")
             else:
-                thresholds = [None]# hacky way to turn off threshold, just argmax
+                thresholds = [None]  # hacky way to turn off threshold, just argmax
             # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
 
             print("Evaluating model on training data to find optimal thresholds...")
@@ -841,7 +849,6 @@ class SleepClassifier(plearn.LOOClassifier):
                 num_classes=NUM_CLASSES,
             )
             plearn.print_metrics(metrics_train)
-
 
             # Evaluate on test set
             print("Evaluating model on test data...")
@@ -869,8 +876,16 @@ class SleepClassifier(plearn.LOOClassifier):
             # Now use sklearn to compute ROC curves for wake vs sleep
             # with sleep as the positive class
             fpr, tpr, thresholds = sklearn.metrics.roc_curve(
-                y_true=(y_test != WAKE_CLASS).reshape(-1,).astype(int),
-                y_score=(1 - y_test_proba[..., WAKE_CLASS]).reshape(-1,).astype(float),
+                y_true=(y_test != WAKE_CLASS)
+                .reshape(
+                    -1,
+                )
+                .astype(int),
+                y_score=(1 - y_test_proba[..., WAKE_CLASS])
+                .reshape(
+                    -1,
+                )
+                .astype(float),
                 pos_label=1,
             )
             roc_curves[test_key] = {
@@ -895,7 +910,9 @@ class SleepClassifier(plearn.LOOClassifier):
             plot_save_path = plot_dir / f"{test_key}_results.png"
             y_pred_prob = y_pred_prob[0] if y_pred_prob.shape[0] == 1 else y_pred_prob
             if NUM_CLASSES <= 2:
-                y_pred_prob = y_pred_prob[..., -1]  # Get probabilities for the sleep class
+                y_pred_prob = y_pred_prob[
+                    ..., -1
+                ]  # Get probabilities for the sleep class
             y_test = y_test[0] if y_test.shape[0] == 1 else y_test
             accel_df = all_features[test_key].accel_df
             if accel_df[TIMESTAMP_COL].iloc[0] > 1e9:
@@ -903,7 +920,7 @@ class SleepClassifier(plearn.LOOClassifier):
             try:
                 plotting.plot_subject_results(
                     subject_id=test_subject,
-                    accel_df=None, # comment out for now, it's not aligned with the time-centered features
+                    accel_df=None,  # comment out for now, it's not aligned with the time-centered features
                     features=test_features,
                     # trim the data to test_features;
                     # this might do nothing, or it
@@ -996,17 +1013,18 @@ class SleepClassifier(plearn.LOOClassifier):
 
                 process = psutil.Process()
                 print(f"Memory usage: {process.memory_info().rss / 1024 / 1024:.1f} MB")
-        
+
         # plot the ROC curves
         np.savez(self.cache_dir / "roc_curves.npz", roc_curves, allow_pickle=True)
-        fig, ax = self.plot_roc_curves(roc_curves, figsize=(20, 10), title="ROC Curves for Sleep vs Wake")
+        fig, ax = self.plot_roc_curves(
+            roc_curves, figsize=(20, 10), title="ROC Curves for Sleep vs Wake"
+        )
         roc_plot_path = self.output_dir / "roc_curves.png"
         fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")
         plt.close(fig)
 
         # Print summary of model architecture
         summary_model.summary()
-
 
         return results
 
@@ -1119,11 +1137,20 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return pd.DataFrame(all_metrics)
 
-
-    def plot_roc_curves(self, roc_curves, figsize=(10, 8), title="Sleep vs Wake ROC Curves"):
+    def plot_roc_curves(
+        self,
+        roc_curves,
+        figsize=(10, 8),
+        title="Sleep vs Wake ROC Curves",
+        axis: plt.Axes = None,
+        title_size: int = 24,
+        axis_label_size: int = 20,
+        legend_size: int = 20,
+        dataset_pretty_names: Optional[Dict[str, str]] = None,
+    ):
         """
         Plot ROC curves for multiple test splits with average curve per dataset.
-        
+
         Parameters:
         -----------
         roc_curves : dict
@@ -1132,52 +1159,66 @@ class SleepClassifier(plearn.LOOClassifier):
             Figure size (width, height)
         title : str
             Plot title
-            
+
         Returns:
         --------
         fig, ax : matplotlib figure and axis objects
         """
-        import matplotlib.pyplot as plt
-        import numpy as np
-        from scipy.interpolate import interp1d
-        import seaborn as sns
-        
-        fig, ax = plt.subplots(figsize=figsize)
-        
+
+        if axis is not None:
+            fig, ax = axis.figure, axis
+        else:
+            fig, ax = plt.subplots(figsize=figsize)
+
         # Group curves by dataset
         dataset_curves = {}
         for test_key, roc_data in roc_curves.items():
-            dataset = roc_data.get('test_dataset', 'unknown')
+            dataset = roc_data.get("test_dataset", "unknown")
+            if dataset_pretty_names and dataset in dataset_pretty_names:
+                dataset = dataset_pretty_names[dataset]
             if dataset not in dataset_curves:
                 dataset_curves[dataset] = {}
             dataset_curves[dataset][test_key] = roc_data
-        
+
         # Use colorblind-friendly palette with enough colors for datasets
         dataset_colors = sns.color_palette("colorblind", n_colors=len(dataset_curves))
-        dataset_color_map = {dataset: color for dataset, color in zip(dataset_curves.keys(), dataset_colors)}
-        
+        dataset_color_map = {
+            dataset: color
+            for dataset, color in zip(dataset_curves.keys(), dataset_colors)
+        }
+
         # Common FPR points for interpolation (for averaging)
         common_fpr = np.linspace(0, 1, 100)
-        
+
         # Process each dataset
         for dataset_idx, (dataset, curves) in enumerate(dataset_curves.items()):
             dataset_color = dataset_color_map[dataset]
             interpolated_tprs = []
             aucs = []
-            
+
             # Plot individual curves for this dataset
             for i, (test_key, roc_data) in enumerate(curves.items()):
-                fpr = roc_data['fpr']
-                tpr = roc_data['tpr']
-                
+                fpr = roc_data["fpr"]
+                tpr = roc_data["tpr"]
+
                 # Calculate AUC
                 auc = np.trapz(tpr, fpr)
                 aucs.append(auc)
-                
+
                 # Plot individual curve with lighter version of dataset color
-                ax.plot(fpr, tpr, color=dataset_color, alpha=0.3, linewidth=1,
-                        label=f'{test_key} (AUC = {auc:.3f})' if len(dataset_curves) == 1 else None)
-                
+                ax.plot(
+                    fpr,
+                    tpr,
+                    color=dataset_color,
+                    alpha=0.3,
+                    linewidth=1,
+                    label=(
+                        f"{test_key} (AUC = {auc:.2f})"
+                        if len(dataset_curves) == 1
+                        else None
+                    ),
+                )
+
                 # Interpolate TPR at common FPR points for averaging
                 # Handle edge case where FPR might not start at 0 or end at 1
                 if fpr[0] > 0:
@@ -1186,51 +1227,73 @@ class SleepClassifier(plearn.LOOClassifier):
                 if fpr[-1] < 1:
                     fpr = np.concatenate([fpr, [1]])
                     tpr = np.concatenate([tpr, [1]])
-                    
+
                 # Create interpolation function
-                interp_func = interp1d(fpr, tpr, kind='linear', bounds_error=False, 
-                                    fill_value=(0, 1))
+                interp_func = interp1d(
+                    fpr, tpr, kind="linear", bounds_error=False, fill_value=(0, 1)
+                )
                 interpolated_tpr = interp_func(common_fpr)
                 interpolated_tprs.append(interpolated_tpr)
-            
+
             # Calculate and plot average ROC curve for this dataset
             if len(interpolated_tprs) > 1:
                 mean_tpr = np.mean(interpolated_tprs, axis=0)
                 std_tpr = np.std(interpolated_tprs, axis=0)
                 mean_auc = np.trapz(mean_tpr, common_fpr)
-                
+
                 # Plot mean curve for this dataset
-                ax.plot(common_fpr, mean_tpr, color=dataset_color, linewidth=3, alpha=0.9,
-                        label=f'{dataset} Mean (n={len(curves)}, AUC = {mean_auc:.3f} ± {np.std(aucs):.3f})')
-                
+                ax.plot(
+                    common_fpr,
+                    mean_tpr,
+                    color=dataset_color,
+                    linewidth=3,
+                    alpha=0.9,
+                    label=f"{dataset} mean (n={len(curves)}, AUC = {mean_auc:.2f} ± {np.std(aucs):.2f})",
+                )
+
                 # Add confidence interval for this dataset
-                ax.fill_between(common_fpr, 
-                            np.clip(mean_tpr - std_tpr, 0, 1),
-                            np.clip(mean_tpr + std_tpr, 0, 1),
-                            alpha=0.15, color=dataset_color)
+                ax.fill_between(
+                    common_fpr,
+                    np.clip(mean_tpr - std_tpr, 0, 1),
+                    np.clip(mean_tpr + std_tpr, 0, 1),
+                    alpha=0.15,
+                    color=dataset_color,
+                )
             elif len(interpolated_tprs) == 1:
                 # Single curve for this dataset
                 mean_tpr = interpolated_tprs[0]
                 mean_auc = aucs[0]
-                ax.plot(common_fpr, mean_tpr, color=dataset_color, linewidth=3, alpha=0.9,
-                        label=f'{dataset} (AUC = {mean_auc:.3f})')
-        
+                ax.plot(
+                    common_fpr,
+                    mean_tpr,
+                    color=dataset_color,
+                    linewidth=3,
+                    alpha=0.9,
+                    label=f"{dataset} (AUC = {mean_auc:.2f})",
+                )
+
         # Add diagonal line for random classifier
-        ax.plot([0, 1], [0, 1], 'k--', alpha=0.5, linewidth=1, 
-                label='Random Classifier')
-        
+        ax.plot(
+            [0, 1], [0, 1], "k--", alpha=0.5, linewidth=1, label="Random Classifier"
+        )
+
         # Formatting
-        ax.set_xlabel('Wake scored as NREM or REM (False Positive Rate)', fontsize=12)
-        ax.set_ylabel('Wake scored as wake (True Positive Rate)', fontsize=12)
-        ax.set_title(title, fontsize=14, fontweight='bold')
-        ax.legend(loc='lower right', fontsize=10)
+        ax.set_xlabel(
+            "Wake scored as NREM or REM (False Positive Rate)", fontsize=axis_label_size
+        )
+        ax.set_ylabel(
+            "Wake scored as wake (True Positive Rate)", fontsize=axis_label_size
+        )
+        ax.set_title(title, fontsize=title_size, fontweight="bold")
+        ax.legend(loc="lower right", fontsize=legend_size)
         ax.grid(True, alpha=0.3)
         ax.set_xlim([0, 1])
         ax.set_ylim([0, 1])
-        
+
         plt.tight_layout()
-        
+
         return fig, ax
+
 
 # Example usage
 if __name__ == "__main__":
