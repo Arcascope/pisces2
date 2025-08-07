@@ -1352,7 +1352,7 @@ if __name__ == "__main__":
         filters_multiplier=2,  # Filters multiplier for each layer
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
-        training_sets=["walch_et_al"],  # Datasets to use for training
+        training_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for training
         testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
     )
 
