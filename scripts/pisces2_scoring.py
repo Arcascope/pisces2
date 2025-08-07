@@ -945,7 +945,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
             plt.close("all")
 
-            datasets_combined = "+".join([ds.name for ds in training_sets])
+            datasets_combined = "+".join([ds for ds in training_sets])
             row_data = {
                 "unique_key": test_key,
                 "subject_id": test_subject,
