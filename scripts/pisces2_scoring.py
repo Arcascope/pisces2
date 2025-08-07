@@ -438,12 +438,13 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # Wide/dilated branch for long-term temporal context
         wide_branch = main_input
-        for _ in range(n_layers):
+        for i in range(n_layers):
             wide_branch = cls.conv1d_block(
                 x=wide_branch,
                 filters=int(filters),
                 kernel_size=kernel_width,
                 dilation_rate=dilation,
+                name=f"wide_{i}"
             )
             dilation *= dilation_multiplier
 
@@ -462,18 +463,19 @@ class SleepClassifier(plearn.LOOClassifier):
         filters = base_filters
 
         main_branch = main_input
-        for _ in range(n_layers):
+        for i in range(n_layers):
             main_branch = cls.conv1d_block(
                 x=main_branch,
                 filters=int(filters),
                 kernel_size=kernel_width,
+                name=f"main_{i}"
             )
             filters *= filters_multiplier
 
         return main_branch
 
     @classmethod
-    def conv1d_block(cls, x, filters: int, kernel_size: int, dilation_rate: int = 1):
+    def conv1d_block(cls, x, filters: int, kernel_size: int, dilation_rate: int = 1, name: str = None):
         y = layers.Conv1D(
             filters,
             kernel_size=kernel_size,
@@ -481,9 +483,10 @@ class SleepClassifier(plearn.LOOClassifier):
             padding="same",
             activation=None,
             kernel_regularizer=cls._regularizer(),
+            name=f"conv_{name}"
         )(x)
-        y = layers.BatchNormalization()(y)
-        y = layers.LeakyReLU()(y)
+        y = layers.BatchNormalization(name=f"bn_{name}")(y)
+        y = layers.LeakyReLU(name=f"lky_{name}")(y)
 
         return y
 
@@ -501,27 +504,13 @@ class SleepClassifier(plearn.LOOClassifier):
         x = layers.LayerNormalization()(x)
         
         # Feed forward with optional wider kernels for local temporal patterns
-        ff = layers.Conv1D(ff_filters, kernel_size=ff_kernel_size, padding='same', activation='relu')(x)
-        ff = layers.Conv1D(x.shape[-1], kernel_size=ff_kernel_size, padding='same')(ff)
-        x = layers.Add()([x, ff])
-        x = layers.LayerNormalization()(x)
+        ff = layers.Conv1D(ff_filters, kernel_size=ff_kernel_size, padding='same', activation='relu',
+                           name=f"attn_c1")(x)
+        ff = layers.Conv1D(x.shape[-1], kernel_size=ff_kernel_size, padding='same',
+                           name=f"attn_c2")(ff)
+        x = layers.Add(name="attn_+")([x, ff])
+        x = layers.LayerNormalization(name=f"attn_ln")(x)
         return x
-
-    @staticmethod
-    def tcn_block(x, filters, kernel_size, dilation_rate):
-        """Temporal Convolutional Block with residual connection."""
-        residual = x
-        x = layers.Conv1D(filters, kernel_size, dilation_rate=dilation_rate, 
-                        padding='causal', activation='relu')(x)
-        x = layers.Dropout(0.1)(x)
-        x = layers.Conv1D(filters, kernel_size, dilation_rate=dilation_rate, 
-                        padding='causal', activation='relu')(x)
-        
-        # Residual connection with 1x1 conv if needed
-        if residual.shape[-1] != filters:
-            residual = layers.Conv1D(filters, 1)(residual)
-        
-        return layers.Add()([x, residual])
 
     def leave_one_out_cv(
         self,
@@ -1288,6 +1277,11 @@ if __name__ == "__main__":
         training_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for training
         testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
     )
+
+    c = SleepClassifier(datasets=[], output_dir=".", run_metadata={}, feature_cache_dir=".", config=classifier_config)
+    mod = c.create_model(input_shape=(2048, 5))  # Dummy input shape for model creation
+    mod.summary()
+    exit(0)
 
     # Run the multi-dataset analysis
     n_iter = 1  # do this many iterations of the analysis
