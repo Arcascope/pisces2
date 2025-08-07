@@ -339,7 +339,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
                     # Extract features
                     extraction = pds.extract_motion(
-                        raw_accelerometer_data=raw_accelerometer_data,
+                        raw_accelerometer_data=raw_accelerometer_data[::5],
                         raw_psg_data=raw_psg_data,
                         resampling_frequency=get_base_freq(dataset_name),
                         mask_psg=should_mask_psg(dataset_name),
@@ -1351,14 +1351,14 @@ if __name__ == "__main__":
         filters_multiplier=2,  # Filters multiplier for each layer
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
-        training_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for training
-        testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
+        training_sets=["walch_et_al"],  # Datasets to use for training
+        testing_sets=["walch_et_al"],  # Datasets to use for testing
     )
 
-    c = SleepClassifier(datasets=[], output_dir=".", run_metadata={}, feature_cache_dir=".", config=classifier_config)
-    mod = c.create_model(input_shape=(2048, 5))  # Dummy input shape for model creation
-    mod.summary()
-    exit(0)
+    # c = SleepClassifier(datasets=[], output_dir=".", run_metadata={}, feature_cache_dir=".", config=classifier_config)
+    # mod = c.create_model(input_shape=(2048, 5))  # Dummy input shape for model creation
+    # mod.summary()
+    # exit(0)
 
     # Run the multi-dataset analysis
     n_iter = 1  # do this many iterations of the analysis
