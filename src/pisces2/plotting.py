@@ -1078,6 +1078,9 @@ def plot_sleep_wake_performance(cv_results: pd.DataFrame,
                              figsize=(15, 10),
                              sharex=True,
                              sharey=True)
+    # if just 1 set, make the code below work by reshaping the (numpy array) axes
+    if len(train_datasets) == 1:
+        axes = axes[None, :]
 
     row_labels = ["A", "B"][:len(train_datasets)]
     subplot_title_size = 24
@@ -1193,7 +1196,7 @@ def plot_sleep_wake_performance(cv_results: pd.DataFrame,
         )
 
     fig.tight_layout(pad=0.5)
-    plt.show()
+    plt.savefig(save_path, dpi=300, bbox_inches="tight") if save_path else plt.show()
 
 def plot_performance_histograms_complete(all_metrics, num_classes, class_names, save_path=None):
     """Create histograms of performance metrics across all cross-validation folds."""
