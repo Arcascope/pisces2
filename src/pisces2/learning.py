@@ -5,6 +5,7 @@ from typing import List, Optional, Tuple
 from dataclasses import dataclass
 import numpy as np
 import tensorflow as tf
+import pandas as pd
 import keras
 from pathlib import Path
 from datetime import datetime
@@ -728,7 +729,7 @@ class LOOClassifier:
         """Run leave-one-out cross-validation."""
         raise NotImplementedError("Subclasses should implement this method.")
 
-    def summarize_results(self, cv_results):
+    def summarize_results(self, cv_results: pd.DataFrame):
         """Summarize the results of the cross-validation."""
         raise NotImplementedError("Subclasses should implement this method.")
 
@@ -808,7 +809,7 @@ def main_pipeline(
     )
 
     summary_df = classifier.summarize_results(
-        cv_results
+        pd.DataFrame(cv_results)
     )
 
     print("\nPipeline complete! Results saved to:", classifier.output_dir)

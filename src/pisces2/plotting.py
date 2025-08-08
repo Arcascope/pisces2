@@ -1,14 +1,175 @@
 import os
 import sys
+from typing import Dict, Optional
 import numpy as np
 import pandas as pd
 import seaborn as sns
 
+from scipy.interpolate import interp1d
 from pisces2.scoring import ThresholdFinder
 from .constants import *
 import matplotlib.pyplot as plt
 from collections import defaultdict
 from .data_sets import rescale_spectrogram
+
+# Set ggplot2 style and colorblind-friendly palette
+plt.style.use("ggplot")
+sns.set_palette("colorblind")
+
+# increase the font size for plots
+plt.rcParams.update({"font.size": 20})
+
+def plot_roc_curves(
+    roc_curves,
+    figsize=(10, 8),
+    title="Sleep vs Wake ROC Curves",
+    axis: plt.Axes = None,
+    title_size: int = 24,
+    axis_label_size: int = 20,
+    legend_size: int = 20,
+    dataset_pretty_names: Optional[Dict[str, str]] = None,
+):
+    """
+    Plot ROC curves for multiple test splits with average curve per dataset.
+
+    Parameters:
+    -----------
+    roc_curves : dict
+        Dictionary with test keys as keys and dict with 'fpr', 'tpr', 'thresholds', 'test_dataset' as values
+    figsize : tuple
+        Figure size (width, height)
+    title : str
+        Plot title
+
+    Returns:
+    --------
+    fig, ax : matplotlib figure and axis objects
+    """
+
+    if axis is not None:
+        fig, ax = axis.figure, axis
+    else:
+        fig, ax = plt.subplots(figsize=figsize)
+
+    # Group curves by dataset
+    dataset_curves = {}
+    for test_key, roc_data in roc_curves.items():
+        dataset = roc_data.get("test_dataset", "unknown")
+        if dataset_pretty_names and dataset in dataset_pretty_names:
+            dataset = dataset_pretty_names[dataset]
+        if dataset not in dataset_curves:
+            dataset_curves[dataset] = {}
+        dataset_curves[dataset][test_key] = roc_data
+
+    # Use colorblind-friendly palette with enough colors for datasets
+    dataset_colors = sns.color_palette("colorblind", n_colors=len(dataset_curves))
+    dataset_color_map = {
+        dataset: color
+        for dataset, color in zip(dataset_curves.keys(), dataset_colors)
+    }
+
+    # Common FPR points for interpolation (for averaging)
+    common_fpr = np.linspace(0, 1, 100)
+
+    # Process each dataset
+    for dataset_idx, (dataset, curves) in enumerate(dataset_curves.items()):
+        dataset_color = dataset_color_map[dataset]
+        interpolated_tprs = []
+        aucs = []
+
+        # Plot individual curves for this dataset
+        for i, (test_key, roc_data) in enumerate(curves.items()):
+            fpr = roc_data["fpr"]
+            tpr = roc_data["tpr"]
+
+            # Calculate AUC
+            auc = np.trapz(tpr, fpr)
+            aucs.append(auc)
+
+            # Plot individual curve with lighter version of dataset color
+            ax.plot(
+                fpr,
+                tpr,
+                color=dataset_color,
+                alpha=0.3,
+                linewidth=1,
+                label=None,
+            )
+
+            # Interpolate TPR at common FPR points for averaging
+            # Handle edge case where FPR might not start at 0 or end at 1
+            if fpr[0] > 0:
+                fpr = np.concatenate([[0], fpr])
+                tpr = np.concatenate([[0], tpr])
+            if fpr[-1] < 1:
+                fpr = np.concatenate([fpr, [1]])
+                tpr = np.concatenate([tpr, [1]])
+
+            # Create interpolation function
+            interp_func = interp1d(
+                fpr, tpr, kind="linear", bounds_error=False, fill_value=(0, 1)
+            )
+            interpolated_tpr = interp_func(common_fpr)
+            interpolated_tprs.append(interpolated_tpr)
+
+        # Calculate and plot average ROC curve for this dataset
+        if len(interpolated_tprs) > 1:
+            mean_tpr = np.mean(interpolated_tprs, axis=0)
+            std_tpr = np.std(interpolated_tprs, axis=0)
+            mean_auc = np.trapz(mean_tpr, common_fpr)
+
+            # Plot mean curve for this dataset
+            ax.plot(
+                common_fpr,
+                mean_tpr,
+                color=dataset_color,
+                linewidth=3,
+                alpha=0.9,
+                label=f"{dataset} mean (n={len(curves)}, AUC = {mean_auc:.2f} ± {np.std(aucs):.2f})",
+            )
+
+            # Add confidence interval for this dataset
+            ax.fill_between(
+                common_fpr,
+                np.clip(mean_tpr - std_tpr, 0, 1),
+                np.clip(mean_tpr + std_tpr, 0, 1),
+                alpha=0.15,
+                color=dataset_color,
+            )
+        elif len(interpolated_tprs) == 1:
+            # Single curve for this dataset
+            mean_tpr = interpolated_tprs[0]
+            mean_auc = aucs[0]
+            ax.plot(
+                common_fpr,
+                mean_tpr,
+                color=dataset_color,
+                linewidth=3,
+                alpha=0.9,
+                label=f"{dataset} (AUC = {mean_auc:.2f})",
+            )
+
+    # Add diagonal line for random classifier
+    ax.plot(
+        [0, 1], [0, 1], "k--", alpha=0.5, linewidth=1, label="Random Classifier"
+    )
+
+    # Formatting
+    ax.set_xlabel(
+        "Wake scored as NREM or REM (False Positive Rate)", fontsize=axis_label_size
+    )
+    ax.set_ylabel(
+        "Wake scored as wake (True Positive Rate)", fontsize=axis_label_size
+    )
+    ax.set_title(title, fontsize=title_size, fontweight="bold")
+    ax.legend(loc="lower right", fontsize=legend_size)
+    ax.grid(True, alpha=0.3)
+    ax.set_xlim([0, 1])
+    ax.set_ylim([0, 1])
+
+    plt.tight_layout()
+
+    return fig, ax
 
 
 def plot_accelerometer_data_summary(
@@ -900,8 +1061,144 @@ def plot_subject_results(
     else:
         plt.show()
 
+def add_subplot_title(ax: plt.Axes, title: str, fontsize: int):
+    """
+    Add a title to the subplot with a specific font size.
+    """
+    ax.set_title(title, fontsize=fontsize, fontweight="bold", loc="left", pad=20)
 
-def plot_performance_histograms(all_metrics, num_classes, class_names, save_path=None):
+def plot_sleep_wake_performance(cv_results: pd.DataFrame,
+                                dataset_pretty_names: dict | None = None,
+                                save_path=None):
+    """Create box plots of sleep/wake performance metrics across all cross-validation folds."""
+    # Group metrics by dataset
+    train_datasets = cv_results["train_dataset"].unique()
+    fig, axes = plt.subplots(nrows=2, 
+                             ncols=len(train_datasets),
+                             figsize=(15, 10),
+                             sharex=True,
+                             sharey=True)
+    # if just 1 set, make the code below work by reshaping the (numpy array) axes
+    if len(train_datasets) == 1:
+        axes = axes[None, :]
+
+    row_labels = ["A", "B"][:len(train_datasets)]
+    subplot_title_size = 24
+    axes[0, 0].set_xlim(0, 1)
+
+    for i, train_dataset in enumerate(train_datasets):
+        # Filter data for current train dataset
+        train_data = cv_results[cv_results["train_dataset"] == train_dataset]
+
+        pretty_set_names = [
+            dataset_pretty_names.get(name, name) for name in train_dataset.split("+")
+        ]
+        pretty_train_name = "+".join(pretty_set_names)
+
+        # Create pretty names for test datasets
+        train_data_copy = train_data.copy()
+        train_data_copy["test_dataset_pretty"] = train_data_copy["test_dataset"].map(
+            dataset_pretty_names
+        )
+
+        # Wake accuracy histogram
+        sns.histplot(
+            data=train_data_copy,
+            x="wake_accuracy",
+            hue="test_dataset_pretty",
+            bins=20,
+            ax=axes[i, 0],
+            alpha=0.7,
+            kde=True,
+        )
+        add_subplot_title(
+            axes[i, 0], title=f"{row_labels[i]}1", fontsize=subplot_title_size
+        )
+        axes[i, 0].set_xlabel("Wake Accuracy"
+                              if i == (len(train_datasets) - 1)
+                              else None)
+        # Remove legend title if legend exists
+        # legend = axes[i, 0].get_legend()
+        # if legend:
+        #     legend.set_title("")
+
+        # Add mean lines for wake accuracy
+        means = []
+        stds = []
+        for j, test_dataset in enumerate(train_data_copy["test_dataset_pretty"].unique()):
+            subset = train_data_copy[train_data_copy["test_dataset_pretty"] == test_dataset]
+            mean_val = subset["wake_accuracy"].mean()
+            means.append(mean_val)
+            std_val = subset["wake_accuracy"].std()
+            stds.append(std_val)
+            color = sns.color_palette("colorblind")[j]
+            axes[i, 0].axvline(
+                mean_val,
+                color=color,
+                linestyle="--",
+                alpha=0.8,
+                linewidth=2,
+            )
+        axes[i, 0].legend(
+            [
+                f"{test_dataset} ({mean:.2f} ± {std:.2f})"
+                for test_dataset, mean, std in zip(
+                    train_data_copy["test_dataset_pretty"].unique(), means, stds
+                )
+            ]
+        )
+
+        # Sleep accuracy histogram
+        sns.histplot(
+            data=train_data_copy,
+            x="sleep_accuracy",
+            hue="test_dataset_pretty",
+            bins=20,
+            ax=axes[i, 1],
+            alpha=0.7,
+            kde=True,
+        )
+        add_subplot_title(
+            axes[i, 1], title=f"{row_labels[i]}2", fontsize=subplot_title_size
+        )
+        axes[i, 1].set_xlabel("Sleep Accuracy" if i == 1 else None)
+        axes[i, 1].set_ylabel(None)
+        # Remove legend title if legend exists
+        # legend = axes[i, 1].get_legend()
+        # if legend:
+        #     legend.set_title("")
+
+        # Add mean lines for sleep accuracy
+        sleep_means = []
+        sleep_stds = []
+        for j, test_dataset in enumerate(train_data_copy["test_dataset_pretty"].unique()):
+            subset = train_data_copy[train_data_copy["test_dataset_pretty"] == test_dataset]
+            mean_val = subset["sleep_accuracy"].mean()
+            sleep_means.append(mean_val)
+            std_val = subset["sleep_accuracy"].std()
+            sleep_stds.append(std_val)
+            color = sns.color_palette("colorblind")[j]
+            axes[i, 1].axvline(
+                mean_val,
+                color=color,
+                linestyle="--",
+                alpha=0.8,
+                linewidth=2,
+                label=f"{test_dataset} mean {mean_val:.2f}",
+            )
+        axes[i, 1].legend(
+            [
+                f"{test_dataset} ({mean:.2f} ± {std:.2f})"
+                for test_dataset, mean, std in zip(
+                    train_data_copy["test_dataset_pretty"].unique(), sleep_means, sleep_stds
+                )
+            ]
+        )
+
+    fig.tight_layout(pad=0.5)
+    plt.savefig(save_path, dpi=300, bbox_inches="tight") if save_path else plt.show()
+
+def plot_performance_histograms_complete(all_metrics, num_classes, class_names, save_path=None):
     """Create histograms of performance metrics across all cross-validation folds."""
     # Group metrics by dataset
     metrics_by_dataset = defaultdict(list)

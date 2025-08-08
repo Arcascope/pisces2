@@ -682,7 +682,10 @@ def map_psg_to_numeric_hf_disordered(
 def compute_motion_rates(
     accelerometer_data: pd.DataFrame,
     data_sampling_frequency: float,
-    time_resolution: int,
+    nfft: int = None,
+    noverlap: int = None,
+    seconds_per_fft_window: float = 30.0,
+    seconds_per_overlap: float = 15.0,
     freq_sum_smoothing: float = 1.0,
     spectrogram_smoothing: list[float, float] = (1.0, 2.0),
     breathing_range=(9 / 60, 25 / 60),  # Hz
@@ -702,8 +705,10 @@ def compute_motion_rates(
         z_col=z_col,
     )
 
-    samples_per_segment = int(time_resolution * data_sampling_frequency)
-    samples_overlap: int = int(0.5 * time_resolution * data_sampling_frequency)
+    samples_per_segment = nfft if nfft is not None else int(seconds_per_fft_window * data_sampling_frequency)
+    samples_overlap: int = noverlap if noverlap is not None else int(seconds_per_overlap * data_sampling_frequency)
+
+    time_resolution = nfft / data_sampling_frequency if nfft is not None else seconds_per_fft_window
 
     f_full, t_spec, Sxx_full = calculate_spectrogram(
         jerk,
@@ -711,6 +716,7 @@ def compute_motion_rates(
         samples_per_segment=samples_per_segment,
         samples_overlap=samples_overlap,
     )
+    print(f"NFFT: {samples_per_segment} OVERLAP: {samples_overlap} DT: {t_spec[1] - t_spec[0]}")
     p_full = rescale_spectrogram(Sxx_full)
 
     freq_sum = np.sum(Sxx_full, axis=0)
@@ -859,6 +865,8 @@ def extract_motion(
     mask_psg: bool = True,
     resampling_frequency: float = 50.0,
     seconds_per_window: float = 30,
+    nfft: Optional[int] = None,
+    noverlap: Optional[int] = None,
     sleep_class_label: int = SLEEP_CLASS_LABEL,
     num_classes: int = 2,
 ) -> MotionExtraction:
@@ -910,7 +918,8 @@ def extract_motion(
     results = compute_motion_rates(
         resampled_accelerometer_data,
         data_sampling_frequency=resampling_frequency,
-        time_resolution=seconds_per_window,
+        nfft=nfft,
+        noverlap=noverlap,
     )
     std_dict = calculate_motion_std(
         results["HR_smooth"],

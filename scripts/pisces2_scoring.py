@@ -85,6 +85,11 @@ CLASS_WEIGHTS = {
 # When N_CLASSES <= 2 and sleep class == 1, [0.95] equiv. to WASA95
 SLEEP_CLASS_TARGET_ACCS = [0.93, 0.90, 0.85, 0.6]
 
+DATA_SET_PRETTY_NAMES = {
+    "walch_et_al": "Healthy population",
+    "hf_disordered": "Clinical population",
+} 
+
 BASE_FREQUENCY = {
     "walch": 50.0,  # Hz
     "dreamt": 64.0,  # Hz
@@ -336,16 +341,25 @@ class SleepClassifier(plearn.LOOClassifier):
                     # Handle dataset-specific preprocessing
                     if "dreamt" in dataset_name:
                         raw_psg_data = pds.map_psg_to_numeric_dreamt(raw_psg_data)
+                    if "hf_disordered" in dataset_name:
+                        raw_psg_data = pds.map_psg_to_numeric_hf_disordered(
+                            raw_psg_data
+                        )
 
                     # Extract features
+                    set_freq = 32 #get_base_freq(dataset_name)
+                    nfft = 1024
                     extraction = pds.extract_motion(
                         raw_accelerometer_data=raw_accelerometer_data,
                         raw_psg_data=raw_psg_data,
-                        resampling_frequency=get_base_freq(dataset_name),
+                        resampling_frequency=set_freq,
                         mask_psg=should_mask_psg(dataset_name),
                         acc_g_factor=get_acc_g_factor(dataset_name),
                         sleep_class_label=sleep_class_label,
-                        seconds_per_window=30,
+                        nfft=nfft,
+                        # set up 15 second time step between FFT window
+                        # to nicely align with 30 second PSG epochs
+                        noverlap=(nfft - 15 * set_freq),
                         num_classes=NUM_CLASSES,
                     )
 
@@ -457,12 +471,13 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # Wide/dilated branch for long-term temporal context
         wide_branch = main_input
-        for _ in range(n_layers):
+        for i in range(n_layers):
             wide_branch = cls.conv1d_block(
                 x=wide_branch,
                 filters=int(filters),
                 kernel_size=kernel_width,
                 dilation_rate=dilation,
+                name=f"wide_{i}"
             )
             dilation *= dilation_multiplier
 
@@ -481,18 +496,19 @@ class SleepClassifier(plearn.LOOClassifier):
         filters = base_filters
 
         main_branch = main_input
-        for _ in range(n_layers):
+        for i in range(n_layers):
             main_branch = cls.conv1d_block(
                 x=main_branch,
                 filters=int(filters),
                 kernel_size=kernel_width,
+                name=f"main_{i}"
             )
             filters *= filters_multiplier
 
         return main_branch
 
     @classmethod
-    def conv1d_block(cls, x, filters: int, kernel_size: int, dilation_rate: int = 1):
+    def conv1d_block(cls, x, filters: int, kernel_size: int, dilation_rate: int = 1, name: str = None):
         y = layers.Conv1D(
             filters,
             kernel_size=kernel_size,
@@ -500,9 +516,10 @@ class SleepClassifier(plearn.LOOClassifier):
             padding="same",
             activation=None,
             kernel_regularizer=cls._regularizer(),
+            name=f"conv_{name}"
         )(x)
-        y = layers.BatchNormalization()(y)
-        y = layers.LeakyReLU()(y)
+        y = layers.BatchNormalization(name=f"bn_{name}")(y)
+        y = layers.LeakyReLU(name=f"lky_{name}")(y)
 
         return y
 
@@ -516,16 +533,16 @@ class SleepClassifier(plearn.LOOClassifier):
             num_heads=num_heads, key_dim=x.shape[-1] // num_heads
         )
         attn_out = attention(x, x)
-        x = layers.Add()([x, attn_out])
+        x = layers.Add(name="attn_add_0")([x, attn_out])
         x = layers.LayerNormalization()(x)
 
         # Feed forward with optional wider kernels for local temporal patterns
-        ff = layers.Conv1D(
-            ff_filters, kernel_size=ff_kernel_size, padding="same", activation="relu"
-        )(x)
-        ff = layers.Conv1D(x.shape[-1], kernel_size=ff_kernel_size, padding="same")(ff)
-        x = layers.Add()([x, ff])
-        x = layers.LayerNormalization()(x)
+        ff = layers.Conv1D(ff_filters, kernel_size=ff_kernel_size, padding='same', activation='relu',
+                           name=f"attn_c1")(x)
+        ff = layers.Conv1D(x.shape[-1], kernel_size=ff_kernel_size, padding='same',
+                           name=f"attn_c2")(ff)
+        x = layers.Add(name="attn_add_1")([x, ff])
+        x = layers.LayerNormalization(name=f"attn_ln")(x)
         return x
 
     def leave_one_out_cv(
@@ -941,7 +958,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
             plt.close("all")
 
-            datasets_combined = "+".join([ds.name for ds in self.datasets])
+            datasets_combined = "+".join([ds for ds in training_sets])
             row_data = {
                 "unique_key": test_key,
                 "subject_id": test_subject,
@@ -1016,8 +1033,9 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # plot the ROC curves
         np.savez(self.cache_dir / "roc_curves.npz", roc_curves, allow_pickle=True)
-        fig, ax = self.plot_roc_curves(
-            roc_curves, figsize=(20, 10), title="ROC Curves for Sleep vs Wake"
+        fig, ax = plotting.plot_roc_curves(
+            roc_curves, figsize=(20, 10), title=None,
+            dataset_pretty_names=DATA_SET_PRETTY_NAMES
         )
         roc_plot_path = self.output_dir / "roc_curves.png"
         fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")
@@ -1028,7 +1046,10 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return results
 
-    def summarize_results(self, cv_results, hist_path=None, cm_path=None):
+    def summarize_results(self,
+                          cv_results: pd.DataFrame,
+                          hist_path=None,
+                          cm_path=None):
         """Summarize cross-validation results with dataset breakdown."""
         all_metrics = cv_results
 
@@ -1038,42 +1059,42 @@ class SleepClassifier(plearn.LOOClassifier):
             if hist_path is None
             else hist_path
         )
-        plotting.plot_performance_histograms(
-            all_metrics, NUM_CLASSES, CLASS_NAMES, save_path=hist_path
+        plotting.plot_sleep_wake_performance(
+            all_metrics, save_path=hist_path, dataset_pretty_names=DATA_SET_PRETTY_NAMES
         )
 
         # Plot confusion matrix for multi-class
-        if NUM_CLASSES > 2:
-            cm_sum = np.zeros((NUM_CLASSES, NUM_CLASSES))
-            valid_cms = 0
+        # if NUM_CLASSES > 2:
+        #     cm_sum = np.zeros((NUM_CLASSES, NUM_CLASSES))
+        #     valid_cms = 0
 
-            for m in all_metrics:
-                if "confusion_matrix" in m:
-                    cm_sum += m["confusion_matrix"]
-                    valid_cms += 1
+        #     for m in all_metrics:
+        #         if "confusion_matrix" in m:
+        #             cm_sum += m["confusion_matrix"]
+        #             valid_cms += 1
 
-            if valid_cms > 0:
-                cm_avg = cm_sum / valid_cms
+        #     if valid_cms > 0:
+        #         cm_avg = cm_sum / valid_cms
 
-                plt.figure(figsize=(8, 6))
-                sns.heatmap(
-                    cm_avg,
-                    annot=True,
-                    fmt=".0f",
-                    cmap="Blues",
-                    xticklabels=CLASS_NAMES,
-                    yticklabels=CLASS_NAMES,
-                )
-                plt.title("Average Confusion Matrix")
-                plt.ylabel("True Label")
-                plt.xlabel("Predicted Label")
-                cm_path = (
-                    self.output_dir / "confusion_matrix.png"
-                    if cm_path is None
-                    else cm_path
-                )
-                plt.savefig(cm_path, dpi=300, bbox_inches="tight")
-                plt.close()
+        #         plt.figure(figsize=(8, 6))
+        #         sns.heatmap(
+        #             cm_avg,
+        #             annot=True,
+        #             fmt=".0f",
+        #             cmap="Blues",
+        #             xticklabels=CLASS_NAMES,
+        #             yticklabels=CLASS_NAMES,
+        #         )
+        #         plt.title("Average Confusion Matrix")
+        #         plt.ylabel("True Label")
+        #         plt.xlabel("Predicted Label")
+        #         cm_path = (
+        #             self.output_dir / "confusion_matrix.png"
+        #             if cm_path is None
+        #             else cm_path
+        #         )
+        #         plt.savefig(cm_path, dpi=300, bbox_inches="tight")
+        #         plt.close()
 
         # Print summary statistics
         print("\n" + "=" * 50)
@@ -1081,218 +1102,13 @@ class SleepClassifier(plearn.LOOClassifier):
         print("=" * 50)
 
         # Overall statistics
-        if NUM_CLASSES == 2:
-            metrics_names = [
-                "sleep_accuracy",
-                "wake_accuracy",
-                "overall_accuracy",
-            ]
-            for metric in metrics_names:
-                values = [m[metric] for m in all_metrics]
-                print(
-                    f"{metric.replace('_', ' ').title()}: {np.mean(values):.3f} ± {np.std(values):.3f}"
-                )
-        else:
-            print(
-                f"Overall Accuracy: {np.mean([m['overall_accuracy'] for m in all_metrics]):.3f} ± {np.std([m['overall_accuracy'] for m in all_metrics]):.3f}"
-            )
-            for class_name in CLASS_NAMES:
-                metric_key = f"{class_name.lower()}_accuracy"
-                values = [m[metric_key] for m in all_metrics]
-                print(
-                    f"{class_name} Accuracy: {np.mean(values):.3f} ± {np.std(values):.3f}"
-                )
-
-        # Per-dataset breakdown
-        print("\n" + "-" * 50)
-        print("PER-DATASET BREAKDOWN:")
-        print("-" * 50)
-
-        # Group results by dataset
-        dataset_results = defaultdict(list)
-        for result in cv_results:
-            dataset = result["test_dataset"]
-            dataset_results[dataset].append(result)
-
-        # Print statistics for each dataset
-        for dataset_name, dataset_metrics in dataset_results.items():
-            print(f"\nDataset: {dataset_name} (n={len(dataset_metrics)})")
-
-            if NUM_CLASSES == 2:
-                for metric in metrics_names:
-                    values = [m[metric] for m in dataset_metrics]
-                    print(
-                        f"  {metric.replace('_', ' ').title()}: {np.mean(values):.3f} ± {np.std(values):.3f}"
-                    )
-            else:
-                print(
-                    f"  Overall Accuracy: {np.mean([m['overall_accuracy'] for m in dataset_metrics]):.3f} ± {np.std([m['overall_accuracy'] for m in dataset_metrics]):.3f}"
-                )
-                for class_name in CLASS_NAMES:
-                    metric_key = f"{class_name.lower()}_accuracy"
-                    values = [m[metric_key] for m in dataset_metrics]
-                    print(
-                        f"  {class_name} Accuracy: {np.mean(values):.3f} ± {np.std(values):.3f}"
-                    )
+        try:
+            print(all_metrics[[c for c in all_metrics.columns if "accuracy" in c]].describe())
+        except Exception as e:
+            print(f"Error summarizing results: {e}")
+            print("Metrics may not be available or improperly formatted.")
 
         return pd.DataFrame(all_metrics)
-
-    def plot_roc_curves(
-        self,
-        roc_curves,
-        figsize=(10, 8),
-        title="Sleep vs Wake ROC Curves",
-        axis: plt.Axes = None,
-        title_size: int = 24,
-        axis_label_size: int = 20,
-        legend_size: int = 20,
-        dataset_pretty_names: Optional[Dict[str, str]] = None,
-    ):
-        """
-        Plot ROC curves for multiple test splits with average curve per dataset.
-
-        Parameters:
-        -----------
-        roc_curves : dict
-            Dictionary with test keys as keys and dict with 'fpr', 'tpr', 'thresholds', 'test_dataset' as values
-        figsize : tuple
-            Figure size (width, height)
-        title : str
-            Plot title
-
-        Returns:
-        --------
-        fig, ax : matplotlib figure and axis objects
-        """
-
-        if axis is not None:
-            fig, ax = axis.figure, axis
-        else:
-            fig, ax = plt.subplots(figsize=figsize)
-
-        # Group curves by dataset
-        dataset_curves = {}
-        for test_key, roc_data in roc_curves.items():
-            dataset = roc_data.get("test_dataset", "unknown")
-            if dataset_pretty_names and dataset in dataset_pretty_names:
-                dataset = dataset_pretty_names[dataset]
-            if dataset not in dataset_curves:
-                dataset_curves[dataset] = {}
-            dataset_curves[dataset][test_key] = roc_data
-
-        # Use colorblind-friendly palette with enough colors for datasets
-        dataset_colors = sns.color_palette("colorblind", n_colors=len(dataset_curves))
-        dataset_color_map = {
-            dataset: color
-            for dataset, color in zip(dataset_curves.keys(), dataset_colors)
-        }
-
-        # Common FPR points for interpolation (for averaging)
-        common_fpr = np.linspace(0, 1, 100)
-
-        # Process each dataset
-        for dataset_idx, (dataset, curves) in enumerate(dataset_curves.items()):
-            dataset_color = dataset_color_map[dataset]
-            interpolated_tprs = []
-            aucs = []
-
-            # Plot individual curves for this dataset
-            for i, (test_key, roc_data) in enumerate(curves.items()):
-                fpr = roc_data["fpr"]
-                tpr = roc_data["tpr"]
-
-                # Calculate AUC
-                auc = np.trapz(tpr, fpr)
-                aucs.append(auc)
-
-                # Plot individual curve with lighter version of dataset color
-                ax.plot(
-                    fpr,
-                    tpr,
-                    color=dataset_color,
-                    alpha=0.3,
-                    linewidth=1,
-                    label=(
-                        f"{test_key} (AUC = {auc:.2f})"
-                        if len(dataset_curves) == 1
-                        else None
-                    ),
-                )
-
-                # Interpolate TPR at common FPR points for averaging
-                # Handle edge case where FPR might not start at 0 or end at 1
-                if fpr[0] > 0:
-                    fpr = np.concatenate([[0], fpr])
-                    tpr = np.concatenate([[0], tpr])
-                if fpr[-1] < 1:
-                    fpr = np.concatenate([fpr, [1]])
-                    tpr = np.concatenate([tpr, [1]])
-
-                # Create interpolation function
-                interp_func = interp1d(
-                    fpr, tpr, kind="linear", bounds_error=False, fill_value=(0, 1)
-                )
-                interpolated_tpr = interp_func(common_fpr)
-                interpolated_tprs.append(interpolated_tpr)
-
-            # Calculate and plot average ROC curve for this dataset
-            if len(interpolated_tprs) > 1:
-                mean_tpr = np.mean(interpolated_tprs, axis=0)
-                std_tpr = np.std(interpolated_tprs, axis=0)
-                mean_auc = np.trapz(mean_tpr, common_fpr)
-
-                # Plot mean curve for this dataset
-                ax.plot(
-                    common_fpr,
-                    mean_tpr,
-                    color=dataset_color,
-                    linewidth=3,
-                    alpha=0.9,
-                    label=f"{dataset} mean (n={len(curves)}, AUC = {mean_auc:.2f} ± {np.std(aucs):.2f})",
-                )
-
-                # Add confidence interval for this dataset
-                ax.fill_between(
-                    common_fpr,
-                    np.clip(mean_tpr - std_tpr, 0, 1),
-                    np.clip(mean_tpr + std_tpr, 0, 1),
-                    alpha=0.15,
-                    color=dataset_color,
-                )
-            elif len(interpolated_tprs) == 1:
-                # Single curve for this dataset
-                mean_tpr = interpolated_tprs[0]
-                mean_auc = aucs[0]
-                ax.plot(
-                    common_fpr,
-                    mean_tpr,
-                    color=dataset_color,
-                    linewidth=3,
-                    alpha=0.9,
-                    label=f"{dataset} (AUC = {mean_auc:.2f})",
-                )
-
-        # Add diagonal line for random classifier
-        ax.plot(
-            [0, 1], [0, 1], "k--", alpha=0.5, linewidth=1, label="Random Classifier"
-        )
-
-        # Formatting
-        ax.set_xlabel(
-            "Wake scored as NREM or REM (False Positive Rate)", fontsize=axis_label_size
-        )
-        ax.set_ylabel(
-            "Wake scored as wake (True Positive Rate)", fontsize=axis_label_size
-        )
-        ax.set_title(title, fontsize=title_size, fontweight="bold")
-        ax.legend(loc="lower right", fontsize=legend_size)
-        ax.grid(True, alpha=0.3)
-        ax.set_xlim([0, 1])
-        ax.set_ylim([0, 1])
-
-        plt.tight_layout()
-
-        return fig, ax
 
 
 # Example usage
@@ -1309,7 +1125,7 @@ if __name__ == "__main__":
     # Optional: Specify which subjects to use from each dataset
     # If None, all subjects will be used
     walch_ignored = ["7749105", "8258170", "5383425"]
-    dreamt_ignored = ["S004"]
+    dreamt_ignored = ["S004", "S020", "S022"]
     hf_disordered_ignored = []
     dataset_ignore_ids = {
         "walch_et_al": walch_ignored,
@@ -1348,9 +1164,16 @@ if __name__ == "__main__":
         filters_multiplier=2,  # Filters multiplier for each layer
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
-        training_sets=["walch_et_al"],  # Datasets to use for training
-        testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
+        training_sets=["walch_et_al"],
+                    #    "hf_disordered"],  # Datasets to use for training
+        testing_sets=["walch_et_al",
+                      "hf_disordered"],  # Datasets to use for testing
     )
+
+    # c = SleepClassifier(datasets=[], output_dir=".", run_metadata={}, feature_cache_dir=".", config=classifier_config)
+    # mod = c.create_model(input_shape=(2048, 5))  # Dummy input shape for model creation
+    # mod.summary()
+    # exit(0)
 
     # Run the multi-dataset analysis
     n_iter = 1  # do this many iterations of the analysis
