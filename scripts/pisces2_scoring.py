@@ -88,7 +88,7 @@ SLEEP_CLASS_TARGET_ACCS = [0.93, 0.90, 0.85, 0.6]
 DATA_SET_PRETTY_NAMES = {
     "walch_et_al": "Healthy population",
     "hf_disordered": "Clinical population",
-} 
+}
 
 BASE_FREQUENCY = {
     "walch": 50.0,  # Hz
@@ -176,8 +176,9 @@ class ModelXY:
 
 class SleepClassifier(plearn.LOOClassifier):
 
+    @staticmethod
     def prepare_io(
-        self, all_sequences_by_source: List[ModelXY]
+        all_sequences_by_source: List[ModelXY],
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Prepare input/output arrays from sequences grouped by source dataset."""
         all_X_sequences = []
@@ -347,7 +348,7 @@ class SleepClassifier(plearn.LOOClassifier):
                         )
 
                     # Extract features
-                    set_freq = 32 #get_base_freq(dataset_name)
+                    set_freq = 32  # get_base_freq(dataset_name)
                     nfft = 1024
                     extraction = pds.extract_motion(
                         raw_accelerometer_data=raw_accelerometer_data,
@@ -477,7 +478,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 filters=int(filters),
                 kernel_size=kernel_width,
                 dilation_rate=dilation,
-                name=f"wide_{i}"
+                name=f"wide_{i}",
             )
             dilation *= dilation_multiplier
 
@@ -501,14 +502,16 @@ class SleepClassifier(plearn.LOOClassifier):
                 x=main_branch,
                 filters=int(filters),
                 kernel_size=kernel_width,
-                name=f"main_{i}"
+                name=f"main_{i}",
             )
             filters *= filters_multiplier
 
         return main_branch
 
     @classmethod
-    def conv1d_block(cls, x, filters: int, kernel_size: int, dilation_rate: int = 1, name: str = None):
+    def conv1d_block(
+        cls, x, filters: int, kernel_size: int, dilation_rate: int = 1, name: str = None
+    ):
         y = layers.Conv1D(
             filters,
             kernel_size=kernel_size,
@@ -516,7 +519,7 @@ class SleepClassifier(plearn.LOOClassifier):
             padding="same",
             activation=None,
             kernel_regularizer=cls._regularizer(),
-            name=f"conv_{name}"
+            name=f"conv_{name}",
         )(x)
         y = layers.BatchNormalization(name=f"bn_{name}")(y)
         y = layers.LeakyReLU(name=f"lky_{name}")(y)
@@ -537,10 +540,16 @@ class SleepClassifier(plearn.LOOClassifier):
         x = layers.LayerNormalization()(x)
 
         # Feed forward with optional wider kernels for local temporal patterns
-        ff = layers.Conv1D(ff_filters, kernel_size=ff_kernel_size, padding='same', activation='relu',
-                           name=f"attn_c1")(x)
-        ff = layers.Conv1D(x.shape[-1], kernel_size=ff_kernel_size, padding='same',
-                           name=f"attn_c2")(ff)
+        ff = layers.Conv1D(
+            ff_filters,
+            kernel_size=ff_kernel_size,
+            padding="same",
+            activation="relu",
+            name=f"attn_c1",
+        )(x)
+        ff = layers.Conv1D(
+            x.shape[-1], kernel_size=ff_kernel_size, padding="same", name=f"attn_c2"
+        )(ff)
         x = layers.Add(name="attn_add_1")([x, ff])
         x = layers.LayerNormalization(name=f"attn_ln")(x)
         return x
@@ -1034,8 +1043,10 @@ class SleepClassifier(plearn.LOOClassifier):
         # plot the ROC curves
         np.savez(self.cache_dir / "roc_curves.npz", roc_curves, allow_pickle=True)
         fig, ax = plotting.plot_roc_curves(
-            roc_curves, figsize=(20, 10), title=None,
-            dataset_pretty_names=DATA_SET_PRETTY_NAMES
+            roc_curves,
+            figsize=(20, 10),
+            title=None,
+            dataset_pretty_names=DATA_SET_PRETTY_NAMES,
         )
         roc_plot_path = self.output_dir / "roc_curves.png"
         fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")
@@ -1046,10 +1057,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return results
 
-    def summarize_results(self,
-                          cv_results: pd.DataFrame,
-                          hist_path=None,
-                          cm_path=None):
+    def summarize_results(self, cv_results: pd.DataFrame, hist_path=None, cm_path=None):
         """Summarize cross-validation results with dataset breakdown."""
         all_metrics = cv_results
 
@@ -1103,7 +1111,11 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # Overall statistics
         try:
-            print(all_metrics[[c for c in all_metrics.columns if "accuracy" in c]].describe())
+            print(
+                all_metrics[
+                    [c for c in all_metrics.columns if "accuracy" in c]
+                ].describe()
+            )
         except Exception as e:
             print(f"Error summarizing results: {e}")
             print("Metrics may not be available or improperly formatted.")
@@ -1165,9 +1177,8 @@ if __name__ == "__main__":
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
         training_sets=["walch_et_al"],
-                    #    "hf_disordered"],  # Datasets to use for training
-        testing_sets=["walch_et_al",
-                      "hf_disordered"],  # Datasets to use for testing
+        #    "hf_disordered"],  # Datasets to use for training
+        testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
     )
 
     # c = SleepClassifier(datasets=[], output_dir=".", run_metadata={}, feature_cache_dir=".", config=classifier_config)
