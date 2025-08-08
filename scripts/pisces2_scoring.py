@@ -85,6 +85,11 @@ CLASS_WEIGHTS = {
 # When N_CLASSES <= 2 and sleep class == 1, [0.95] equiv. to WASA95
 SLEEP_CLASS_TARGET_ACCS = [0.93, 0.90, 0.85, 0.6]
 
+DATA_SET_PRETTY_NAMES = {
+    "walch_et_al": "Healthy population",
+    "hf_disordered": "Clinical population",
+} 
+
 BASE_FREQUENCY = {
     "walch": 50.0,  # Hz
     "dreamt": 64.0,  # Hz
@@ -339,14 +344,15 @@ class SleepClassifier(plearn.LOOClassifier):
 
                     # Extract features
                     extraction = pds.extract_motion(
-                        # UNDO: downsample 5x
-                        raw_accelerometer_data=raw_accelerometer_data[::5],
+                        raw_accelerometer_data=raw_accelerometer_data,
                         raw_psg_data=raw_psg_data,
                         resampling_frequency=get_base_freq(dataset_name),
                         mask_psg=should_mask_psg(dataset_name),
                         acc_g_factor=get_acc_g_factor(dataset_name),
                         sleep_class_label=sleep_class_label,
-                        seconds_per_window=30,
+                        nfft=1024,
+                        noverlap=(1024 - 15 * get_base_freq(dataset_name)),
+                        # seconds_per_window=30,
                         num_classes=NUM_CLASSES,
                     )
 
@@ -1021,7 +1027,8 @@ class SleepClassifier(plearn.LOOClassifier):
         # plot the ROC curves
         np.savez(self.cache_dir / "roc_curves.npz", roc_curves, allow_pickle=True)
         fig, ax = self.plot_roc_curves(
-            roc_curves, figsize=(20, 10), title="ROC Curves for Sleep vs Wake"
+            roc_curves, figsize=(20, 10), title=None,
+            dataset_pretty_names=DATA_SET_PRETTY_NAMES
         )
         roc_plot_path = self.output_dir / "roc_curves.png"
         fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")
@@ -1352,7 +1359,8 @@ if __name__ == "__main__":
         filters_multiplier=2,  # Filters multiplier for each layer
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
-        training_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for training
+        training_sets=["walch_et_al"],
+                    #    "hf_disordered"],  # Datasets to use for training
         testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
     )
 
