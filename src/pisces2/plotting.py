@@ -93,11 +93,7 @@ def plot_roc_curves(
                 color=dataset_color,
                 alpha=0.3,
                 linewidth=1,
-                label=(
-                    f"{test_key} (AUC = {auc:.2f})"
-                    if len(dataset_curves) == 1
-                    else None
-                ),
+                label=None,
             )
 
             # Interpolate TPR at common FPR points for averaging
