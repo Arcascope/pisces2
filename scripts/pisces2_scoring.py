@@ -1166,8 +1166,8 @@ if __name__ == "__main__":
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
         training_sets=["walch_et_al",
                        "hf_disordered"],  # Datasets to use for training
-        testing_sets=["walch_et_al"],
-                    #   "hf_disordered"],  # Datasets to use for testing
+        testing_sets=["walch_et_al",
+                      "hf_disordered"],  # Datasets to use for testing
     )
 
     # c = SleepClassifier(datasets=[], output_dir=".", run_metadata={}, feature_cache_dir=".", config=classifier_config)
