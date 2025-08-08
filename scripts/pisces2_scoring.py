@@ -341,6 +341,10 @@ class SleepClassifier(plearn.LOOClassifier):
                     # Handle dataset-specific preprocessing
                     if "dreamt" in dataset_name:
                         raw_psg_data = pds.map_psg_to_numeric_dreamt(raw_psg_data)
+                    if "hf_disordered" in dataset_name:
+                        raw_psg_data = pds.map_psg_to_numeric_hf_disordered(
+                            raw_psg_data
+                        )
 
                     # Extract features
                     extraction = pds.extract_motion(
@@ -1361,7 +1365,8 @@ if __name__ == "__main__":
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
         training_sets=["walch_et_al"],
                     #    "hf_disordered"],  # Datasets to use for training
-        testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
+        testing_sets=["walch_et_al"],
+                    #   "hf_disordered"],  # Datasets to use for testing
     )
 
     # c = SleepClassifier(datasets=[], output_dir=".", run_metadata={}, feature_cache_dir=".", config=classifier_config)

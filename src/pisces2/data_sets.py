@@ -708,6 +708,7 @@ def compute_motion_rates(
     samples_per_segment = nfft if nfft is not None else int(seconds_per_fft_window * data_sampling_frequency)
     samples_overlap: int = noverlap if noverlap is not None else int(seconds_per_overlap * data_sampling_frequency)
 
+    time_resolution = nfft / data_sampling_frequency if nfft is not None else seconds_per_fft_window
 
     f_full, t_spec, Sxx_full = calculate_spectrogram(
         jerk,
