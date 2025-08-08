@@ -347,16 +347,18 @@ class SleepClassifier(plearn.LOOClassifier):
                         )
 
                     # Extract features
+                    set_freq = get_base_freq(dataset_name)
                     extraction = pds.extract_motion(
                         raw_accelerometer_data=raw_accelerometer_data,
                         raw_psg_data=raw_psg_data,
-                        resampling_frequency=get_base_freq(dataset_name),
+                        resampling_frequency=set_freq,
                         mask_psg=should_mask_psg(dataset_name),
                         acc_g_factor=get_acc_g_factor(dataset_name),
                         sleep_class_label=sleep_class_label,
                         nfft=1024,
-                        noverlap=(1024 - 15 * get_base_freq(dataset_name)),
-                        # seconds_per_window=30,
+                        # set up 15 second time step between FFT window
+                        # to nicely align with 30 second PSG epochs
+                        noverlap=(1024 - 15 * set_freq),
                         num_classes=NUM_CLASSES,
                     )
 
@@ -1030,7 +1032,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # plot the ROC curves
         np.savez(self.cache_dir / "roc_curves.npz", roc_curves, allow_pickle=True)
-        fig, ax = self.plot_roc_curves(
+        fig, ax = plotting.plot_roc_curves(
             roc_curves, figsize=(20, 10), title=None,
             dataset_pretty_names=DATA_SET_PRETTY_NAMES
         )
@@ -1053,8 +1055,8 @@ class SleepClassifier(plearn.LOOClassifier):
             if hist_path is None
             else hist_path
         )
-        plotting.plot_performance_histograms(
-            all_metrics, NUM_CLASSES, CLASS_NAMES, save_path=hist_path
+        plotting.plot_sleep_wake_performance(
+            all_metrics, save_path=hist_path, dataset_pretty_names=DATA_SET_PRETTY_NAMES
         )
 
         # Plot confusion matrix for multi-class
@@ -1151,163 +1153,6 @@ class SleepClassifier(plearn.LOOClassifier):
                     )
 
         return pd.DataFrame(all_metrics)
-
-    def plot_roc_curves(
-        self,
-        roc_curves,
-        figsize=(10, 8),
-        title="Sleep vs Wake ROC Curves",
-        axis: plt.Axes = None,
-        title_size: int = 24,
-        axis_label_size: int = 20,
-        legend_size: int = 20,
-        dataset_pretty_names: Optional[Dict[str, str]] = None,
-    ):
-        """
-        Plot ROC curves for multiple test splits with average curve per dataset.
-
-        Parameters:
-        -----------
-        roc_curves : dict
-            Dictionary with test keys as keys and dict with 'fpr', 'tpr', 'thresholds', 'test_dataset' as values
-        figsize : tuple
-            Figure size (width, height)
-        title : str
-            Plot title
-
-        Returns:
-        --------
-        fig, ax : matplotlib figure and axis objects
-        """
-
-        if axis is not None:
-            fig, ax = axis.figure, axis
-        else:
-            fig, ax = plt.subplots(figsize=figsize)
-
-        # Group curves by dataset
-        dataset_curves = {}
-        for test_key, roc_data in roc_curves.items():
-            dataset = roc_data.get("test_dataset", "unknown")
-            if dataset_pretty_names and dataset in dataset_pretty_names:
-                dataset = dataset_pretty_names[dataset]
-            if dataset not in dataset_curves:
-                dataset_curves[dataset] = {}
-            dataset_curves[dataset][test_key] = roc_data
-
-        # Use colorblind-friendly palette with enough colors for datasets
-        dataset_colors = sns.color_palette("colorblind", n_colors=len(dataset_curves))
-        dataset_color_map = {
-            dataset: color
-            for dataset, color in zip(dataset_curves.keys(), dataset_colors)
-        }
-
-        # Common FPR points for interpolation (for averaging)
-        common_fpr = np.linspace(0, 1, 100)
-
-        # Process each dataset
-        for dataset_idx, (dataset, curves) in enumerate(dataset_curves.items()):
-            dataset_color = dataset_color_map[dataset]
-            interpolated_tprs = []
-            aucs = []
-
-            # Plot individual curves for this dataset
-            for i, (test_key, roc_data) in enumerate(curves.items()):
-                fpr = roc_data["fpr"]
-                tpr = roc_data["tpr"]
-
-                # Calculate AUC
-                auc = np.trapz(tpr, fpr)
-                aucs.append(auc)
-
-                # Plot individual curve with lighter version of dataset color
-                ax.plot(
-                    fpr,
-                    tpr,
-                    color=dataset_color,
-                    alpha=0.3,
-                    linewidth=1,
-                    label=(
-                        f"{test_key} (AUC = {auc:.2f})"
-                        if len(dataset_curves) == 1
-                        else None
-                    ),
-                )
-
-                # Interpolate TPR at common FPR points for averaging
-                # Handle edge case where FPR might not start at 0 or end at 1
-                if fpr[0] > 0:
-                    fpr = np.concatenate([[0], fpr])
-                    tpr = np.concatenate([[0], tpr])
-                if fpr[-1] < 1:
-                    fpr = np.concatenate([fpr, [1]])
-                    tpr = np.concatenate([tpr, [1]])
-
-                # Create interpolation function
-                interp_func = interp1d(
-                    fpr, tpr, kind="linear", bounds_error=False, fill_value=(0, 1)
-                )
-                interpolated_tpr = interp_func(common_fpr)
-                interpolated_tprs.append(interpolated_tpr)
-
-            # Calculate and plot average ROC curve for this dataset
-            if len(interpolated_tprs) > 1:
-                mean_tpr = np.mean(interpolated_tprs, axis=0)
-                std_tpr = np.std(interpolated_tprs, axis=0)
-                mean_auc = np.trapz(mean_tpr, common_fpr)
-
-                # Plot mean curve for this dataset
-                ax.plot(
-                    common_fpr,
-                    mean_tpr,
-                    color=dataset_color,
-                    linewidth=3,
-                    alpha=0.9,
-                    label=f"{dataset} mean (n={len(curves)}, AUC = {mean_auc:.2f} ± {np.std(aucs):.2f})",
-                )
-
-                # Add confidence interval for this dataset
-                ax.fill_between(
-                    common_fpr,
-                    np.clip(mean_tpr - std_tpr, 0, 1),
-                    np.clip(mean_tpr + std_tpr, 0, 1),
-                    alpha=0.15,
-                    color=dataset_color,
-                )
-            elif len(interpolated_tprs) == 1:
-                # Single curve for this dataset
-                mean_tpr = interpolated_tprs[0]
-                mean_auc = aucs[0]
-                ax.plot(
-                    common_fpr,
-                    mean_tpr,
-                    color=dataset_color,
-                    linewidth=3,
-                    alpha=0.9,
-                    label=f"{dataset} (AUC = {mean_auc:.2f})",
-                )
-
-        # Add diagonal line for random classifier
-        ax.plot(
-            [0, 1], [0, 1], "k--", alpha=0.5, linewidth=1, label="Random Classifier"
-        )
-
-        # Formatting
-        ax.set_xlabel(
-            "Wake scored as NREM or REM (False Positive Rate)", fontsize=axis_label_size
-        )
-        ax.set_ylabel(
-            "Wake scored as wake (True Positive Rate)", fontsize=axis_label_size
-        )
-        ax.set_title(title, fontsize=title_size, fontweight="bold")
-        ax.legend(loc="lower right", fontsize=legend_size)
-        ax.grid(True, alpha=0.3)
-        ax.set_xlim([0, 1])
-        ax.set_ylim([0, 1])
-
-        plt.tight_layout()
-
-        return fig, ax
 
 
 # Example usage
