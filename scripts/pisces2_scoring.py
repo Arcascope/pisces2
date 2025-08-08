@@ -341,13 +341,14 @@ class SleepClassifier(plearn.LOOClassifier):
                     # Handle dataset-specific preprocessing
                     if "dreamt" in dataset_name:
                         raw_psg_data = pds.map_psg_to_numeric_dreamt(raw_psg_data)
-                    # if "hf_disordered" in dataset_name:
-                    #     raw_psg_data = pds.map_psg_to_numeric_hf_disordered(
-                    #         raw_psg_data
-                    #     )
+                    if "hf_disordered" in dataset_name:
+                        raw_psg_data = pds.map_psg_to_numeric_hf_disordered(
+                            raw_psg_data
+                        )
 
                     # Extract features
-                    set_freq = get_base_freq(dataset_name)
+                    set_freq = 32 #get_base_freq(dataset_name)
+                    nfft = 1024
                     extraction = pds.extract_motion(
                         raw_accelerometer_data=raw_accelerometer_data,
                         raw_psg_data=raw_psg_data,
@@ -355,10 +356,10 @@ class SleepClassifier(plearn.LOOClassifier):
                         mask_psg=should_mask_psg(dataset_name),
                         acc_g_factor=get_acc_g_factor(dataset_name),
                         sleep_class_label=sleep_class_label,
-                        nfft=1024,
+                        nfft=nfft,
                         # set up 15 second time step between FFT window
                         # to nicely align with 30 second PSG epochs
-                        noverlap=(1024 - 15 * set_freq),
+                        noverlap=(nfft - 15 * set_freq),
                         num_classes=NUM_CLASSES,
                     )
 
@@ -1124,7 +1125,7 @@ if __name__ == "__main__":
     # Optional: Specify which subjects to use from each dataset
     # If None, all subjects will be used
     walch_ignored = ["7749105", "8258170", "5383425"]
-    dreamt_ignored = ["S004"]
+    dreamt_ignored = ["S004", "S020", "S022"]
     hf_disordered_ignored = []
     dataset_ignore_ids = {
         "walch_et_al": walch_ignored,
@@ -1165,8 +1166,8 @@ if __name__ == "__main__":
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
         training_sets=["walch_et_al",
                        "hf_disordered"],  # Datasets to use for training
-        testing_sets=["walch_et_al",
-                      "hf_disordered"],  # Datasets to use for testing
+        testing_sets=["walch_et_al"],
+                    #   "hf_disordered"],  # Datasets to use for testing
     )
 
     # c = SleepClassifier(datasets=[], output_dir=".", run_metadata={}, feature_cache_dir=".", config=classifier_config)
