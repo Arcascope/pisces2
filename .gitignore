@@ -7,3 +7,5 @@ results/*
 !results/**/cv_results*.csv
 .pisces2/*
 .vscode/*
+32_hz_1024_nfft/*
+*.keras
