@@ -1045,7 +1045,10 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return results
 
-    def summarize_results(self, cv_results, hist_path=None, cm_path=None):
+    def summarize_results(self,
+                          cv_results: pd.DataFrame,
+                          hist_path=None,
+                          cm_path=None):
         """Summarize cross-validation results with dataset breakdown."""
         all_metrics = cv_results
 
@@ -1060,37 +1063,37 @@ class SleepClassifier(plearn.LOOClassifier):
         )
 
         # Plot confusion matrix for multi-class
-        if NUM_CLASSES > 2:
-            cm_sum = np.zeros((NUM_CLASSES, NUM_CLASSES))
-            valid_cms = 0
+        # if NUM_CLASSES > 2:
+        #     cm_sum = np.zeros((NUM_CLASSES, NUM_CLASSES))
+        #     valid_cms = 0
 
-            for m in all_metrics:
-                if "confusion_matrix" in m:
-                    cm_sum += m["confusion_matrix"]
-                    valid_cms += 1
+        #     for m in all_metrics:
+        #         if "confusion_matrix" in m:
+        #             cm_sum += m["confusion_matrix"]
+        #             valid_cms += 1
 
-            if valid_cms > 0:
-                cm_avg = cm_sum / valid_cms
+        #     if valid_cms > 0:
+        #         cm_avg = cm_sum / valid_cms
 
-                plt.figure(figsize=(8, 6))
-                sns.heatmap(
-                    cm_avg,
-                    annot=True,
-                    fmt=".0f",
-                    cmap="Blues",
-                    xticklabels=CLASS_NAMES,
-                    yticklabels=CLASS_NAMES,
-                )
-                plt.title("Average Confusion Matrix")
-                plt.ylabel("True Label")
-                plt.xlabel("Predicted Label")
-                cm_path = (
-                    self.output_dir / "confusion_matrix.png"
-                    if cm_path is None
-                    else cm_path
-                )
-                plt.savefig(cm_path, dpi=300, bbox_inches="tight")
-                plt.close()
+        #         plt.figure(figsize=(8, 6))
+        #         sns.heatmap(
+        #             cm_avg,
+        #             annot=True,
+        #             fmt=".0f",
+        #             cmap="Blues",
+        #             xticklabels=CLASS_NAMES,
+        #             yticklabels=CLASS_NAMES,
+        #         )
+        #         plt.title("Average Confusion Matrix")
+        #         plt.ylabel("True Label")
+        #         plt.xlabel("Predicted Label")
+        #         cm_path = (
+        #             self.output_dir / "confusion_matrix.png"
+        #             if cm_path is None
+        #             else cm_path
+        #         )
+        #         plt.savefig(cm_path, dpi=300, bbox_inches="tight")
+        #         plt.close()
 
         # Print summary statistics
         print("\n" + "=" * 50)
@@ -1098,59 +1101,11 @@ class SleepClassifier(plearn.LOOClassifier):
         print("=" * 50)
 
         # Overall statistics
-        if NUM_CLASSES == 2:
-            metrics_names = [
-                "sleep_accuracy",
-                "wake_accuracy",
-                "overall_accuracy",
-            ]
-            for metric in metrics_names:
-                values = [m[metric] for m in all_metrics]
-                print(
-                    f"{metric.replace('_', ' ').title()}: {np.mean(values):.3f} ± {np.std(values):.3f}"
-                )
-        else:
-            print(
-                f"Overall Accuracy: {np.mean([m['overall_accuracy'] for m in all_metrics]):.3f} ± {np.std([m['overall_accuracy'] for m in all_metrics]):.3f}"
-            )
-            for class_name in CLASS_NAMES:
-                metric_key = f"{class_name.lower()}_accuracy"
-                values = [m[metric_key] for m in all_metrics]
-                print(
-                    f"{class_name} Accuracy: {np.mean(values):.3f} ± {np.std(values):.3f}"
-                )
-
-        # Per-dataset breakdown
-        print("\n" + "-" * 50)
-        print("PER-DATASET BREAKDOWN:")
-        print("-" * 50)
-
-        # Group results by dataset
-        dataset_results = defaultdict(list)
-        for result in cv_results:
-            dataset = result["test_dataset"]
-            dataset_results[dataset].append(result)
-
-        # Print statistics for each dataset
-        for dataset_name, dataset_metrics in dataset_results.items():
-            print(f"\nDataset: {dataset_name} (n={len(dataset_metrics)})")
-
-            if NUM_CLASSES == 2:
-                for metric in metrics_names:
-                    values = [m[metric] for m in dataset_metrics]
-                    print(
-                        f"  {metric.replace('_', ' ').title()}: {np.mean(values):.3f} ± {np.std(values):.3f}"
-                    )
-            else:
-                print(
-                    f"  Overall Accuracy: {np.mean([m['overall_accuracy'] for m in dataset_metrics]):.3f} ± {np.std([m['overall_accuracy'] for m in dataset_metrics]):.3f}"
-                )
-                for class_name in CLASS_NAMES:
-                    metric_key = f"{class_name.lower()}_accuracy"
-                    values = [m[metric_key] for m in dataset_metrics]
-                    print(
-                        f"  {class_name} Accuracy: {np.mean(values):.3f} ± {np.std(values):.3f}"
-                    )
+        try:
+            print(all_metrics[[c for c in all_metrics.columns if "accuracy" in c]].describe())
+        except Exception as e:
+            print(f"Error summarizing results: {e}")
+            print("Metrics may not be available or improperly formatted.")
 
         return pd.DataFrame(all_metrics)
 
@@ -1210,8 +1165,8 @@ if __name__ == "__main__":
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
         training_sets=["walch_et_al"],
                     #    "hf_disordered"],  # Datasets to use for training
-        testing_sets=["walch_et_al",
-                      "hf_disordered"],  # Datasets to use for testing
+        testing_sets=["walch_et_al"],
+                    #   "hf_disordered"],  # Datasets to use for testing
     )
 
     # c = SleepClassifier(datasets=[], output_dir=".", run_metadata={}, feature_cache_dir=".", config=classifier_config)
