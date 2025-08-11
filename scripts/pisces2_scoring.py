@@ -1135,15 +1135,15 @@ if __name__ == "__main__":
     results_base_dir = pisces_dir / "results"
     dataset_configs = [
         ("walch_et_al", pisces_dir / "data/walch_et_al"),
-        ("hf_disordered", pisces_dir / "data/hf_disordered"),
-        # ("dreamt", pisces_dir / "data/dreamt"),
+        # ("hf_disordered", pisces_dir / "data/hf_disordered"),
+        ("dreamt", pisces_dir / "data/dreamt"),
     ]
 
     # Optional: Specify which subjects to use from each dataset
     # If None, all subjects will be used
     walch_ignored = ["7749105", "8258170", "5383425"]
-    dreamt_ignored = ["S004", "S020", "S022"]
-    hf_disordered_ignored = []
+    dreamt_ignored = ["S004"]
+    hf_disordered_ignored = ["AWS020", "AWS022"]
     dataset_ignore_ids = {
         "walch_et_al": walch_ignored,
         "dreamt": dreamt_ignored,
