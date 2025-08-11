@@ -876,7 +876,7 @@ def plot_smoothing_effects(
 
 def plot_subject_results(
     subject_id,
-    accel_df: pd.DataFrame,
+    accel_df: pd.DataFrame | None,
     features: np.ndarray,
     feature_times: np.ndarray,
     y_pred_prob: np.ndarray,
@@ -894,11 +894,15 @@ def plot_subject_results(
     if current_dir not in sys.path:
         sys.path.insert(0, current_dir)
 
-    n_plots = 6 if num_classes > 2 else 5
+    n_plots = 5 if num_classes > 2 else 4
+    if accel_df is not None:
+        n_plots += 1 # Accelerometer data plot
     fig, axes = plt.subplots(n_plots, 1, figsize=(15, 2.5 * n_plots), sharex=True)
 
+    # we can subtract 1 from each index when no accelerometer, to shift all the plots up
+    idx_adj = 0 if accel_df is not None else 1
     # 1. Accelerometer data (x, y, z)
-    try:
+    if accel_df is not None:
         t, x, y, z = (
             accel_df[TIMESTAMP_COL].values,
             accel_df[X_COL].values,
@@ -919,34 +923,31 @@ def plot_subject_results(
         )
         axes[0].legend(loc="upper right")
         axes[0].set_title("Accelerometer data")
-    except Exception as e:
-        print(f"Error plotting accelerometer data for subject {subject_id}: {e}")
-        axes[0].set_title("Accelerometer data not available")
-    axes[0].grid(True, alpha=0.3)
-    axes[0].set_ylabel("Acceleration", fontsize=10)
+        axes[0].grid(True, alpha=0.3)
+        axes[0].set_ylabel("Acceleration", fontsize=10)
 
     # 2. Heart rate
     hr_series = features[:, 1]
-    axes[1].plot(feature_times, hr_series, "r-", linewidth=1.5)
-    axes[1].set_ylabel("Heart Rate\n(bpm)", fontsize=10)
-    axes[1].grid(True, alpha=0.3)
+    axes[1 - idx_adj].plot(feature_times, hr_series, "r-", linewidth=1.5)
+    axes[1 - idx_adj].set_ylabel("Heart Rate\n(bpm)", fontsize=10)
+    axes[1 - idx_adj].grid(True, alpha=0.3)
 
     # 3. Breathing rate
     br_series = features[:, 0]
-    axes[2].plot(feature_times, br_series, "c-", linewidth=1.5)
-    axes[2].set_ylabel("Breathing Rate\n(breaths/min)", fontsize=10)
-    axes[2].grid(True, alpha=0.3)
+    axes[2 - idx_adj].plot(feature_times, br_series, "c-", linewidth=1.5)
+    axes[2 - idx_adj].set_ylabel("Breathing Rate\n(breaths/min)", fontsize=10)
+    axes[2 - idx_adj].grid(True, alpha=0.3)
 
     # 4. Frequency sum
     freq_sum_series = features[:, 2]
-    axes[3].plot(feature_times, freq_sum_series, "m-", linewidth=1.5)
-    axes[3].set_ylabel("Frequency Sum\n(normalized)", fontsize=10)
-    axes[3].grid(True, alpha=0.3)
+    axes[3 - idx_adj].plot(feature_times, freq_sum_series, "m-", linewidth=1.5)
+    axes[3 - idx_adj].set_ylabel("Frequency Sum\n(normalized)", fontsize=10)
+    axes[3 - idx_adj].grid(True, alpha=0.3)
 
     if features.shape[1] > 3:
         # 5. Breathing rate standard deviation as a blue bar, like an error bar
         br_std_series = features[:, 3]
-        axes[2].fill_between(
+        axes[2 - idx_adj].fill_between(
             feature_times,
             br_series - br_std_series,
             br_series + br_std_series,
@@ -957,7 +958,7 @@ def plot_subject_results(
 
         # 6. Heart rate standard deviation
         hr_std_series = features[:, 4]
-        axes[1].fill_between(
+        axes[1 - idx_adj].fill_between(
             feature_times,
             hr_series - hr_std_series,
             hr_series + hr_std_series,
@@ -968,14 +969,14 @@ def plot_subject_results(
 
     if num_classes == 2:
         # Binary: probability of sleep
-        axes[4].plot(feature_times, y_pred_prob, "k-", linewidth=1.5)
-        axes[4].set_ylabel("P(Sleep)", fontsize=10)
-        axes[4].set_ylim(-0.05, 1.05)
-        axes[4].grid(True, alpha=0.3)
+        axes[4 - idx_adj].plot(feature_times, y_pred_prob, "k-", linewidth=1.5)
+        axes[4 - idx_adj].set_ylabel("P(Sleep)", fontsize=10)
+        axes[4 - idx_adj].set_ylim(-0.05, 1.05)
+        axes[4 - idx_adj].grid(True, alpha=0.3)
 
         # PSG ground truth
         if true_psg is not None:
-            axes[4].step(
+            axes[4 - idx_adj].step(
                 feature_times,
                 true_psg,
                 where="post",
@@ -983,41 +984,41 @@ def plot_subject_results(
                 linewidth=1.5,
                 label="PSG Label",
             )
-            axes[4].legend(loc="upper right")
+            axes[4 - idx_adj].legend(loc="upper right")
         if scorer is not None:
             optimal_threshold = scorer.thresholds[0]
         if optimal_threshold is not None:
-            axes[4].axhline(optimal_threshold,
+            axes[4 - idx_adj].axhline(optimal_threshold,
                             color='tab:orange',
                             linestyle='--',
                             linewidth=1.5,
                             label='Training set best threshold')
             y_pred_class = y_pred_class or y_pred_prob > optimal_threshold
-            axes[4].step(feature_times,
+            axes[4 - idx_adj].step(feature_times,
                          y_pred_class,
                          where='post',
                          color='orange', linewidth=1.5, label='Prediction')
-            axes[4].legend(loc='upper right')
+            axes[4 - idx_adj].legend(loc='upper right')
     else:
         # Multi-class: stacked probability plot
         colors = ["yellow", "lightblue", "darkblue", "red"]
-        axes[4].stackplot(
+        axes[4 - idx_adj].stackplot(
             feature_times,
             *[y_pred_prob[:, i] for i in range(num_classes)],
             colors=colors[:num_classes],
             labels=class_names,
             alpha=0.8,
         )
-        axes[4].set_ylabel("Class Probabilities", fontsize=10)
-        axes[4].set_ylim(0, 1)
-        axes[4].legend(loc="upper right", ncol=num_classes)
-        axes[4].grid(True, alpha=0.3)
+        axes[4 - idx_adj].set_ylabel("Class Probabilities", fontsize=10)
+        axes[4 - idx_adj].set_ylim(0, 1)
+        axes[4 - idx_adj].legend(loc="upper right", ncol=num_classes)
+        axes[4 - idx_adj].grid(True, alpha=0.3)
 
         # PSG ground truth and predictions
         if true_psg is not None:
             print("Unique PSG labels:", np.unique(true_psg))
 
-            axes[5].step(
+            axes[5 - idx_adj].step(
                 feature_times,
                 true_psg,
                 where="post",
@@ -1030,7 +1031,7 @@ def plot_subject_results(
             if y_pred_class is None:
                 y_pred_class = (np.argmax(y_pred_prob, axis=1) \
                     if scorer is None else scorer.predict(y_pred=y_pred_prob))
-            axes[5].step(
+            axes[5 - idx_adj].step(
                 feature_times,
                 y_pred_class,
                 where="post",
@@ -1041,12 +1042,12 @@ def plot_subject_results(
                 alpha=0.9,
             )
 
-            axes[5].set_ylabel("Sleep Stage", fontsize=10)
-            axes[5].set_ylim(-0.5, num_classes - 0.5)
-            axes[5].set_yticks(list(range(num_classes)))
-            axes[5].set_yticklabels(class_names)
-            axes[5].legend(loc="upper right")
-            axes[5].grid(True, alpha=0.3)
+            axes[5 - idx_adj].set_ylabel("Sleep Stage", fontsize=10)
+            axes[5 - idx_adj].set_ylim(-0.5, num_classes - 0.5)
+            axes[5 - idx_adj].set_yticks(list(range(num_classes)))
+            axes[5 - idx_adj].set_yticklabels(class_names)
+            axes[5 - idx_adj].legend(loc="upper right")
+            axes[5 - idx_adj].grid(True, alpha=0.3)
 
     axes[-1].set_xlabel("Time (s)", fontsize=10)
     title = f"Sleep Analysis - Subject {subject_id}"
