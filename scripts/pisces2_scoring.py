@@ -620,6 +620,11 @@ class SleepClassifier(plearn.LOOClassifier):
             all_sequences_with_source
         )
 
+        # save these inputs
+        np.savez_compressed(self.cache_dir / f"cv_inputs.npz",
+                            X=big_X_inputs, y=big_y_inputs, time=big_time, datasets=dataset_array,
+                            subject_ids=subject_ids)
+
         training_metrics = [plearn.MaskedMetrics.masked_accuracy]
         if NUM_CLASSES > 1:
             # Add per-class accuracy metrics for multi-class
