@@ -9,3 +9,4 @@ results/*
 .vscode/*
 32_hz_1024_nfft/*
 *.keras
+*.png

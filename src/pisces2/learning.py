@@ -486,7 +486,7 @@ def print_metrics(metrics: Dict[str, float | np.ndarray]):
 
 
 def evaluate_model_with_scorer(
-    model: tf.keras.Model,
+    model: keras.Model,
     X_test: np.ndarray,
     y_test: np.ndarray,
     threshold_finder: ThresholdFinder,
