@@ -619,6 +619,7 @@ class SleepClassifier(plearn.LOOClassifier):
         big_X_inputs, big_y_inputs, big_time, dataset_array = self.prepare_io(
             all_sequences_with_source
         )
+        del all_sequences_with_source
 
         # save these inputs
         np.savez_compressed(self.cache_dir / f"cv_inputs.npz",
@@ -641,7 +642,9 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # Now perform leave-one-out CV
         roc_curves = {}
-        for i in tqdm(range(len(big_X_inputs)), desc="Cross-validation"):
+        cv_tqdm = tqdm(total=len(big_X_inputs), desc="Cross-validation")
+        for i in range(len(big_X_inputs)):
+            cv_tqdm.set_postfix({"Leaving out": (dataset_array[i], subject_ids[i])})
             # Prepare train/test split
             # Get test data
             test_subject = subject_ids[i]
@@ -656,16 +659,14 @@ class SleepClassifier(plearn.LOOClassifier):
 
             # Get training data by stacking all subjects except test
             train_indices = np.array(range(len(big_X_inputs))) != i
+            if training_sets:
+                # filter out those training sets that are not in the training_sets list
+                train_indices = train_indices & np.isin(dataset_array, training_sets)
             X_train: np.ndarray = big_X_inputs[train_indices]
             y_train: np.ndarray = big_y_inputs[train_indices]
             sets_train: np.ndarray = dataset_array[train_indices]
 
-            # filter out those training sets that are not in the training_sets list
-            if training_sets:
-                train_indices = np.isin(sets_train, training_sets)
-                X_train = X_train[train_indices]
-                y_train = y_train[train_indices]
-                sets_train = sets_train[train_indices]
+            print(f"Training data shape: f{X_train.shape}, labels: {y_train.shape}, sets: {np.unique(sets_train)}")
 
             test_key = f"{test_dataset}_{test_subject}"
 
@@ -679,7 +680,6 @@ class SleepClassifier(plearn.LOOClassifier):
                 results.append(fold_result)
                 continue
 
-            print(f"\nLeaving out: (dataset: {test_dataset}, subject: {test_subject})")
 
             # Create and compile model
             model = self.create_model(input_shape=X_train[0].shape)
@@ -1135,8 +1135,8 @@ if __name__ == "__main__":
     results_base_dir = pisces_dir / "results"
     dataset_configs = [
         ("walch_et_al", pisces_dir / "data/walch_et_al"),
-        # ("hf_disordered", pisces_dir / "data/hf_disordered"),
-        ("dreamt", pisces_dir / "data/dreamt"),
+        ("hf_disordered", pisces_dir / "data/hf_disordered"),
+        # ("dreamt", pisces_dir / "data/dreamt"),
     ]
 
     # Optional: Specify which subjects to use from each dataset
@@ -1182,7 +1182,9 @@ if __name__ == "__main__":
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
         training_sets=["walch_et_al"],
-        #    "hf_disordered"],  # Datasets to use for training
+        # testing_sets=["walch_et_al", "dreamt"],
+        # training_sets=["walch_et_al"],
+        # #    "hf_disordered"],  # Datasets to use for training
         testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
     )
 
@@ -1192,6 +1194,8 @@ if __name__ == "__main__":
     # exit(0)
 
     # Run the multi-dataset analysis
+    import time
+    start_time = time.time()
     n_iter = 1  # do this many iterations of the analysis
     for j in range(n_iter):
         print(f"\nRunning iteration {j+1}/{n_iter} of multi-dataset analysis...")
@@ -1203,3 +1207,5 @@ if __name__ == "__main__":
             force_retrain=True,  # Set to True to force retraining
             config=classifier_config,
         )
+    end_time = time.time()
+    print(f"Analysis completed in {end_time - start_time:.2f} seconds.")

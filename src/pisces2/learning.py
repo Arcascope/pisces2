@@ -45,7 +45,7 @@ class MaskedMetrics:
         return class_accuracy
 
     @staticmethod
-    @tf.function
+    @tf.function(reduce_retracing=True)
     def masked_accuracy(y_true, y_pred_logits):
         """Compute accuracy ignoring -1 labels."""
         if MaskedMetrics.num_classes == 1:
@@ -80,7 +80,7 @@ class MaskedMetrics:
         return accuracy
 
     @staticmethod
-    @tf.function
+    @tf.function(reduce_retracing=True)
     def masked_focal_loss(y_true, y_pred_logits):
         """Focal loss ignoring -1 labels."""
         if MaskedMetrics.num_classes == 1:
@@ -226,7 +226,7 @@ class AdaptiveFocalLoss:
         # Counter for samples processed
         self.sample_counter = tf.Variable(0, trainable=False, dtype=tf.int64)
 
-    @tf.function
+    @tf.function(reduce_retracing=True)
     def compute_penalty_weights(self, confusion_matrix: tf.Tensor) -> tf.Tensor:
         """Compute penalty weights from confusion matrix."""
         # Normalize confusion matrix to get error probabilities
@@ -283,7 +283,7 @@ class AdaptiveFocalLoss:
 
         return penalty_weights
 
-    @tf.function
+    @tf.function(reduce_retracing=True)
     def update_confusion_matrix(self, y_true: tf.Tensor, y_pred_logits: tf.Tensor):
         """Update penalty matrix based on current predictions."""
         # Flatten inputs
@@ -324,7 +324,7 @@ class AdaptiveFocalLoss:
         self.confusion_accumulator.assign_add(confusion_matrix)
         self.sample_counter.assign_add(tf.cast(tf.size(y_true_valid), tf.int64))
 
-    @tf.function
+    @tf.function(reduce_retracing=True)
     def apply_penalty_update(self, min_samples: int = 1000):
         """Apply penalty matrix update if enough samples have been processed."""
 
@@ -351,7 +351,7 @@ class AdaptiveFocalLoss:
 
         tf.cond(self.sample_counter >= min_samples, update_penalties, lambda: None)
 
-    @tf.function
+    @tf.function(reduce_retracing=True)
     def __call__(self, y_true: tf.Tensor, y_pred_logits: tf.Tensor) -> tf.Tensor:
         """Compute adaptive focal loss with confusion matrix weighting."""
         # Flatten inputs
@@ -989,7 +989,7 @@ def run_multi_dataset_analysis(
         # Print summary statistics
         print("\nSummary Statistics:")
         print(summary.describe())
-        summary_dest = results_base_dir / "summary_statistics.csv"
+        summary_dest = classifier.output_dir / "summary_statistics.csv"
         print("Saving to", summary_dest)
         summary.to_csv(summary_dest, index=False)
 
