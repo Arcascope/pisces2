@@ -1,4 +1,5 @@
 import os
+import gc
 import csv
 from dataclasses import dataclass
 from typing import Optional
@@ -1022,21 +1023,21 @@ class SleepClassifier(plearn.LOOClassifier):
             # results.append(row_data_training)
 
             # # Aggressive memory cleanup
-            # del model
-            # del history
-            # del metrics
-            # del y_pred_prob
-            # del X_train
-            # del y_train
-            # del X_test
-            # del y_test
+            del model
+            del history
+            del metrics
+            del y_pred_prob
+            del X_train
+            del y_train
+            del X_test
+            del y_test
 
             # # Clear Keras session
-            # keras.backend.clear_session()
-            # tf.keras.backend.clear_session()
+            keras.backend.clear_session()
+            keras.backend.clear_session()
 
             # # Force garbage collection
-            # gc.collect()
+            gc.collect()
 
             # Optional: print memory usage
             if i % 2 == 0:
@@ -1181,10 +1182,9 @@ if __name__ == "__main__":
         filters_multiplier=2,  # Filters multiplier for each layer
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
-        training_sets=["walch_et_al"],
+        training_sets=["walch_et_al", "hf_disordered"],
         # testing_sets=["walch_et_al", "dreamt"],
         # training_sets=["walch_et_al"],
-        # #    "hf_disordered"],  # Datasets to use for training
         testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
     )
 

@@ -69,7 +69,7 @@ def plot_roc_curves(
     }
 
     # Common FPR points for interpolation (for averaging)
-    common_fpr = np.linspace(0, 1, 100)
+    common_fpr = np.linspace(0, 1, 501)
 
     # Process each dataset
     for dataset_idx, (dataset, curves) in enumerate(dataset_curves.items()):
@@ -159,7 +159,7 @@ def plot_roc_curves(
         "Wake scored as NREM or REM (False Positive Rate)", fontsize=axis_label_size
     )
     ax.set_ylabel(
-        "Wake scored as wake (True Positive Rate)", fontsize=axis_label_size
+        "Sleep scored as Sleep (True Positive Rate)", fontsize=axis_label_size
     )
     ax.set_title(title, fontsize=title_size, fontweight="bold")
     ax.legend(loc="lower right", fontsize=legend_size)
