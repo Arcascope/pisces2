@@ -222,7 +222,7 @@ class CrossImpactCalculator:
         model_base = self.model_for(None)
 
         preds_base = model_base(self.clinical_X[eval_idx][None, ...], training=False)
-        preds_base_proba = raw_output_to_sleep_proba(preds_base)
+        preds_base_proba = raw_output_to_sleep_proba(preds_base)[0]
 
         if self.metric.startswith("wasa"):
             return self._compute_wake_accuracy(
@@ -241,7 +241,7 @@ class CrossImpactCalculator:
     def compute_trained_performance(self, added_idx: int, eval_idx: int) -> float:
         model = self._get_trained_model(added_idx)
         preds = model(self.clinical_X[eval_idx][None, ...], training=False)
-        preds_proba = raw_output_to_sleep_proba(preds)
+        preds_proba = raw_output_to_sleep_proba(preds)[0]
 
         if self.metric.startswith("wasa"):
             return self._compute_wake_accuracy(
