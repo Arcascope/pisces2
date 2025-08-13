@@ -260,11 +260,12 @@ class CrossImpactCalculator:
     def _compute_auc(self, y_true, y_proba) -> float:
         y_true_no_mask = y_true >= 0
         y_true = y_true[y_true_no_mask]
-        preds_proba = preds_proba[y_true_no_mask]
+        y_proba = y_proba[y_true_no_mask]
         return roc_auc_score(
             y_true=y_true,
-            y_score=preds_proba)
-    
+            y_score=y_proba
+        )
+
     def _compute_wake_accuracy(self, y_proba: np.ndarray, y_true: np.ndarray, threshold: float) -> float:
         binary_preds_base = self._binary_prediction(
             y_proba, threshold
