@@ -13,6 +13,7 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
+from sklearn.model_selection import KFold
 from tqdm import tqdm
 import sklearn.metrics
 
@@ -554,6 +555,460 @@ class SleepClassifier(plearn.LOOClassifier):
         x = layers.Add(name="attn_add_1")([x, ff])
         x = layers.LayerNormalization(name=f"attn_ln")(x)
         return x
+
+    def add_k_new_cv(
+        self,
+        all_features: Dict[str, pds.MotionExtraction],
+        k: int,
+        epochs=50,
+        batch=8,
+        initial_lr=1e-3,
+        adaptive_alpha_tuning=False,
+        adaptive_alpha_epochs=10,
+    ):
+        """Runs an experiment where we add k subjects from the testing set to the training set.
+
+        Otherwise, artifacts are very similar to leave_one_out_cv.
+
+
+        This is inspired by discovering that the performance of the model improves when we include more diverse subjects in the training set, according to LOO CV. That leads us to wonder: how many do we need to add to the training set before the performance is significantly better?
+        """
+        unique_keys = list(all_features.keys())
+        results = []
+
+        # Initialize CSV file with headers if it doesn't exist
+        csv_path = self.output_dir.parent / f"cv_results_{NUM_CLASSES}_stages_{k}_added_subjects.csv"
+        # we'll use csv DictWriter below, headers are defined via the keys
+
+        plearn.MaskedMetrics.num_classes = NUM_CLASSES
+        # First, prepare all sequences and find max length
+        all_sequences_with_source = []
+        subject_ids = []
+
+        print("Preparing sequences for all subjects from all datasets...")
+        feature_dt = None
+        for unique_key in unique_keys:
+            features = all_features[unique_key].features
+            labels = all_features[unique_key].labels
+            dataset_name = all_features[unique_key].dataset_name
+            times = all_features[unique_key].feature_time
+            subject_id = all_features[unique_key].subject_id
+
+            print(
+                f"Processing {unique_key} (dataset: {dataset_name}, subject: {subject_id}) "
+                f"with input shaped like: {features.shape} and labels: {labels.shape}"
+            )
+            print("Unique labels:", np.unique(labels))
+
+            # Add data validation
+            assert not np.any(
+                np.isnan(features)
+            ), f"{unique_key}: features contains NaN values"
+            assert not np.any(
+                np.isinf(features)
+            ), f"{unique_key}: features contains Inf values"
+            assert not np.any(
+                np.isnan(labels)
+            ), f"{unique_key}: labels contains NaN values"
+            assert not np.any(
+                np.isinf(labels)
+            ), f"{unique_key}: labels contains Inf values"
+
+            # Debugging data statistics
+            print(
+                f">>> {unique_key} features stats: min={np.min(features)}, max={np.max(features)}, mean={np.mean(features)}"
+            )
+            print(f">>> {unique_key} unique labels: {np.unique(labels)}")
+
+            all_sequences_with_source.append(
+                ModelXY(X=features, y=labels, time=times, data_set_name=dataset_name)
+            )
+            subject_ids.append(subject_id)
+
+        subject_ids = np.array(subject_ids)
+        big_X_inputs, big_y_inputs, big_time, dataset_array = self.prepare_io(
+            all_sequences_with_source
+        )
+        del all_sequences_with_source
+
+        # save these inputs
+        np.savez_compressed(self.cache_dir / f"cv_inputs.npz",
+                            X=big_X_inputs, y=big_y_inputs, time=big_time, datasets=dataset_array,
+                            subject_ids=subject_ids)
+
+        training_metrics = [plearn.MaskedMetrics.masked_accuracy]
+        if NUM_CLASSES > 1:
+            # Add per-class accuracy metrics for multi-class
+            for idx in range(NUM_CLASSES):
+                training_metrics.append(
+                    plearn.MaskedMetrics.get_class_accuracy(
+                        idx, class_name=CLASS_NAMES[idx]
+                    )
+                )
+
+        summary_model = self.create_model(input_shape=big_X_inputs[0].shape)
+        training_sets = self.config.training_sets
+        testing_sets = self.config.testing_sets
+
+        training_set = np.isin(dataset_array, training_sets)
+        testing_set = np.isin(dataset_array, testing_sets)
+
+        base_training_X = big_X_inputs[training_set]
+        base_training_y = big_y_inputs[training_set]
+        base_training_datasets = dataset_array[training_set]
+        base_training_subjects = subject_ids[training_set]
+
+        new_data_set = big_X_inputs[testing_set]
+        new_data_labels = big_y_inputs[testing_set]
+        new_data_datasets = dataset_array[testing_set]
+        new_data_subjects = subject_ids[testing_set]
+
+        # Now set up a K-fold cross validator. We will reverse the roles of "train" and "test" to
+        # create a new training set that includes k subjects from the testing set.
+        splitter = KFold(n_splits=len(new_data_set) // k, shuffle=True, random_state=42)
+        roc_curves = {}
+
+
+
+
+
+        cv_tqdm = tqdm(splitter.split(new_data_set), desc="Cross-validation")
+        # NOTE!!! We are switching the usual order of train and test outputs here
+        # We want to add a small number of subjects to training data
+        for test_idx, train_idx  in cv_tqdm:
+            print(f"Adding {len(train_idx)} subjects to training set from testing set.")
+            # Prepare train/test split
+            # Get test data
+            test_subjects = new_data_subjects[test_idx]
+            train_subjects = new_data_subjects[train_idx]
+            train_added_str = "+".join(train_subjects)
+            X_test: np.ndarray = new_data_set[test_idx]
+            y_test: np.ndarray = new_data_labels[test_idx]
+            test_dataset: np.ndarray = new_data_datasets[test_idx]
+            if testing_sets and not any([ts in test_dataset for ts in testing_sets]):
+                print(
+                    f"Skipping subject {test_subjects} from dataset {test_dataset} as it's not in testing sets."
+                )
+                continue
+
+            # Get training data by stacking the base X with the train_idx
+            X_train = np.concatenate([
+                base_training_X,
+                new_data_set[train_idx],
+            ], axis=0)
+            y_train = np.concatenate([
+                base_training_y,
+                new_data_labels[train_idx],
+            ], axis=0)
+            sets_train = np.concatenate([
+                base_training_datasets,
+                new_data_datasets[train_idx],
+            ], axis=0)
+
+            print(f"Training data shape: f{X_train.shape}, labels: {y_train.shape}, sets: {np.unique(sets_train)}")
+
+            test_key = train_added_str
+
+            # Check cache
+            cache_file = self.cache_dir / f"cv_fold_{test_key}_minimal.pkl"
+            print(f"Checking cache for {test_key} at {cache_file}")
+            if cache_file.exists():
+                print(f"Loading cached results for {test_key}")
+                with open(cache_file, "rb") as f:
+                    fold_result = pickle.load(f)
+                results.append(fold_result)
+                continue
+
+
+            # Create and compile model
+            model = self.create_model(input_shape=X_train[0].shape)
+            if BALANCE_WEIGHTS:
+                # Get alpha values for true classes
+                # compute class balancing weights based on y_true
+                # 1. Count occurrences of each class, limiting to only valid classes
+                class_counts = tf.math.bincount(
+                    y_train + 1,
+                    minlength=NUM_CLASSES + 1,  # +1 to account for -1 class)
+                )
+                # Remove the count for -1 (masked) class
+                class_counts = class_counts[1:]
+                # 2. Calculate balanced class weights
+                total_count = tf.reduce_sum(class_counts)
+                balanced_weights = tf.cast(total_count, tf.float32) / (
+                    NUM_CLASSES * tf.cast(class_counts, tf.float32) + 1e-7
+                )
+                plearn.MaskedMetrics.focal_alpha = balanced_weights.numpy().tolist()
+            # always print the weights, to verify
+            print("class weights (focal alpha):", plearn.MaskedMetrics.focal_alpha)
+
+            # Create the physiological model
+            # model = PhysiologicalSleepTrainer(num_classes=NUM_CLASSES)  # Adjust num_classes as needed
+
+            # # Build the model
+            # model.build(input_shape=[None, X_train.shape[1], X_train.shape[2]])
+
+            # Compile (loss is handled internally now)
+            optimizer = keras.optimizers.AdamW(learning_rate=initial_lr)
+            model.compile(
+                optimizer=optimizer,
+                loss=plearn.MaskedMetrics.masked_focal_loss,
+                metrics=training_metrics,
+            )
+            # model.compile(
+            #     optimizer=optimizer,
+            #     metrics=training_metrics,  # Your existing metrics
+            # )
+            # Setup callbacks
+            checkpoint_path = self.cache_dir / f"best_model_{test_key}.keras"
+            monitor_metric = "val_masked_accuracy"
+            # metric_mode = 'min'
+            metric_mode = "max"  # We want to maximize accuracy
+            callbacks = [
+                keras.callbacks.EarlyStopping(
+                    monitor=monitor_metric,
+                    patience=30,
+                    restore_best_weights=True,
+                    verbose=0,
+                    mode=metric_mode,
+                ),
+                keras.callbacks.ModelCheckpoint(
+                    checkpoint_path,
+                    monitor=monitor_metric,
+                    save_best_only=True,
+                    verbose=0,
+                    mode=metric_mode,
+                ),
+                keras.callbacks.ReduceLROnPlateau(
+                    monitor=monitor_metric,
+                    factor=0.8,
+                    patience=15,
+                    min_lr=1e-6,
+                    verbose=0,
+                    mode=metric_mode,
+                ),
+            ]
+
+            # Train model
+            history = model.fit(
+                X_train,
+                y_train,
+                batch_size=batch,
+                epochs=epochs,
+                validation_split=0.2,
+                callbacks=callbacks,
+                verbose=0,
+            )
+
+            # contextualize the results, compare stats of train and test sets
+            print(
+                f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\tstd: {np.std(X_train, axis=(0, 1))}"
+            )
+            print(
+                f"X_test\n\tmean: {np.mean(X_test, axis=(0, 1))}\n\tstd: {np.std(X_test, axis=(0, 1))}"
+            )
+
+            # if test_dataset in training_sets:
+            #     set_select = sets_train == test_dataset
+            #     X_train_from_test_set = X_train[set_select]
+            #     y_train_from_test_set = y_train[set_select]
+            # else:
+            #     X_train_from_test_set = X_train
+            #     y_train_from_test_set = y_train
+            X_train_from_test_set = X_train
+            y_train_from_test_set = y_train
+            y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
+            outputs_1d = y_train_pred_logits.shape[-1] == 1
+            if outputs_1d:
+                y_train_pred_logits = y_train_pred_logits[
+                    ..., -1
+                ]  # Get logits for the sleep class
+                y_train_pred_proba = 1 / (1 + np.exp(-y_train_pred_logits))
+                y_train_pred_proba = tf.stack(
+                    [1 - y_train_pred_proba, y_train_pred_proba], axis=-1
+                ).numpy()
+            else:
+                y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1).numpy()
+
+            if SLEEP_CLASS_TARGET_ACCS is not None:
+                thresholds = np.zeros(len(SLEEP_CLASS_TARGET_ACCS), dtype=np.float32)
+                # Find optimal threshold for each sleep accuracy point
+                sleep_proba = 1 - y_train_pred_proba[..., WAKE_CLASS]
+                not_i = y_train_from_test_set != WAKE_CLASS
+                for i in range(len(SLEEP_CLASS_TARGET_ACCS)):
+                    thresholds[i] = (
+                        pscore.ThresholdFinder.find_optimal_threshold_binary_search(
+                            y_true=not_i,
+                            y_pred=sleep_proba,
+                            target_class=1,
+                            target_accuracy=SLEEP_CLASS_TARGET_ACCS[i],
+                            from_logits=False,
+                        )
+                    )
+
+                print(f"Optimal thresholds from {test_dataset}: {thresholds.tolist()}")
+            else:
+                thresholds = [None]  # hacky way to turn off threshold, just argmax
+            # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
+
+            print("Evaluating model on training data to find optimal thresholds...")
+            y_train_pred, y_train_proba, metrics_train = plearn.evaluate_predictions(
+                y_test=y_train_from_test_set,
+                y_pred=y_train_pred_proba,
+                class_info=CLASS_INFO,
+                sleep_threshold=thresholds[0],
+                sleep_class_label=SLEEP_CLASS,
+                wake_class_label=WAKE_CLASS,
+                from_logits=False,
+                num_classes=NUM_CLASSES,
+            )
+            plearn.print_metrics(metrics_train)
+
+            # Evaluate on test set
+            print("Evaluating model on test data...")
+            y_test_logits = model.predict(X_test, verbose=0)
+            if outputs_1d:
+                y_test_logits = y_test_logits[..., -1]  # Get logits for the sleep class
+                y_test_proba = 1 / (1 + np.exp(-y_test_logits))
+                y_test_proba = tf.stack(
+                    [1 - y_test_proba, y_test_proba], axis=-1
+                ).numpy()
+            else:
+                y_test_proba = tf.nn.softmax(y_test_logits, axis=-1).numpy()
+            y_pred_class, y_pred_prob, metrics = plearn.evaluate_predictions(
+                y_test=y_test,
+                y_pred=y_test_proba,
+                class_info=CLASS_INFO,
+                sleep_threshold=thresholds[0],
+                sleep_class_label=SLEEP_CLASS,
+                wake_class_label=WAKE_CLASS,
+                from_logits=False,
+                num_classes=NUM_CLASSES,
+            )
+            plearn.print_metrics(metrics)
+
+            # Now use sklearn to compute ROC curves for wake vs sleep
+            for i, test_subject in enumerate(test_subjects):
+                this_y = y_test[i]
+                this_y_proba = y_test_proba[i]
+                # with sleep as the positive class
+                fpr, tpr, thresholds = sklearn.metrics.roc_curve(
+                        y_true=(this_y != WAKE_CLASS)
+                        .reshape(
+                            -1,
+                    )
+                    .astype(int),
+                    y_score=(1 - this_y_proba[..., WAKE_CLASS])
+                    .reshape(
+                        -1,
+                    )
+                    .astype(float),
+                    pos_label=1,
+                )
+                roc_curves[f"{train_added_str}_{test_subject}"] = {
+                    "fpr": fpr,
+                    "tpr": tpr,
+                    "thresholds": thresholds,
+                    "test_dataset": train_added_str,
+                }
+
+            # Save the model
+            model_save_path = self.cache_dir / "final" / f"model_{test_key}.keras"
+            os.makedirs(model_save_path.parent, exist_ok=True)
+            model.save(model_save_path)
+            print(f"Model saved to {model_save_path}")
+
+            # Get original test features for plotting
+            test_features = X_test
+
+            # Plot results
+            plot_dir = self.output_dir / "hypnograms"
+            os.makedirs(plot_dir, exist_ok=True)
+            plot_save_path = plot_dir / f"{test_key}_results.png"
+            y_pred_prob = y_pred_prob[0] if y_pred_prob.shape[0] == 1 else y_pred_prob
+            if NUM_CLASSES <= 2:
+                y_pred_prob = y_pred_prob[
+                    ..., -1
+                ]  # Get probabilities for the sleep class
+            y_test = y_test[0] if y_test.shape[0] == 1 else y_test
+
+            datasets_combined = "+".join([ds for ds in training_sets]) \
+                + "+" + "+".join([f for f in train_subjects])
+            if "confusion_matrix" in metrics:
+                metrics.pop("confusion_matrix")
+            row_data = {
+                "unique_key": test_key,
+                "subject_id": train_added_str,
+                "train_dataset": datasets_combined,
+                "commit_hash": self.run_metadata["commit_hash"],
+                "run_start_time": self.run_metadata["start_time"],
+                **metrics,
+            }
+            # row_data_training = {
+            #     "unique_key": f"{test_key}_train",
+            #     "subject_id": test_subject,
+            #     "test_dataset": f"{test_dataset}_train",
+            #     "train_dataset": datasets_combined,
+            #     "commit_hash": self.run_metadata["commit_hash"],
+            #     "run_start_time": self.run_metadata["start_time"],
+            #     **metrics_train,
+            # }
+
+            # Write row to CSV using csv.DictWriter
+            with open(csv_path, "a", newline="") as f:
+                fieldnames = list(row_data.keys())
+                writer = csv.DictWriter(f, fieldnames=fieldnames)
+                # Write header only if file is empty
+                if f.tell() == 0:
+                    writer.writeheader()
+                writer.writerow(row_data)
+
+            # Save minimal cache (no history)
+            cache_file = self.cache_dir / f"cv_fold_{test_key}_minimal.pkl"
+
+            results.append(row_data)
+            # spike in training metrics
+            # results.append(row_data_training)
+
+            # # Aggressive memory cleanup
+            del model
+            del history
+            del metrics
+            del y_pred_prob
+            del X_train
+            del y_train
+            del X_test
+            del y_test
+
+            # # Clear Keras session
+            keras.backend.clear_session()
+            keras.backend.clear_session()
+
+            # # Force garbage collection
+            gc.collect()
+
+            # Optional: print memory usage
+            if i % 2 == 0:
+                import psutil
+
+                process = psutil.Process()
+                print(f"Memory usage: {process.memory_info().rss / 1024 / 1024:.1f} MB")
+
+        # plot the ROC curves
+        np.savez(self.cache_dir / "roc_curves.npz", roc_curves, allow_pickle=True)
+        fig, ax = plotting.plot_roc_curves(
+            roc_curves,
+            figsize=(20, 10),
+            title=None,
+            dataset_pretty_names=DATA_SET_PRETTY_NAMES,
+        )
+        roc_plot_path = self.output_dir / "roc_curves.png"
+        fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")
+        plt.close(fig)
+
+        # Print summary of model architecture
+        summary_model.summary()
+
+        return results
 
     def leave_one_out_cv(
         self,
@@ -1182,10 +1637,11 @@ if __name__ == "__main__":
         filters_multiplier=2,  # Filters multiplier for each layer
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
-        training_sets=["walch_et_al", "hf_disordered"],
+        training_sets=["walch_et_al"],
         # testing_sets=["walch_et_al", "dreamt"],
         # training_sets=["walch_et_al"],
-        testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
+        testing_sets=["hf_disordered"],  # Datasets to use for testing
+        k_new=2
     )
 
     # c = SleepClassifier(datasets=[], output_dir=".", run_metadata={}, feature_cache_dir=".", config=classifier_config)

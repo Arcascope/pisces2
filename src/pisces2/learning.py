@@ -10,7 +10,7 @@ import keras
 from pathlib import Path
 from datetime import datetime
 from typing import List, Tuple, Dict
-from .data_sets import DataSetObject
+from .data_sets import DataSetObject, MotionExtraction
 from .utils import get_git_commit_hash
 from .scoring import ThresholdFinder
 from sklearn.metrics import f1_score, confusion_matrix, accuracy_score
@@ -680,6 +680,7 @@ class LOOClassifierConfig:
     testing_sets: List[str] = (
         None  # controls which datasets to use for testing; if None, use all datasets
     )
+    k_new: int | None = None
 
 
 class LOOClassifier:
@@ -737,6 +738,19 @@ class LOOClassifier:
         adaptive_alpha_tuning=False,
     ):
         """Run leave-one-out cross-validation."""
+        raise NotImplementedError("Subclasses should implement this method.")
+    
+    def add_k_new_cv(
+        self,
+        all_features: Dict[str, MotionExtraction],
+        k: int,
+        epochs=50,
+        batch=8,
+        initial_lr=1e-3,
+        adaptive_alpha_tuning=False,
+        adaptive_alpha_epochs=10,
+    ):
+        """Add k_new subjects to the training set."""
         raise NotImplementedError("Subclasses should implement this method.")
 
     def summarize_results(self, cv_results: pd.DataFrame):
@@ -817,12 +831,21 @@ def main_pipeline(
     print("\nRunning leave-one-out cross-validation...")
     MaskedMetrics.num_classes = config.num_classes
     MaskedMetrics.focal_alpha = config.focal_alpha
-    cv_results = classifier.leave_one_out_cv(
-        all_features,
-        epochs=500,
-        batch=8,
-        initial_lr=5e-3,
-    )
+    if config.k_new is None:
+        cv_results = classifier.leave_one_out_cv(
+            all_features,
+            epochs=500,
+            batch=8,
+            initial_lr=5e-3,
+        )
+    else:
+        cv_results = classifier.add_k_new_cv(
+            all_features,
+            k=config.k_new,
+            epochs=500,
+            batch=8,
+            initial_lr=5e-3,
+        )
 
     summary_df = classifier.summarize_results(pd.DataFrame(cv_results))
 

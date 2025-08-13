@@ -2,6 +2,7 @@ import sys
 
 sys.path.append("scripts")
 from typing import List
+import gc
 import time
 from pathlib import Path
 import keras
@@ -100,7 +101,7 @@ class CrossImpactCalculator:
         )
         self.base_model_id = clinical_subject_model
         self.model_cache = {
-            None: self.healthy_model  # None is the healthy model, no clinical subject
+            None: self.healthy_model
         }
 
         # This is a dict of {int|None: float} where the key is:
@@ -122,18 +123,27 @@ class CrossImpactCalculator:
 
     @property
     def healthy_model(self) -> keras.Model:
-        return load_saved_model(
-            subject_id=self.base_model_id,
-            data_set_name=internal_clinical_name,
-            trained_on_clinical=False
-        )        # return self.model_cache[None]
-    
+        # This is the value for the key "None".
+        # Try to get this value; if you can't then load it from the disk.
+        return self.model_cache.get(
+            key=None,
+            default=load_saved_model(
+                subject_id=self.base_model_id,
+                data_set_name=internal_clinical_name,
+                trained_on_clinical=False
+            )
+        )
+
     def model_for(self, c_idx: int | None) -> keras.Model:
-        return (load_keras_model(self.model_path_for(c_idx))
-            if c_idx is not None else self.healthy_model)
+        if c_idx is None:
+            return self.healthy_model
+        return self.model_cache.get(c_idx, load_keras_model(self.model_path_for(c_idx)))
+
+    def _model_path(self) -> Path:
+        return Path(f"{self.base_model_id}_cross_impact_models")
 
     def model_path_for(self, c_idx: int) -> Path:
-        return Path("cross_impact_models") / f"{c_idx}_trained.keras"
+        return self._model_path() / f"{c_idx}_trained.keras"
 
     @staticmethod
     def _binarize_y_stages(y: np.ndarray) -> np.ndarray:
@@ -158,9 +168,11 @@ class CrossImpactCalculator:
 
         # Train a new model on the combined data
         model = self._train_model(combined_X, combined_y)
+        if not self._model_path().exists():
+            self._model_path().mkdir(parents=True, exist_ok=True)
         model.save(self.model_path_for(c_idx))
-        # Cache the trained model
-        self.model_cache[c_idx] = model
+        # Cache that we have trained the model-- we load weights from disk every time
+        self.model_cache[c_idx] = True
 
     def _train_model(self, X: np.ndarray, y: np.ndarray) -> keras.Model:
         # make a copy of the healthy model
@@ -196,14 +208,12 @@ class CrossImpactCalculator:
     def _get_trained_model(self, new_idx: int) -> keras.Model:
         # Check if the model is already trained
         if new_idx in self.model_cache:
-            # load from disk
+            # load from disk, or cache
             return self.model_for(c_idx=new_idx)
         # If not, train the model
-        print("No trained model for that new clincal subject found, training now...")
         start_time = time.time()
         self._train_model_with_clinical_subject(new_idx)
         end_time = time.time()
-        print(f"Training completed in {end_time - start_time:.2f} seconds.")
         return self.model_for(c_idx=new_idx)
 
     def compute_delta(self, add_to_training: int, eval_idx: int):
@@ -342,9 +352,10 @@ class CrossImpactCalculator:
             "before_training": np.ndarray,
             "after_training": np.ndarray
         }"""
-        for ev_idx in tqdm(range(len(self.clinical_X)), desc="Computing Base Wake Acc"):
+        stdio = sys.stdout
+        for ev_idx in tqdm(range(len(self.clinical_X)), desc="Computing Base Wake Acc", file=stdio):
             self.cross_impacts.before_training[:, ev_idx] = self.compute_base_performance(eval_idx=ev_idx)
-        for added_idx in tqdm(range(len(self.clinical_X)), desc="Computing Cross Impacts"):
+        for added_idx in tqdm(range(len(self.clinical_X)), desc="Computing Cross Impacts", file=stdio):
             for ev_idx in range(len(self.clinical_X)):
                 self.cross_impacts.after_training[added_idx, ev_idx] = self.compute_trained_performance(added_idx=added_idx, eval_idx=ev_idx)
             if monitor_png is not None:
@@ -425,7 +436,7 @@ def main():
             clinical_y=y[clinical_set],
             clinical_subject_model=cid
         )
-        if before_training_path.exists():
+        if after_training_path.exists():
             ci_calculator.cross_impacts.before_training = np.load(before_training_path)
             ci_calculator.cross_impacts.after_training = np.load(after_training_path)
             continue
@@ -433,9 +444,15 @@ def main():
         ci_calculator.training_epochs = 30
 
         impacts = ci_calculator.compute_cross_impacts(monitor_png=cross_impacts_output_dir/ f"{cid}_cross_impact_monitor.png")
-        calculators[cid] = ci_calculator
-        np.save(impacts.before_training, before_training_path)
-        np.save(impacts.after_training, after_training_path)
+        # calculators[cid] = ci_calculator
+        np.save(before_training_path, impacts.before_training)
+        np.save(after_training_path, impacts.after_training)
+
+        # aggressively clean up memory between runs
+        del ci_calculator
+        gc.collect()
+        keras.backend.clear_session()
+
 
 if __name__ == "__main__":
     main()
