@@ -1641,7 +1641,7 @@ if __name__ == "__main__":
         # testing_sets=["walch_et_al", "dreamt"],
         # training_sets=["walch_et_al"],
         testing_sets=["hf_disordered"],  # Datasets to use for testing
-        k_new=2
+        k_new=5
     )
 
     # c = SleepClassifier(datasets=[], output_dir=".", run_metadata={}, feature_cache_dir=".", config=classifier_config)
