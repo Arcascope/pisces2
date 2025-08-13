@@ -1652,8 +1652,25 @@ if __name__ == "__main__":
     # Run the multi-dataset analysis
     import time
     start_time = time.time()
-    n_iter = 1  # do this many iterations of the analysis
+    n_iter = 5 # do this many iterations of the analysis
     for j in range(n_iter):
+        classifier_config = plearn.LOOClassifierConfig(
+            num_classes=NUM_CLASSES,
+            focal_alpha=CLASS_WEIGHTS,
+            sleep_class_label=SLEEP_CLASS,
+            kernel_width=KERNEL_WIDTH,
+            base_filters=BASE_FILTERS,
+            base_dilation=BASE_DILATION,
+            dilation_multiplier=2,  # Dilation multiplier for each layer
+            filters_multiplier=2,  # Filters multiplier for each layer
+            adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
+            balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
+            training_sets=["walch_et_al"],
+            # testing_sets=["walch_et_al", "dreamt"],
+            # training_sets=["walch_et_al"],
+            testing_sets=["hf_disordered"],  # Datasets to use for testing
+            k_new=5+j
+        )
         print(f"\nRunning iteration {j+1}/{n_iter} of multi-dataset analysis...")
         classifier, results, summary = plearn.run_multi_dataset_analysis(
             dataset_configs,
