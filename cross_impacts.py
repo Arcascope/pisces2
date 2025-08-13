@@ -360,7 +360,8 @@ class CrossImpactCalculator:
         """Monitor the cross impacts by saving a heatmap of the cross impact matrix."""
         fig, ax = plt.subplots(nrows=2, figsize=(10, 8))
         from matplotlib.colors import TwoSlopeNorm
-        norm = TwoSlopeNorm(vmin=-1.0, vcenter=0.0, vmax=0.3)
+        delta_max = 0.4 if self.metric.startswith("wasa") else 0.15
+        norm = TwoSlopeNorm(vmin=-1.0, vcenter=0.0, vmax=delta_plot)
         delta_plot = sns.heatmap(after_training - before_training,
                     annot=False,
                     cmap="coolwarm",
@@ -371,7 +372,11 @@ class CrossImpactCalculator:
         colorbar.set_label(
             f"Delta {'Wake Accuracy' if self.metric.startswith('wasa') else 'AUC'}",
             fontsize=14)
-        colorbar.set_ticks(np.arange(-1.0, 0.31, 0.1))
+        colorbar.set_ticks(
+            np.concatenate(
+                [np.arange(-1.0, 0.0, 0.2),
+                np.linspace(0.0, delta_max, 5)]
+            ))
         sns.heatmap(before_training, 
                     cmap="Grays",
                     ax=ax[1],
