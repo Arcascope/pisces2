@@ -361,7 +361,7 @@ class CrossImpactCalculator:
         fig, ax = plt.subplots(nrows=2, figsize=(10, 8))
         from matplotlib.colors import TwoSlopeNorm
         delta_max = 0.4 if self.metric.startswith("wasa") else 0.15
-        norm = TwoSlopeNorm(vmin=-1.0, vcenter=0.0, vmax=delta_plot)
+        norm = TwoSlopeNorm(vmin=-1.0, vcenter=0.0, vmax=delta_max)
         delta_plot = sns.heatmap(after_training - before_training,
                     annot=False,
                     cmap="coolwarm",
