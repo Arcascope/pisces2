@@ -661,8 +661,8 @@ def argmax_with_wake_preference(
 @dataclass
 class LOOClassifierConfig:
     """Configuration for LOOClassifier."""
-
     num_classes: int  # Number of classes
+    feature_cache_dir: Path  # Preprocessed features are saved in here.
     focal_alpha: List[float]  # Focal loss alpha values
     sleep_class_label: int  # Label for sleep class
     kernel_width: int = 61  # Default kernel width
@@ -674,13 +674,13 @@ class LOOClassifierConfig:
     balance_weights: bool = True  # Whether to balance class weights
     # these control which datasets to use for training/testing,
     # allows you to do somethign like "train on set A, test on set B" or "train on set A + B, test only on set A"
-    training_sets: List[str] = (
-        None  # controls which datasets to use for training; if None, use all datasets
-    )
-    testing_sets: List[str] = (
-        None  # controls which datasets to use for testing; if None, use all datasets
-    )
-    k_new: int | None = None
+    # controls which datasets to use for training; if None, use all datasets
+    training_sets: List[str] = None
+    # controls which datasets to use for testing; if None, use all datasets
+    testing_sets: List[str] = None
+    k_new: int | List[int] | None = None
+    mc_iter: int = 1
+    tag: str | None = None  # Optional tag for the experiment, use defined by classifier
 
 
 class LOOClassifier:
@@ -691,7 +691,6 @@ class LOOClassifier:
         datasets: List[DataSetObject],
         output_dir,
         run_metadata,
-        feature_cache_dir: str,
         config: LOOClassifierConfig,
     ):
         self.datasets = datasets  # List of datasets
@@ -701,8 +700,8 @@ class LOOClassifier:
         self.cache_dir.mkdir(exist_ok=True)
 
         # Consistent cache directory for preprocessed features
-        if feature_cache_dir:
-            self.features_cache_dir = Path(feature_cache_dir)
+        if config.feature_cache_dir:
+            self.features_cache_dir = Path(config.feature_cache_dir)
         else:
             # Default to run-specific if not specified (backward compatibility)
             self.features_cache_dir = self.cache_dir
@@ -740,15 +739,12 @@ class LOOClassifier:
         """Run leave-one-out cross-validation."""
         raise NotImplementedError("Subclasses should implement this method.")
     
-    def add_k_new_cv(
+    def add_k_new_mc_cv(
         self,
         all_features: Dict[str, MotionExtraction],
-        k: int,
         epochs=50,
         batch=8,
         initial_lr=1e-3,
-        adaptive_alpha_tuning=False,
-        adaptive_alpha_epochs=10,
     ):
         """Add k_new subjects to the training set."""
         raise NotImplementedError("Subclasses should implement this method.")
@@ -764,7 +760,6 @@ def main_pipeline(
     config: LOOClassifierConfig,
     dataset_ignore_ids: Dict[str, List[str]] = None,
     results_base_dir: Path = None,
-    feature_cache_dir: Path = None,
     force_retrain: bool = False,  # If True, not skip training splits when cached results exist
 ):
     """Main pipeline execution for multiple datasets."""
@@ -798,15 +793,14 @@ def main_pipeline(
     }
 
     run_dir = results_dir / dataset_names_combined / f"{start_time}_{commit_hash}"
-    if feature_cache_dir is None:
-        feature_cache_dir = results_dir / dataset_names_combined / "all_features"
-    feature_cache_dir.mkdir(parents=True, exist_ok=True)
+    if config.feature_cache_dir is None:
+        config.feature_cache_dir = results_dir / dataset_names_combined / "all_features"
+    config.feature_cache_dir.mkdir(parents=True, exist_ok=True)
     # CUT end
     classifier = sleep_classifier_class(
         datasets,
         output_dir=run_dir,
         run_metadata=run_metadata,
-        feature_cache_dir=feature_cache_dir,
         config=config,
     )
 
@@ -839,19 +833,20 @@ def main_pipeline(
             initial_lr=5e-3,
         )
     else:
-        cv_results = classifier.add_k_new_cv(
+        cv_results = classifier.add_k_new_mc_cv(
             all_features,
-            k=config.k_new,
             epochs=500,
             batch=8,
             initial_lr=5e-3,
         )
 
-    summary_df = classifier.summarize_results(pd.DataFrame(cv_results))
+    try:
 
+        return classifier, cv_results
+    except:
+        pass
     print("\nPipeline complete! Results saved to:", classifier.output_dir)
 
-    return classifier, cv_results, summary_df
 
 
 class LOOSplitArtifacts:
@@ -992,13 +987,12 @@ def run_multi_dataset_analysis(
 
     # Run the main pipeline
     try:
-        classifier, cv_results, summary = main_pipeline(
+        classifier, cv_results = main_pipeline(
             datasets,
             sleep_classifier_class,
             config=config,
             dataset_ignore_ids=dataset_ignore_ids,
             results_base_dir=results_base_dir,
-            feature_cache_dir=feature_cache_dir,
             force_retrain=force_retrain,
         )
 
@@ -1009,18 +1003,11 @@ def run_multi_dataset_analysis(
         print(f"Number of subjects analyzed: {len(cv_results)}")
         print(f"Datasets combined: {[ds.name for ds in datasets]}")
 
-        # Print summary statistics
-        print("\nSummary Statistics:")
-        print(summary.describe())
-        summary_dest = classifier.output_dir / "summary_statistics.csv"
-        print("Saving to", summary_dest)
-        summary.to_csv(summary_dest, index=False)
-
-        return classifier, cv_results, summary
+        return classifier, cv_results
 
     except Exception as e:
         print(f"Error during analysis: {e}")
-        raise
+        raise e
 
 
 def keras_to_tflite(

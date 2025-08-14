@@ -35,7 +35,7 @@ def plot_roc_curves(
     Parameters:
     -----------
     roc_curves : dict
-        Dictionary with test keys as keys and dict with 'fpr', 'tpr', 'thresholds', 'test_dataset' as values
+        Dictionary with test keys as keys and dict with 'fpr', 'tpr', 'thresholds', 'test_dataset' as values. Test data set is used to group the ROC curves together, so is like a legend key. All ROC curves with the same 'test_dataset' will be plotted together, in the same color, and the mean curve for that set will be computed/displayed.
     figsize : tuple
         Figure size (width, height)
     title : str
