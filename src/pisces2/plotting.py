@@ -11,6 +11,7 @@ from .constants import *
 import matplotlib.pyplot as plt
 from collections import defaultdict
 from .data_sets import rescale_spectrogram
+from matplotlib.colors import LinearSegmentedColormap  # NEW
 
 # Set ggplot2 style and colorblind-friendly palette
 plt.style.use("ggplot")
@@ -29,7 +30,9 @@ def plot_roc_curves(
     legend_size: int = 20,
     dataset_pretty_names: Optional[Dict[str, str]] = None,
     mean_curves_only: bool = False,
-    add_ci_shading: bool = True
+    add_ci_shading: bool = True,
+    gradient_start_color: str = "#1685d5",  # NEW: start color
+    gradient_end_color: str = "#07fd03",    # NEW: end color
 ):
     """
     Plot ROC curves for multiple test splits with average curve per dataset.
@@ -63,26 +66,36 @@ def plot_roc_curves(
             dataset_curves[dataset] = {}
         dataset_curves[dataset][test_key] = roc_data
 
-    # Use colorblind-friendly palette with enough colors for datasets
-    dataset_colors = sns.color_palette("colorblind", n_colors=len(dataset_curves))
+    # Build a gradient color map from user-specified endpoints
+    n_sets = len(dataset_curves)
+    cmap = LinearSegmentedColormap.from_list(
+        "roc_gradient", [gradient_start_color, gradient_end_color]
+    )
+    if n_sets <= 1:
+        dataset_colors = [cmap(0.5)]
+    else:
+        dataset_colors = [cmap(x) for x in np.linspace(0.0, 1.0, n_sets)]
+
     dataset_color_map = {
         dataset: color
         for dataset, color in zip(dataset_curves.keys(), dataset_colors)
     }
 
-    # Common FPR points for interpolation (for averaging)
-    common_fpr = np.linspace(0, 1, 501)
+    # Common threshold points for interpolation (for averaging)
+    common_fpr = np.linspace(0, 1, 1001)
 
     # Process each dataset
     for dataset_idx, (dataset, curves) in enumerate(dataset_curves.items()):
         dataset_color = dataset_color_map[dataset]
         interpolated_tprs = []
+        interpolated_fprs = []
         aucs = []
 
         # Plot individual curves for this dataset
         for i, (test_key, roc_data) in enumerate(curves.items()):
             fpr = roc_data["fpr"]
             tpr = roc_data["tpr"]
+            thresholds = roc_data["thresholds"]
 
             # Calculate AUC
             auc = np.trapz(tpr, fpr)
@@ -98,10 +111,7 @@ def plot_roc_curves(
                 tpr = np.concatenate([tpr, [1]])
 
             # Create interpolation function
-            interp_func = interp1d(
-                fpr, tpr, kind="linear", bounds_error=False, fill_value=(0, 1)
-            )
-            interpolated_tpr = interp_func(common_fpr)
+            interpolated_tpr = np.interp(common_fpr, fpr, tpr)
             interpolated_tprs.append(interpolated_tpr)
             # Plot individual curve with lighter version of dataset color
             if not mean_curves_only:
@@ -118,23 +128,25 @@ def plot_roc_curves(
         # Calculate and plot average ROC curve for this dataset
         if len(interpolated_tprs) > 1:
             mean_tpr = np.mean(interpolated_tprs, axis=0)
+            mean_fpr = common_fpr#np.mean(interpolated_fprs, axis=0)
             std_tpr = np.std(interpolated_tprs, axis=0)
-            mean_auc = np.trapz(mean_tpr, common_fpr)
+            mean_auc = np.trapz(mean_tpr, mean_fpr)
+            auc_arr_mean = np.mean(aucs)
 
             # Plot mean curve for this dataset
             ax.plot(
-                common_fpr,
+                mean_fpr,
                 mean_tpr,
                 color=dataset_color,
                 linewidth=3,
                 alpha=0.9,
-                label=f"{dataset} mean (n={len(curves)}, AUC = {mean_auc:.2f} ± {np.std(aucs):.2f})",
+                label=f"{dataset} mean ROC (N={len(curves)}, AUC = [{mean_auc:.2f}|{auc_arr_mean:.2f}] ± {np.std(aucs):.2f})",
             )
 
             # Add confidence interval for this dataset
             if add_ci_shading:
                 ax.fill_between(
-                    common_fpr,
+                    mean_fpr,
                     np.clip(mean_tpr - std_tpr, 0, 1),
                     np.clip(mean_tpr + std_tpr, 0, 1),
                     alpha=0.15,
@@ -143,9 +155,10 @@ def plot_roc_curves(
         elif len(interpolated_tprs) == 1:
             # Single curve for this dataset
             mean_tpr = interpolated_tprs[0]
+            mean_fpr = common_fpr
             mean_auc = aucs[0]
             ax.plot(
-                common_fpr,
+                mean_fpr,
                 mean_tpr,
                 color=dataset_color,
                 linewidth=3,
@@ -168,8 +181,8 @@ def plot_roc_curves(
     ax.set_title(title, fontsize=title_size, fontweight="bold")
     ax.legend(loc="lower right", fontsize=legend_size)
     ax.grid(True, alpha=0.3)
-    ax.set_xlim([0, 1])
-    ax.set_ylim([0, 1])
+    ax.set_xlim([-0.05, 1])
+    ax.set_ylim([-0.05, 1])
 
     plt.tight_layout()
 

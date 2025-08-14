@@ -683,7 +683,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
                     X_test: np.ndarray = new_data_set[test_pop]
                     y_test: np.ndarray = new_data_labels[test_pop]
-                    test_dataset: np.ndarray = new_data_datasets[test_pop]
+                    test_dataset: np.ndarray = np.unique(new_data_datasets[test_pop])
                     if testing_sets and not any([ts in test_dataset for ts in testing_sets]):
                         print(
                             f"Skipping subject {test_subjects} from dataset {test_dataset} as it's not in testing sets."
@@ -710,8 +710,8 @@ class SleepClassifier(plearn.LOOClassifier):
 
                     X_test = new_data_set
                     y_test = new_data_labels
-                    test_dataset = np.unique(new_data_datasets).tolist()
                     test_subjects = new_data_subjects
+                    test_dataset = np.unique(new_data_datasets).tolist()
 
                 set_counts = np.unique(sets_train, return_counts=True, equal_nan=False)
                 set_count_dict = {k: v for k, v in zip(set_counts[0], set_counts[1])}
@@ -818,7 +818,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 )
 
                 if k > 0:
-                    set_select = sets_train == test_dataset
+                    set_select = np.isin(sets_train, test_dataset)
                     X_train_from_test_set = X_train[set_select]
                     y_train_from_test_set = y_train[set_select]
                 else:
@@ -1624,8 +1624,9 @@ if __name__ == "__main__":
         # testing_sets=["walch_et_al", "dreamt"],
         # training_sets=["walch_et_al"],
         testing_sets=["hf_disordered"],  # Datasets to use for testing
-        k_new=[0, 1, 2, 5, 10, 20, -1],
-        mc_iter=15,
+        # k_new=[0, 1, 2, 5, 10, 20, -1],
+        k_new=[25, 30, -1],
+        mc_iter=45,
         feature_cache_dir=results_base_dir / "feature_cache",
     )
     # classifier, results, summary | None
