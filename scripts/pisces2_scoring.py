@@ -902,6 +902,8 @@ class SleepClassifier(plearn.LOOClassifier):
                 }
                 #MARK: ROC curves
                 np.savez(self.cache_dir / "roc_curves.npz", roc_curves, allow_pickle=True)
+                if not (self.cache_dir / "roc_curves.npz").exists():
+                    raise Exception("Failed to save ROC curves")
                 fig, ax = plotting.plot_roc_curves(
                     roc_curves,
                     figsize=(20, 10),
@@ -910,6 +912,8 @@ class SleepClassifier(plearn.LOOClassifier):
                 )
                 roc_plot_path = self.output_dir / "roc_curves.png"
                 fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")
+                if not roc_plot_path.exists():
+                    raise Exception("Failed to save ROC curve plot")
                 print(f"Saved ROC curve to: {roc_plot_path}")
                 plt.close(fig)
 
