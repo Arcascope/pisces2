@@ -28,6 +28,8 @@ def plot_roc_curves(
     axis_label_size: int = 20,
     legend_size: int = 20,
     dataset_pretty_names: Optional[Dict[str, str]] = None,
+    mean_curves_only: bool = False,
+    add_ci_shading: bool = True
 ):
     """
     Plot ROC curves for multiple test splits with average curve per dataset.
@@ -86,16 +88,6 @@ def plot_roc_curves(
             auc = np.trapz(tpr, fpr)
             aucs.append(auc)
 
-            # Plot individual curve with lighter version of dataset color
-            ax.plot(
-                fpr,
-                tpr,
-                color=dataset_color,
-                alpha=0.3,
-                linewidth=1,
-                label=None,
-            )
-
             # Interpolate TPR at common FPR points for averaging
             # Handle edge case where FPR might not start at 0 or end at 1
             if fpr[0] > 0:
@@ -111,6 +103,17 @@ def plot_roc_curves(
             )
             interpolated_tpr = interp_func(common_fpr)
             interpolated_tprs.append(interpolated_tpr)
+            # Plot individual curve with lighter version of dataset color
+            if not mean_curves_only:
+                ax.plot(
+                    fpr,
+                    tpr,
+                    color=dataset_color,
+                    alpha=0.3,
+                    linewidth=1,
+                    label=None,
+                )
+
 
         # Calculate and plot average ROC curve for this dataset
         if len(interpolated_tprs) > 1:
@@ -129,13 +132,14 @@ def plot_roc_curves(
             )
 
             # Add confidence interval for this dataset
-            ax.fill_between(
-                common_fpr,
-                np.clip(mean_tpr - std_tpr, 0, 1),
-                np.clip(mean_tpr + std_tpr, 0, 1),
-                alpha=0.15,
-                color=dataset_color,
-            )
+            if add_ci_shading:
+                ax.fill_between(
+                    common_fpr,
+                    np.clip(mean_tpr - std_tpr, 0, 1),
+                    np.clip(mean_tpr + std_tpr, 0, 1),
+                    alpha=0.15,
+                    color=dataset_color,
+                )
         elif len(interpolated_tprs) == 1:
             # Single curve for this dataset
             mean_tpr = interpolated_tprs[0]

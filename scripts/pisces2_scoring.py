@@ -917,6 +917,8 @@ class SleepClassifier(plearn.LOOClassifier):
                     figsize=(20, 10),
                     title=f"{self.config.mc_iter} x Adding new subjects to training set",
                     dataset_pretty_names=DATA_SET_PRETTY_NAMES,
+                    mean_curves_only=True,
+                    add_ci_shading=False
                 )
                 roc_plot_path = self.output_dir / "roc_curves.png"
                 fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")
