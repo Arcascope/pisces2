@@ -680,7 +680,6 @@ class SleepClassifier(plearn.LOOClassifier):
                     # Prepare train/test split
                     # Get test data
                     test_subjects = new_data_subjects[test_pop]
-                    train_subjects = new_data_subjects[new_train_pop]
 
                     X_test: np.ndarray = new_data_set[test_pop]
                     y_test: np.ndarray = new_data_labels[test_pop]
@@ -711,7 +710,8 @@ class SleepClassifier(plearn.LOOClassifier):
 
                     X_test = new_data_set
                     y_test = new_data_labels
-                    sets_test = new_data_datasets
+                    test_dataset = np.unique(new_data_datasets).tolist()
+                    test_subjects = new_data_subjects
 
                 set_counts = np.unique(sets_train, return_counts=True, equal_nan=False)
                 set_count_dict = {k: v for k, v in zip(set_counts[0], set_counts[1])}
