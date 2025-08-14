@@ -31,8 +31,8 @@ def plot_roc_curves(
     dataset_pretty_names: Optional[Dict[str, str]] = None,
     mean_curves_only: bool = False,
     add_ci_shading: bool = True,
-    gradient_start_color: str = "#1685d5",  # NEW: start color
-    gradient_end_color: str = "#07fd03",    # NEW: end color
+    gradient_start_color: str = "#003c67",  # NEW: start color
+    gradient_end_color: str = "#ffb300",    # NEW: end color
 ):
     """
     Plot ROC curves for multiple test splits with average curve per dataset.
@@ -102,16 +102,15 @@ def plot_roc_curves(
             aucs.append(auc)
 
             # Interpolate TPR at common FPR points for averaging
-            # Handle edge case where FPR might not start at 0 or end at 1
-            if fpr[0] > 0:
-                fpr = np.concatenate([[0], fpr])
-                tpr = np.concatenate([[0], tpr])
-            if fpr[-1] < 1:
-                fpr = np.concatenate([fpr, [1]])
-                tpr = np.concatenate([tpr, [1]])
+            # Handle edge case where TPR might not start at 0 or end at 1
+            fpr[0] = 0.0
+            tpr[0] = 0.0
+            fpr[-1] = 1
+            tpr[-1] = 1
 
             # Create interpolation function
             interpolated_tpr = np.interp(common_fpr, fpr, tpr)
+            interpolated_tpr[0] = 0
             interpolated_tprs.append(interpolated_tpr)
             # Plot individual curve with lighter version of dataset color
             if not mean_curves_only:
@@ -140,7 +139,7 @@ def plot_roc_curves(
                 color=dataset_color,
                 linewidth=3,
                 alpha=0.9,
-                label=f"{dataset} mean ROC (N={len(curves)}, AUC = [{mean_auc:.2f}|{auc_arr_mean:.2f}] ± {np.std(aucs):.2f})",
+                label=f"{dataset} mean ROC (N={len(curves)}, AUC = {mean_auc:.2f} ± {np.std(aucs):.2f})",
             )
 
             # Add confidence interval for this dataset
@@ -181,8 +180,8 @@ def plot_roc_curves(
     ax.set_title(title, fontsize=title_size, fontweight="bold")
     ax.legend(loc="lower right", fontsize=legend_size)
     ax.grid(True, alpha=0.3)
-    ax.set_xlim([-0.05, 1])
-    ax.set_ylim([-0.05, 1])
+    ax.set_xlim([0, 1])
+    ax.set_ylim([0, 1])
 
     plt.tight_layout()
 
