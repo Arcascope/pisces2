@@ -817,8 +817,13 @@ class SleepClassifier(plearn.LOOClassifier):
                     f"X_test\n\tmean: {np.mean(X_test, axis=(0, 1))}\n\tstd: {np.std(X_test, axis=(0, 1))}"
                 )
 
-                X_train_from_test_set = X_train
-                y_train_from_test_set = y_train
+                if k > 0:
+                    set_select = sets_train == test_dataset
+                    X_train_from_test_set = X_train[set_select]
+                    y_train_from_test_set = y_train[set_select]
+                else:
+                    X_train_from_test_set = X_train
+                    y_train_from_test_set = y_train
                 y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
                 outputs_1d = y_train_pred_logits.shape[-1] == 1
                 if outputs_1d:
@@ -1619,8 +1624,8 @@ if __name__ == "__main__":
         # testing_sets=["walch_et_al", "dreamt"],
         # training_sets=["walch_et_al"],
         testing_sets=["hf_disordered"],  # Datasets to use for testing
-        k_new=[0, 1, 2],# 20, -1],
-        mc_iter=5,
+        k_new=[0, 1, 2, 5, 10, 20, -1],
+        mc_iter=15,
         feature_cache_dir=results_base_dir / "feature_cache",
     )
     # classifier, results, summary | None
