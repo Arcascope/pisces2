@@ -634,12 +634,6 @@ def evaluate_predictions(
         if np.sum(sleep_mask) > 0:
             metrics["sleep_accuracy"] = np.mean(sleep_pred)
 
-        # Confusion matrix
-        if len(y_true_filtered) > 0:
-            cm = confusion_matrix(
-                y_true_filtered, y_pred_filtered, labels=list(range(num_classes))
-            )
-            metrics["confusion_matrix"] = cm
     return y_pred_class, y_pred_prob, metrics
 
 
