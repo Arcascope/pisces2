@@ -673,37 +673,45 @@ class SleepClassifier(plearn.LOOClassifier):
                 k = len(new_data_set) + k
             print(f"Adding {k} subjects to training set from testing set.")
             for iter_i in range(self.config.mc_iter):
-                new_train_pop = random.sample(range(len(new_data_set)), k)
-                test_pop = np.array([i for i in range(len(new_data_set)) if i not in new_train_pop])
-                new_train_pop = np.array(new_train_pop)
-                # Prepare train/test split
-                # Get test data
-                test_subjects = new_data_subjects[test_pop]
-                train_subjects = new_data_subjects[new_train_pop]
+                if k > 0:
+                    new_train_pop = random.sample(range(len(new_data_set)), k)
+                    test_pop = np.array([i for i in range(len(new_data_set)) if i not in new_train_pop])
+                    new_train_pop = np.array(new_train_pop)
+                    # Prepare train/test split
+                    # Get test data
+                    test_subjects = new_data_subjects[test_pop]
+                    train_subjects = new_data_subjects[new_train_pop]
 
-                X_test: np.ndarray = new_data_set[test_pop]
-                y_test: np.ndarray = new_data_labels[test_pop]
-                test_dataset: np.ndarray = new_data_datasets[test_pop]
-                if testing_sets and not any([ts in test_dataset for ts in testing_sets]):
-                    print(
-                        f"Skipping subject {test_subjects} from dataset {test_dataset} as it's not in testing sets."
-                    )
-                    continue
+                    X_test: np.ndarray = new_data_set[test_pop]
+                    y_test: np.ndarray = new_data_labels[test_pop]
+                    test_dataset: np.ndarray = new_data_datasets[test_pop]
+                    if testing_sets and not any([ts in test_dataset for ts in testing_sets]):
+                        print(
+                            f"Skipping subject {test_subjects} from dataset {test_dataset} as it's not in testing sets."
+                        )
+                        continue
 
-                # Get training data by stacking the base X with the train_idx
-                X_train = np.concatenate([
-                    base_training_X,
-                    new_data_set[new_train_pop],
-                ], axis=0)
-                y_train = np.concatenate([
-                    base_training_y,
-                    new_data_labels[new_train_pop],
-                ], axis=0)
-                sets_train = np.concatenate([
-                    base_training_datasets,
-                    new_data_datasets[new_train_pop],
-                ], axis=0)
+                    # Get training data by stacking the base X with the train_idx
+                    X_train = np.concatenate([
+                        base_training_X,
+                        new_data_set[new_train_pop],
+                    ], axis=0)
+                    y_train = np.concatenate([
+                        base_training_y,
+                        new_data_labels[new_train_pop],
+                    ], axis=0)
+                    sets_train = np.concatenate([
+                        base_training_datasets,
+                        new_data_datasets[new_train_pop],
+                    ], axis=0)
+                else:
+                    X_train = base_training_X
+                    y_train = base_training_y
+                    sets_train = base_training_datasets
 
+                    X_test = new_data_set
+                    y_test = new_data_labels
+                    sets_test = new_data_datasets
 
                 set_counts = np.unique(sets_train, return_counts=True, equal_nan=False)
                 set_count_dict = {k: v for k, v in zip(set_counts[0], set_counts[1])}
@@ -1609,7 +1617,7 @@ if __name__ == "__main__":
         # testing_sets=["walch_et_al", "dreamt"],
         # training_sets=["walch_et_al"],
         testing_sets=["hf_disordered"],  # Datasets to use for testing
-        k_new=[1, 2, 5, 10],# 20, -1],
+        k_new=[0, 1, 2],# 20, -1],
         mc_iter=5,
         feature_cache_dir=results_base_dir / "feature_cache",
     )
