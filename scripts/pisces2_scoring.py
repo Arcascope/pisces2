@@ -1622,10 +1622,10 @@ if __name__ == "__main__":
         training_sets=["walch_et_al"],
         # testing_sets=["walch_et_al", "dreamt"],
         # training_sets=["walch_et_al"],
-        testing_sets=["hf_disordered"],  # Datasets to use for testing
+        testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
         # k_new=[0, 1, 2, 5, 10, 20, -1],
-        k_new=[34],
-        mc_iter=50,
+        # k_new=[34],
+        # mc_iter=50,
         feature_cache_dir=results_base_dir / "feature_cache",
     )
     # classifier, results, summary | None
