@@ -633,6 +633,7 @@ def evaluate_predictions(
 
         if np.sum(sleep_mask) > 0:
             metrics["sleep_accuracy"] = np.mean(sleep_pred)
+            metrics["threshold"] = float(sleep_threshold)
 
     return y_pred_class, y_pred_prob, metrics
 

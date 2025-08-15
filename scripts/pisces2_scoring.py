@@ -914,9 +914,8 @@ class SleepClassifier(plearn.LOOClassifier):
                     "test_dataset": f"{k} added"
                 }
                 #MARK: ROC curves
-                np.savez(self.cache_dir / "roc_curves.npz", roc_curves, allow_pickle=True)
-                if not (self.cache_dir / "roc_curves.npz").exists():
-                    raise Exception("Failed to save ROC curves")
+                np.savez(self.output_dir / "roc_curves.npz", roc_curves, allow_pickle=True)
+                assert (self.output_dir / "roc_curves.npz").exists(), "Failed to save ROC curves"
                 fig, ax = plotting.plot_roc_curves(
                     roc_curves,
                     figsize=(20, 10),
@@ -1625,8 +1624,8 @@ if __name__ == "__main__":
         # training_sets=["walch_et_al"],
         testing_sets=["hf_disordered"],  # Datasets to use for testing
         # k_new=[0, 1, 2, 5, 10, 20, -1],
-        k_new=[25, 30, -1],
-        mc_iter=45,
+        k_new=[34],
+        mc_iter=50,
         feature_cache_dir=results_base_dir / "feature_cache",
     )
     # classifier, results, summary | None
