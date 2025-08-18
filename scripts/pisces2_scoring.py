@@ -1366,8 +1366,14 @@ class SleepClassifier(plearn.LOOClassifier):
                     y_train=y_train,
                     X_test=X_test,
                     y_test=y_test,
+                    sets_train=sets_train,
                     initial_lr=initial_lr,
                     test_key=test_key_i,
+                    test_dataset=test_dataset,
+                    training_sets=training_sets,
+                    testing_sets=testing_sets,
+                    epochs=epochs,
+                    batch=batch,
                 )
                 roc_curves[test_key_i] = roc_data
 
