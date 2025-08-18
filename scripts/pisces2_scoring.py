@@ -1234,6 +1234,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # Initialize CSV file with headers if it doesn't exist
         csv_path = self.output_dir.parent / f"cv_results_{NUM_CLASSES}_stages.csv"
+
         # we'll use csv DictWriter below, headers are defined via the keys
 
         plearn.MaskedMetrics.num_classes = NUM_CLASSES
@@ -1298,6 +1299,12 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # Now perform leave-one-out CV
         roc_curves = {}
+        roc_path = self.output_dir / "roc_curves.npz"
+        if roc_path.exists():
+            print(f"Loading existing ROC curves from {roc_path}")
+            with np.load(roc_path, allow_pickle=True) as data:
+                roc_curves = data['arr_0'].item()
+        
         cv_tqdm = tqdm(total=len(big_X_inputs), desc="Cross-validation")
         # MARK: LOO Split for loop
         for i in range(len(big_X_inputs)):
@@ -1327,17 +1334,6 @@ class SleepClassifier(plearn.LOOClassifier):
 
             test_key = f"{test_dataset}_{test_subject}"
 
-            # Check cache
-            cache_file = self.cache_dir / f"cv_fold_{test_key}_minimal.pkl"
-            print(f"Checking cache for {test_key} at {cache_file}")
-            if cache_file.exists():
-                print(f"Loading cached results for {test_key}")
-                with open(cache_file, "rb") as f:
-                    fold_result = pickle.load(f)
-                results.append(fold_result)
-                continue
-
-
             if BALANCE_WEIGHTS:
                 # Get alpha values for true classes
                 # compute class balancing weights based on y_true
@@ -1360,7 +1356,9 @@ class SleepClassifier(plearn.LOOClassifier):
             # MARK: Random iteration for loop
             for mc_i in range(self.config.mc_iter):
                 test_key_i = f"{test_key}_mc_{mc_i+1}_of_{self.config.mc_iter}"
-
+                if test_key_i in roc_curves:
+                    print(f"Skipping {test_key_i} as it's already been computed.")
+                    continue
                 row_data, roc_data, y_pred_prob, y_pred_class = self._run_single_iteration(
                     X_train=X_train,
                     y_train=y_train,
@@ -1383,7 +1381,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     "subject_id": test_subject,
                 }
                 # plot the ROC curves
-                np.savez(self.output_dir / "roc_curves.npz", roc_curves, allow_pickle=True)
+                np.savez(roc_path, roc_curves, allow_pickle=True)
                 fig, ax = plotting.plot_roc_curves(
                     roc_curves,
                     figsize=(20, 10),
@@ -1405,9 +1403,6 @@ class SleepClassifier(plearn.LOOClassifier):
                     if f.tell() == 0:
                         writer.writeheader()
                     writer.writerow(row_data)
-
-                # Save minimal cache (no history)
-                cache_file = self.cache_dir / f"cv_fold_{test_key}_minimal.pkl"
 
                 results.append(row_data)
                 # spike in training metrics
