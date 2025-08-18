@@ -1006,6 +1006,218 @@ class SleepClassifier(plearn.LOOClassifier):
         summary_model.summary()
 
         return results
+    
+    def _run_single_iteration(self,
+                              X_train: np.ndarray,
+                              y_train: np.ndarray,
+                              X_test: np.ndarray,
+                              y_test: np.ndarray,
+                              sets_train: np.ndarray,
+                              test_dataset: str,
+                              training_sets: List[str],
+                              testing_sets: List[str],
+                              initial_lr: float,
+                              test_key: str,
+                              epochs: int,
+                              batch: int,):
+        training_metrics = [plearn.MaskedMetrics.masked_accuracy]
+        if NUM_CLASSES > 1:
+            # Add per-class accuracy metrics for multi-class
+            for idx in range(NUM_CLASSES):
+                training_metrics.append(
+                    plearn.MaskedMetrics.get_class_accuracy(
+                        idx, class_name=CLASS_NAMES[idx]
+                    )
+                )
+        # Create and compile model
+        model = self.create_model(input_shape=X_train[0].shape)
+
+        # Compile (loss is handled internally now)
+        optimizer = keras.optimizers.AdamW(learning_rate=initial_lr)
+        model.compile(
+            optimizer=optimizer,
+            loss=plearn.MaskedMetrics.masked_focal_loss,
+            metrics=training_metrics,
+        )
+        # model.compile(
+        #     optimizer=optimizer,
+        #     metrics=training_metrics,  # Your existing metrics
+        # )
+        # Setup callbacks
+        checkpoint_path = self.cache_dir / f"best_model_{test_key}.keras"
+        monitor_metric = "val_masked_accuracy"
+        # metric_mode = 'min'
+        metric_mode = "max"  # We want to maximize accuracy
+        callbacks = [
+            keras.callbacks.EarlyStopping(
+                monitor=monitor_metric,
+                patience=30,
+                restore_best_weights=True,
+                verbose=0,
+                mode=metric_mode,
+            ),
+            keras.callbacks.ModelCheckpoint(
+                checkpoint_path,
+                monitor=monitor_metric,
+                save_best_only=True,
+                verbose=0,
+                mode=metric_mode,
+            ),
+            keras.callbacks.ReduceLROnPlateau(
+                monitor=monitor_metric,
+                factor=0.8,
+                patience=15,
+                min_lr=1e-6,
+                verbose=0,
+                mode=metric_mode,
+            ),
+        ]
+
+        # Train model
+        _ = model.fit(
+            X_train,
+            y_train,
+            batch_size=batch,
+            epochs=epochs,
+            validation_split=0.2,
+            callbacks=callbacks,
+            verbose=0,
+        )
+
+
+        # contextualize the results, compare stats of train and test sets
+        print(
+            f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\tstd: {np.std(X_train, axis=(0, 1))}"
+        )
+        print(
+            f"X_test\n\tmean: {np.mean(X_test, axis=0)}\n\tstd: {np.std(X_test, axis=0)}"
+        )
+
+        if test_dataset in training_sets:
+            set_select = sets_train == test_dataset
+            X_train_from_test_set = X_train[set_select]
+            y_train_from_test_set = y_train[set_select]
+        else:
+            X_train_from_test_set = X_train
+            y_train_from_test_set = y_train
+        y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
+        outputs_1d = y_train_pred_logits.shape[-1] == 1
+        if outputs_1d:
+            y_train_pred_logits = y_train_pred_logits[
+                ..., -1
+            ]  # Get logits for the sleep class
+            y_train_pred_proba = 1 / (1 + np.exp(-y_train_pred_logits))
+            y_train_pred_proba = tf.stack(
+                [1 - y_train_pred_proba, y_train_pred_proba], axis=-1
+            ).numpy()
+        else:
+            y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1).numpy()
+
+        if SLEEP_CLASS_TARGET_ACCS is not None:
+            thresholds = np.zeros(len(SLEEP_CLASS_TARGET_ACCS), dtype=np.float32)
+            # Find optimal threshold for each sleep accuracy point
+            sleep_proba = 1 - y_train_pred_proba[..., WAKE_CLASS]
+            not_masked = y_train_from_test_set >= 0
+            not_i = y_train_from_test_set != WAKE_CLASS
+            for i in range(len(SLEEP_CLASS_TARGET_ACCS)):
+                thresholds[i] = (
+                    pscore.ThresholdFinder.find_optimal_threshold_binary_search(
+                        y_true=not_masked & not_i,
+                        y_pred=sleep_proba,
+                        target_class=1,
+                        target_accuracy=SLEEP_CLASS_TARGET_ACCS[i],
+                        from_logits=False,
+                    )
+                )
+
+            print(f"Optimal thresholds from {test_dataset}: {thresholds.tolist()}")
+        else:
+            thresholds = [None]  # hacky way to turn off threshold, just argmax
+        # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
+
+        print("Evaluating model on training data to find optimal thresholds...")
+        y_train_pred, y_train_proba, metrics_train = plearn.evaluate_predictions(
+            y_test=y_train_from_test_set,
+            y_pred=y_train_pred_proba,
+            class_info=CLASS_INFO,
+            sleep_threshold=thresholds[0],
+            sleep_class_label=SLEEP_CLASS,
+            wake_class_label=WAKE_CLASS,
+            from_logits=False,
+            num_classes=NUM_CLASSES,
+        )
+        plearn.print_metrics(metrics_train)
+
+        # Evaluate on test set
+        print("Evaluating model on test data...")
+        y_test_logits = model.predict(X_test[None, ...], verbose=0)
+        if outputs_1d:
+            y_test_logits = y_test_logits[..., -1]  # Get logits for the sleep class
+            y_test_proba = 1 / (1 + np.exp(-y_test_logits))
+            y_test_proba = tf.stack(
+                [1 - y_test_proba, y_test_proba], axis=-1
+            ).numpy()
+        else:
+            y_test_proba = tf.nn.softmax(y_test_logits, axis=-1).numpy()
+        y_pred_class, y_pred_prob, metrics = plearn.evaluate_predictions(
+            y_test=y_test,
+            y_pred=y_test_proba,
+            class_info=CLASS_INFO,
+            sleep_threshold=thresholds[0],
+            sleep_class_label=SLEEP_CLASS,
+            wake_class_label=WAKE_CLASS,
+            from_logits=False,
+            num_classes=NUM_CLASSES,
+        )
+        plearn.print_metrics(metrics)
+
+        #MARK: ROC Curves
+        # Now use sklearn to compute ROC curves for wake vs sleep
+        # with sleep as the positive class
+        fpr, tpr, thresholds = sklearn.metrics.roc_curve(
+            y_true=(y_test != WAKE_CLASS)
+            .reshape(
+                -1,
+            )
+            .astype(int),
+            y_score=(1 - y_test_proba[..., WAKE_CLASS])
+            .reshape(
+                -1,
+            )
+            .astype(float),
+            pos_label=1,
+        )
+        roc_data = {
+            "fpr": fpr,
+            "tpr": tpr,
+            "thresholds": thresholds,
+            "test_dataset": test_dataset,
+        }
+
+        #MARK: Save the model
+        model_save_path = self.cache_dir / "final" / f"model_{test_key}.keras"
+        os.makedirs(model_save_path.parent, exist_ok=True)
+        model.save(model_save_path)
+        print(f"Model saved to {model_save_path}")
+
+        # Get original test features for plotting
+
+        datasets_combined = "+".join([ds for ds in training_sets])
+        row_data = {
+            "unique_key": test_key,
+            "test_dataset": test_dataset,
+            "train_dataset": datasets_combined,
+            "commit_hash": self.run_metadata["commit_hash"],
+            "run_start_time": self.run_metadata["start_time"],
+            **metrics,
+        }
+
+        # remove confusion matrix
+        if "confusion_matrix" in row_data:
+            row_data.pop("confusion_matrix")
+        
+        return row_data, roc_data, y_pred_prob, y_pred_class
+
 
     def leave_one_out_cv(
         self,
@@ -1079,15 +1291,6 @@ class SleepClassifier(plearn.LOOClassifier):
                             X=big_X_inputs, y=big_y_inputs, time=big_time, datasets=dataset_array,
                             subject_ids=subject_ids)
 
-        training_metrics = [plearn.MaskedMetrics.masked_accuracy]
-        if NUM_CLASSES > 1:
-            # Add per-class accuracy metrics for multi-class
-            for idx in range(NUM_CLASSES):
-                training_metrics.append(
-                    plearn.MaskedMetrics.get_class_accuracy(
-                        idx, class_name=CLASS_NAMES[idx]
-                    )
-                )
 
         summary_model = self.create_model(input_shape=big_X_inputs[0].shape)
         training_sets = self.config.training_sets
@@ -1096,6 +1299,7 @@ class SleepClassifier(plearn.LOOClassifier):
         # Now perform leave-one-out CV
         roc_curves = {}
         cv_tqdm = tqdm(total=len(big_X_inputs), desc="Cross-validation")
+        # MARK: LOO Split for loop
         for i in range(len(big_X_inputs)):
             cv_tqdm.set_postfix({"Leaving out": (dataset_array[i], subject_ids[i])})
             # Prepare train/test split
@@ -1153,171 +1357,24 @@ class SleepClassifier(plearn.LOOClassifier):
             # always print the weights, to verify
             print("class weights (focal alpha):", plearn.MaskedMetrics.focal_alpha)
 
+            # MARK: Random iteration for loop
             for mc_i in range(self.config.mc_iter):
                 test_key_i = f"{test_key}_mc_{mc_i+1}_of_{self.config.mc_iter}"
-                # Create and compile model
-                model = self.create_model(input_shape=X_train[0].shape)
 
-                # Compile (loss is handled internally now)
-                optimizer = keras.optimizers.AdamW(learning_rate=initial_lr)
-                model.compile(
-                    optimizer=optimizer,
-                    loss=plearn.MaskedMetrics.masked_focal_loss,
-                    metrics=training_metrics,
-                )
-                # model.compile(
-                #     optimizer=optimizer,
-                #     metrics=training_metrics,  # Your existing metrics
-                # )
-                # Setup callbacks
-                checkpoint_path = self.cache_dir / f"best_model_{test_key_i}.keras"
-                monitor_metric = "val_masked_accuracy"
-                # metric_mode = 'min'
-                metric_mode = "max"  # We want to maximize accuracy
-                callbacks = [
-                    keras.callbacks.EarlyStopping(
-                        monitor=monitor_metric,
-                        patience=30,
-                        restore_best_weights=True,
-                        verbose=0,
-                        mode=metric_mode,
-                    ),
-                    keras.callbacks.ModelCheckpoint(
-                        checkpoint_path,
-                        monitor=monitor_metric,
-                        save_best_only=True,
-                        verbose=0,
-                        mode=metric_mode,
-                    ),
-                    keras.callbacks.ReduceLROnPlateau(
-                        monitor=monitor_metric,
-                        factor=0.8,
-                        patience=15,
-                        min_lr=1e-6,
-                        verbose=0,
-                        mode=metric_mode,
-                    ),
-                ]
-
-                # Train model
-                history = model.fit(
-                    X_train,
-                    y_train,
-                    batch_size=batch,
-                    epochs=epochs,
-                    validation_split=0.2,
-                    callbacks=callbacks,
-                    verbose=0,
-                )
-
-
-                # contextualize the results, compare stats of train and test sets
-                print(
-                    f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\tstd: {np.std(X_train, axis=(0, 1))}"
-                )
-                print(
-                    f"X_test\n\tmean: {np.mean(X_test, axis=0)}\n\tstd: {np.std(X_test, axis=0)}"
-                )
-
-                if test_dataset in training_sets:
-                    set_select = sets_train == test_dataset
-                    X_train_from_test_set = X_train[set_select]
-                    y_train_from_test_set = y_train[set_select]
-                else:
-                    X_train_from_test_set = X_train
-                    y_train_from_test_set = y_train
-                y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
-                outputs_1d = y_train_pred_logits.shape[-1] == 1
-                if outputs_1d:
-                    y_train_pred_logits = y_train_pred_logits[
-                        ..., -1
-                    ]  # Get logits for the sleep class
-                    y_train_pred_proba = 1 / (1 + np.exp(-y_train_pred_logits))
-                    y_train_pred_proba = tf.stack(
-                        [1 - y_train_pred_proba, y_train_pred_proba], axis=-1
-                    ).numpy()
-                else:
-                    y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1).numpy()
-
-                if SLEEP_CLASS_TARGET_ACCS is not None:
-                    thresholds = np.zeros(len(SLEEP_CLASS_TARGET_ACCS), dtype=np.float32)
-                    # Find optimal threshold for each sleep accuracy point
-                    sleep_proba = 1 - y_train_pred_proba[..., WAKE_CLASS]
-                    not_masked = y_train_from_test_set >= 0
-                    not_i = y_train_from_test_set != WAKE_CLASS
-                    for i in range(len(SLEEP_CLASS_TARGET_ACCS)):
-                        thresholds[i] = (
-                            pscore.ThresholdFinder.find_optimal_threshold_binary_search(
-                                y_true=not_masked & not_i,
-                                y_pred=sleep_proba,
-                                target_class=1,
-                                target_accuracy=SLEEP_CLASS_TARGET_ACCS[i],
-                                from_logits=False,
-                            )
-                        )
-
-                    print(f"Optimal thresholds from {test_dataset}: {thresholds.tolist()}")
-                else:
-                    thresholds = [None]  # hacky way to turn off threshold, just argmax
-                # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
-
-                print("Evaluating model on training data to find optimal thresholds...")
-                y_train_pred, y_train_proba, metrics_train = plearn.evaluate_predictions(
-                    y_test=y_train_from_test_set,
-                    y_pred=y_train_pred_proba,
-                    class_info=CLASS_INFO,
-                    sleep_threshold=thresholds[0],
-                    sleep_class_label=SLEEP_CLASS,
-                    wake_class_label=WAKE_CLASS,
-                    from_logits=False,
-                    num_classes=NUM_CLASSES,
-                )
-                plearn.print_metrics(metrics_train)
-
-                # Evaluate on test set
-                print("Evaluating model on test data...")
-                y_test_logits = model.predict(X_test[None, ...], verbose=0)
-                if outputs_1d:
-                    y_test_logits = y_test_logits[..., -1]  # Get logits for the sleep class
-                    y_test_proba = 1 / (1 + np.exp(-y_test_logits))
-                    y_test_proba = tf.stack(
-                        [1 - y_test_proba, y_test_proba], axis=-1
-                    ).numpy()
-                else:
-                    y_test_proba = tf.nn.softmax(y_test_logits, axis=-1).numpy()
-                y_pred_class, y_pred_prob, metrics = plearn.evaluate_predictions(
+                row_data, roc_data, y_pred_prob, y_pred_class = self._run_single_iteration(
+                    X_train=X_train,
+                    y_train=y_train,
+                    X_test=X_test,
                     y_test=y_test,
-                    y_pred=y_test_proba,
-                    class_info=CLASS_INFO,
-                    sleep_threshold=thresholds[0],
-                    sleep_class_label=SLEEP_CLASS,
-                    wake_class_label=WAKE_CLASS,
-                    from_logits=False,
-                    num_classes=NUM_CLASSES,
+                    initial_lr=initial_lr,
+                    test_key=test_key_i,
                 )
-                plearn.print_metrics(metrics)
+                roc_curves[test_key_i] = roc_data
 
-                #MARK: ROC Curves
-                # Now use sklearn to compute ROC curves for wake vs sleep
-                # with sleep as the positive class
-                fpr, tpr, thresholds = sklearn.metrics.roc_curve(
-                    y_true=(y_test != WAKE_CLASS)
-                    .reshape(
-                        -1,
-                    )
-                    .astype(int),
-                    y_score=(1 - y_test_proba[..., WAKE_CLASS])
-                    .reshape(
-                        -1,
-                    )
-                    .astype(float),
-                    pos_label=1,
-                )
-                roc_curves[test_key_i] = {
-                    "fpr": fpr,
-                    "tpr": tpr,
-                    "thresholds": thresholds,
-                    "test_dataset": test_dataset,
+                row_data = {
+                    **row_data,
+                    "mc_iter": mc_i + 1,
+                    "subject_id": test_subject,
                 }
                 # plot the ROC curves
                 np.savez(self.output_dir / "roc_curves.npz", roc_curves, allow_pickle=True)
@@ -1332,31 +1389,6 @@ class SleepClassifier(plearn.LOOClassifier):
                 roc_plot_path = self.output_dir / "roc_curves.png"
                 fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")
                 plt.close(fig)
-
-                #MARK: Save the model
-                model_save_path = self.cache_dir / "final" / f"model_{test_key_i}.keras"
-                os.makedirs(model_save_path.parent, exist_ok=True)
-                model.save(model_save_path)
-                print(f"Model saved to {model_save_path}")
-
-                # Get original test features for plotting
-                test_features = X_test
-
-                datasets_combined = "+".join([ds for ds in training_sets])
-                row_data = {
-                    "unique_key": test_key,
-                    "mc_iter": mc_i + 1,
-                    "subject_id": test_subject,
-                    "test_dataset": test_dataset,
-                    "train_dataset": datasets_combined,
-                    "commit_hash": self.run_metadata["commit_hash"],
-                    "run_start_time": self.run_metadata["start_time"],
-                    **metrics,
-                }
-
-                # remove confusion matrix
-                if "confusion_matrix" in row_data:
-                    row_data.pop("confusion_matrix")
 
                 # Write row to CSV
                 # Write row to CSV using csv.DictWriter
@@ -1384,6 +1416,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 
                 if mc_i == 0:
                     # Plot results
+                    test_features = X_test
                     plot_dir = self.output_dir / "hypnograms"
                     os.makedirs(plot_dir, exist_ok=True)
                     plot_save_path = plot_dir / f"{test_key}_results.png"
@@ -1425,14 +1458,13 @@ class SleepClassifier(plearn.LOOClassifier):
                 del history
                 del metrics
                 del y_pred_prob
-                del y_test_logits
-
-
+                del y_pred_class
                 # # Force garbage collection
                 gc.collect()
+                tf.compat.v1.reset_default_graph()
+                keras.backend.clear_session()
             # only remove these between splits, not MC iters
             # # Clear Keras session
-            keras.backend.clear_session()
             del X_train
             del y_train
             del X_test
