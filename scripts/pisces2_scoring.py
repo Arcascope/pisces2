@@ -1633,7 +1633,8 @@ if __name__ == "__main__":
         dataset_configs,
         SleepClassifier,
         dataset_ignore_ids=dataset_ignore_ids,
-        results_base_dir=add_k_dir,
+        # results_base_dir=add_k_dir,
+        results_base_dir=results_base_dir,
         force_retrain=True,
         config=classifier_config,
     )
