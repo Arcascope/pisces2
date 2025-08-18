@@ -1326,6 +1326,8 @@ class SleepClassifier(plearn.LOOClassifier):
                     figsize=(20, 10),
                     title=None,
                     dataset_pretty_names=DATA_SET_PRETTY_NAMES,
+                    mean_curves_only=True,
+                    add_ci_shading=False,
                 )
                 roc_plot_path = self.output_dir / "roc_curves.png"
                 fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")
@@ -1423,6 +1425,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 del history
                 del metrics
                 del y_pred_prob
+                del y_test_logits
 
 
                 # # Force garbage collection
@@ -1615,10 +1618,11 @@ if __name__ == "__main__":
         training_sets=["walch_et_al"],
         # testing_sets=["walch_et_al", "dreamt"],
         # training_sets=["walch_et_al"],
-        testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
+        # testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
+        testing_sets=["walch_et_al"],  # Datasets to use for testing
         # k_new=[0, 1, 2, 5, 10, 20, -1],
         # k_new=[34],
-        mc_iter=5,
+        mc_iter=31,
         feature_cache_dir=results_base_dir / "feature_cache",
     )
     # classifier, results, summary | None
@@ -1628,7 +1632,7 @@ if __name__ == "__main__":
         dataset_ignore_ids=dataset_ignore_ids,
         # results_base_dir=add_k_dir,
         results_base_dir=results_base_dir,
-        force_retrain=True,
+        force_retrain=False,
         config=classifier_config,
     )
     end_time = time.time()
