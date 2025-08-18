@@ -1423,17 +1423,17 @@ class SleepClassifier(plearn.LOOClassifier):
                 del history
                 del metrics
                 del y_pred_prob
-                del X_train
-                del y_train
-                del X_test
-                del y_test
 
-                # # Clear Keras session
-                keras.backend.clear_session()
-                keras.backend.clear_session()
 
                 # # Force garbage collection
                 gc.collect()
+            # only remove these between splits, not MC iters
+            # # Clear Keras session
+            keras.backend.clear_session()
+            del X_train
+            del y_train
+            del X_test
+            del y_test
 
         # Print summary of model architecture
         summary_model.summary()
