@@ -1455,9 +1455,6 @@ class SleepClassifier(plearn.LOOClassifier):
                     plt.close("all")
 
                 # # Aggressive memory cleanup
-                del model
-                del history
-                del metrics
                 del y_pred_prob
                 del y_pred_class
                 # # Force garbage collection
