@@ -1167,28 +1167,6 @@ class SleepClassifier(plearn.LOOClassifier):
         )
         plearn.print_metrics(metrics)
 
-        #MARK: ROC Curves
-        # Now use sklearn to compute ROC curves for wake vs sleep
-        # with sleep as the positive class
-        fpr, tpr, thresholds = sklearn.metrics.roc_curve(
-            y_true=(y_test != WAKE_CLASS)
-            .reshape(
-                -1,
-            )
-            .astype(int),
-            y_score=(1 - y_test_proba[..., WAKE_CLASS])
-            .reshape(
-                -1,
-            )
-            .astype(float),
-            pos_label=1,
-        )
-        roc_data = {
-            "fpr": fpr,
-            "tpr": tpr,
-            "thresholds": thresholds,
-            "test_dataset": test_dataset,
-        }
 
         #MARK: Save the model
         model_save_path = self.cache_dir / "final" / f"model_{test_key}.keras"
@@ -1212,7 +1190,7 @@ class SleepClassifier(plearn.LOOClassifier):
         if "confusion_matrix" in row_data:
             row_data.pop("confusion_matrix")
         
-        return row_data, roc_data, y_pred_prob, y_pred_class
+        return row_data, y_pred_prob, y_pred_class
     
     def load_csv_results(self, csv_path: Path):
         """Load results from a CSV file."""
@@ -1275,6 +1253,35 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return existing_roc_curves
 
+    def compute_roc_data(self,
+                          y_test: np.ndarray,
+                          y_test_proba: np.ndarray,
+                          test_dataset: str):
+        #MARK: ROC Curves
+        # Now use sklearn to compute ROC curves for wake vs sleep
+        # with sleep as the positive class
+        fpr, tpr, thresholds = sklearn.metrics.roc_curve(
+            y_true=(y_test != WAKE_CLASS)
+            .reshape(
+                -1,
+            )
+            .astype(int),
+            y_score=(1 - y_test_proba[..., WAKE_CLASS])
+            .reshape(
+                -1,
+            )
+            .astype(float),
+            pos_label=1,
+        )
+        roc_data = {
+            "fpr": fpr,
+            "tpr": tpr,
+            "thresholds": thresholds,
+            "test_dataset": test_dataset,
+        }
+
+        return roc_data
+
     def leave_one_out_cv(
         self,
         all_features: Dict[str, pds.MotionExtraction],
@@ -1299,11 +1306,18 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # Now perform leave-one-out CV
         roc_curves = {}
+        self.load_csv_results(self.get_csv_path())
         roc_path = self.output_dir / "roc_curves.npz"
         if roc_path.exists():
             print(f"Loading existing ROC curves from {roc_path}")
             with np.load(roc_path, allow_pickle=True) as data:
                 roc_curves = data['arr_0'].item()
+        
+        y_pred_proba_splits = np.zeros(
+            (big_y_inputs.shape[0],
+             big_y_inputs.shape[1], 
+             NUM_CLASSES), 
+             dtype=int)
         
         cv_tqdm = tqdm(total=len(big_X_inputs), desc="Cross-validation")
         # MARK: LOO Split for loop
@@ -1359,7 +1373,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 if test_key_i in roc_curves:
                     print(f"Skipping {test_key_i} as it's already been computed.")
                     continue
-                row_data, roc_data, y_pred_prob, y_pred_class = self._run_single_iteration(
+                row_data, y_pred_prob, y_pred_class = self._run_single_iteration(
                     X_train=X_train,
                     y_train=y_train,
                     X_test=X_test,
@@ -1373,7 +1387,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     epochs=epochs,
                     batch=batch,
                 )
-                roc_curves[test_key_i] = roc_data
+                y_pred_proba_splits[i] = y_pred_prob
 
                 row_data = {
                     **row_data,
@@ -1382,19 +1396,6 @@ class SleepClassifier(plearn.LOOClassifier):
                 }
 
                 self.add_result_row(row_data)
-                # plot the ROC curves
-                np.savez(roc_path, roc_curves, allow_pickle=True)
-                fig, ax = plotting.plot_roc_curves(
-                    roc_curves,
-                    figsize=(20, 10),
-                    title=None,
-                    dataset_pretty_names=DATA_SET_PRETTY_NAMES,
-                    mean_curves_only=True,
-                    add_ci_shading=False,
-                )
-                roc_plot_path = self.output_dir / "roc_curves.png"
-                fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")
-                plt.close(fig)
 
                 # Optional: print memory usage
                 if i % 2 == 0:
@@ -1402,6 +1403,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
                     process = psutil.Process()
                     print(f"Memory usage: {process.memory_info().rss / 1024 / 1024:.1f} MB")
+
                 
                 if mc_i == 0:
                     # Plot results
@@ -1442,19 +1444,19 @@ class SleepClassifier(plearn.LOOClassifier):
 
                     plt.close("all")
 
-                # # Aggressive memory cleanup
-                del y_pred_prob
-                del y_pred_class
-                # # Force garbage collection
-                gc.collect()
-                tf.compat.v1.reset_default_graph()
-                keras.backend.clear_session()
-            # only remove these between splits, not MC iters
-            # # Clear Keras session
-            del X_train
-            del y_train
-            del X_test
-            del y_test
+                roc_data = self.compute_roc_data(
+                    y_test=big_y_inputs,
+                    y_test_proba=y_pred_proba_splits,
+                    test_dataset=f"{test_dataset}",
+                )
+                print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
+                print(f"Head of ROC curve:")
+                print(f"fpr: {roc_data['fpr'][:5]}"
+                      f"\ntpr: {roc_data['tpr'][:5]}"
+                      f"\nthresholds: {roc_data['thresholds'][:5]}")
+
+                roc_curves[test_key_i] = roc_data
+                self.add_roc_data(roc_curves, save_npz=True, plot_curves=True)
 
         # Print summary of model architecture
         summary_model = self.create_model(input_shape=big_X_inputs[0].shape)
@@ -1602,39 +1604,6 @@ class SleepClassifier(plearn.LOOClassifier):
             all_metrics, save_path=hist_path, dataset_pretty_names=DATA_SET_PRETTY_NAMES
         )
 
-        # Plot confusion matrix for multi-class
-        # if NUM_CLASSES > 2:
-        #     cm_sum = np.zeros((NUM_CLASSES, NUM_CLASSES))
-        #     valid_cms = 0
-
-        #     for m in all_metrics:
-        #         if "confusion_matrix" in m:
-        #             cm_sum += m["confusion_matrix"]
-        #             valid_cms += 1
-
-        #     if valid_cms > 0:
-        #         cm_avg = cm_sum / valid_cms
-
-        #         plt.figure(figsize=(8, 6))
-        #         sns.heatmap(
-        #             cm_avg,
-        #             annot=True,
-        #             fmt=".0f",
-        #             cmap="Blues",
-        #             xticklabels=CLASS_NAMES,
-        #             yticklabels=CLASS_NAMES,
-        #         )
-        #         plt.title("Average Confusion Matrix")
-        #         plt.ylabel("True Label")
-        #         plt.xlabel("Predicted Label")
-        #         cm_path = (
-        #             self.output_dir / "confusion_matrix.png"
-        #             if cm_path is None
-        #             else cm_path
-        #         )
-        #         plt.savefig(cm_path, dpi=300, bbox_inches="tight")
-        #         plt.close()
-
         # Print summary statistics
         print("\n" + "=" * 50)
         print("CROSS-VALIDATION SUMMARY")
@@ -1698,7 +1667,7 @@ if __name__ == "__main__":
         testing_sets=["walch_et_al"],  # Datasets to use for testing
         # k_new=[0, 1, 2, 5, 10, 20, -1],
         # k_new=[34],
-        mc_iter=31,
+        mc_iter=2,
         feature_cache_dir=results_base_dir / "feature_cache",
     )
     # classifier, results, summary | None
