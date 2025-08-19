@@ -1,5 +1,6 @@
 import subprocess
 from pathlib import Path
+import sys
 
 
 def get_git_commit_hash():
@@ -13,3 +14,28 @@ def get_git_commit_hash():
         )
     except Exception:
         return "unknown"
+    
+def convert_bytes(nbytes, units="MB"):
+    """Convert bytes to the specified units (KB, MB, GB)."""
+    units = units.upper()
+    if units == "KB":
+        return nbytes / 1024
+    elif units == "MB":
+        return nbytes / (1024 ** 2)
+    elif units == "GB":
+        return nbytes / (1024 ** 3)
+    else:
+        raise ValueError("Unsupported unit. Use 'KB', 'MB', or 'GB'.")
+
+def get_memory_size(obj, units="MB"):
+    nbytes = 0
+    if hasattr(obj, 'nbytes'): # numpy array
+        nbytes = obj.nbytes
+    
+    elif hasattr(obj, 'numpy'): # tf/torch tensor
+        nbytes = obj.numpy().nbytes
+    elif hasattr(obj, '__array__'): # pandas series/dataframe
+        nbytes = obj.__array__().nbytes
+    else: # fallback
+        nbytes = sys.getsizeof(obj)
+    return convert_bytes(nbytes, units)

@@ -30,6 +30,7 @@ import pisces2.data_sets as pds
 import pisces2.learning as plearn
 import pisces2.scoring as pscore
 import pisces2.plotting as plotting
+import pisces2.utils as putils
 from pisces2.constants import TIMESTAMP_COL
 
 # configuration
@@ -971,12 +972,7 @@ class SleepClassifier(plearn.LOOClassifier):
                         writer.writeheader()
                     writer.writerow(row_data)
 
-                # Save minimal cache (no history)
-                cache_file = self.cache_dir / f"cv_fold_{test_key}_minimal.pkl"
-
                 results.append(row_data)
-                # spike in training metrics
-                # results.append(row_data_training)
 
                 # # Aggressive memory cleanup
                 del model
@@ -1217,7 +1213,67 @@ class SleepClassifier(plearn.LOOClassifier):
             row_data.pop("confusion_matrix")
         
         return row_data, roc_data, y_pred_prob, y_pred_class
+    
+    def load_csv_results(self, csv_path: Path):
+        """Load results from a CSV file."""
+        if csv_path.exists():
+            self.results = pd.read_csv(csv_path)
+            return
+        
 
+        self.results = None
+    
+    def add_result_row(self,
+                       row_data: Dict[str, float | int | str],
+                       save_csv: bool = True):
+        if self.results is None:
+            self.results = pd.DataFrame(row_data)
+        else:
+            self.results.loc[len(self.results)] = row_data
+        if save_csv:
+            csv_path = self.get_csv_path()
+            # Ensure the directory exists
+            csv_path.parent.mkdir(parents=True, exist_ok=True)
+            # Save to CSV
+            self.results.to_csv(csv_path, index=False)
+            print(f"Results saved to {csv_path}")
+
+        return len(self.results)
+    
+    def get_csv_path(self) -> Path:
+        """Get the path to the CSV file where results are saved."""
+        return self.output_dir.parent / f"cv_results_{NUM_CLASSES}_stages.csv"
+    
+    def get_roc_path(self) -> Path:
+        """Get the path to the ROC curves file."""
+        self.get_roc_extn_path("npz")
+    
+    def get_roc_plot_path(self) -> Path:
+        """Get the path to the ROC curves plot."""
+        return self.get_roc_extn_path("png")
+    
+    def get_roc_extn_path(self, extn: str) -> Path:
+        return self.output_dir / f"roc_curves.{extn}"
+    
+    def add_roc_data(self,
+                     roc_data: Dict[str, np.ndarray | float],
+                     save_npz: bool = True,
+                     plot_curves: bool = True):
+        """Add ROC data to the existing dictionary and optionally save it."""
+        roc_path = self.output_dir / "roc_curves.npz"
+        if roc_path.exists():
+            with np.load(roc_path, allow_pickle=True) as data:
+                existing_roc_curves = data['arr_0'].item()
+        else:
+            existing_roc_curves = {}
+
+        existing_roc_curves.update(roc_data)
+
+        if save_npz:
+            np.savez(roc_path, existing_roc_curves, allow_pickle=True)
+            print(f"ROC curves saved to {roc_path}")
+
+        return existing_roc_curves
 
     def leave_one_out_cv(
         self,
@@ -1225,67 +1281,12 @@ class SleepClassifier(plearn.LOOClassifier):
         epochs=50,
         batch=8,
         initial_lr=1e-3,
-        adaptive_alpha_tuning=False,
-        adaptive_alpha_epochs=10,
     ):
         """Perform leave-one-out cross-validation over union of all subjects."""
         unique_keys = list(all_features.keys())
         results = []
 
-        # Initialize CSV file with headers if it doesn't exist
-        csv_path = self.output_dir.parent / f"cv_results_{NUM_CLASSES}_stages.csv"
-
-        # we'll use csv DictWriter below, headers are defined via the keys
-
-        plearn.MaskedMetrics.num_classes = NUM_CLASSES
-        # First, prepare all sequences and find max length
-        all_sequences_with_source = []
-        subject_ids = []
-
-        print("Preparing sequences for all subjects from all datasets...")
-        feature_dt = None
-        for unique_key in unique_keys:
-            features = all_features[unique_key].features
-            labels = all_features[unique_key].labels
-            dataset_name = all_features[unique_key].dataset_name
-            times = all_features[unique_key].feature_time
-            subject_id = all_features[unique_key].subject_id
-
-            print(
-                f"Processing {unique_key} (dataset: {dataset_name}, subject: {subject_id}) "
-                f"with input shaped like: {features.shape} and labels: {labels.shape}"
-            )
-            print("Unique labels:", np.unique(labels))
-
-            # Add data validation
-            assert not np.any(
-                np.isnan(features)
-            ), f"{unique_key}: features contains NaN values"
-            assert not np.any(
-                np.isinf(features)
-            ), f"{unique_key}: features contains Inf values"
-            assert not np.any(
-                np.isnan(labels)
-            ), f"{unique_key}: labels contains NaN values"
-            assert not np.any(
-                np.isinf(labels)
-            ), f"{unique_key}: labels contains Inf values"
-
-            # Debugging data statistics
-            print(
-                f">>> {unique_key} features stats: min={np.min(features)}, max={np.max(features)}, mean={np.mean(features)}"
-            )
-            print(f">>> {unique_key} unique labels: {np.unique(labels)}")
-
-            all_sequences_with_source.append(
-                ModelXY(X=features, y=labels, time=times, data_set_name=dataset_name)
-            )
-            subject_ids.append(subject_id)
-
-        big_X_inputs, big_y_inputs, big_time, dataset_array = self.prepare_io(
-            all_sequences_with_source
-        )
-        del all_sequences_with_source
+        subject_ids, big_X_inputs, big_y_inputs, big_time, dataset_array = self.prepare_data_arrays(all_features, unique_keys)
 
         # save these inputs
         np.savez_compressed(self.cache_dir / f"cv_inputs.npz",
@@ -1293,7 +1294,6 @@ class SleepClassifier(plearn.LOOClassifier):
                             subject_ids=subject_ids)
 
 
-        summary_model = self.create_model(input_shape=big_X_inputs[0].shape)
         training_sets = self.config.training_sets
         testing_sets = self.config.testing_sets
 
@@ -1307,54 +1307,54 @@ class SleepClassifier(plearn.LOOClassifier):
         
         cv_tqdm = tqdm(total=len(big_X_inputs), desc="Cross-validation")
         # MARK: LOO Split for loop
-        for i in range(len(big_X_inputs)):
-            cv_tqdm.set_postfix({"Leaving out": (dataset_array[i], subject_ids[i])})
-            # Prepare train/test split
-            # Get test data
-            test_subject = subject_ids[i]
-            X_test: np.ndarray = big_X_inputs[i]
-            y_test: np.ndarray = big_y_inputs[i]
-            test_dataset: np.ndarray = dataset_array[i]
-            if testing_sets and not any([ts in test_dataset for ts in testing_sets]):
-                print(
-                    f"Skipping subject {test_subject} from dataset {test_dataset} as it's not in testing sets."
-                )
-                continue
+        for mc_i in range(self.config.mc_iter):
+            for i in range(len(big_X_inputs)):
+                cv_tqdm.set_postfix({"Leaving out": (dataset_array[i], subject_ids[i])})
+                # Prepare train/test split
+                # Get test data
+                test_subject = subject_ids[i]
+                X_test: np.ndarray = big_X_inputs[i]
+                y_test: np.ndarray = big_y_inputs[i]
+                test_dataset: np.ndarray = dataset_array[i]
+                if testing_sets and not any([ts in test_dataset for ts in testing_sets]):
+                    print(
+                        f"Skipping subject {test_subject} from dataset {test_dataset} as it's not in testing sets."
+                    )
+                    continue
 
-            # Get training data by stacking all subjects except test
-            train_indices = np.array(range(len(big_X_inputs))) != i
-            if training_sets:
-                # filter out those training sets that are not in the training_sets list
-                train_indices = train_indices & np.isin(dataset_array, training_sets)
-            X_train: np.ndarray = big_X_inputs[train_indices]
-            y_train: np.ndarray = big_y_inputs[train_indices]
-            sets_train: np.ndarray = dataset_array[train_indices]
+                # Get training data by stacking all subjects except test
+                train_indices = np.array(range(len(big_X_inputs))) != i
+                if training_sets:
+                    # filter out those training sets that are not in the training_sets list
+                    train_indices = train_indices & np.isin(dataset_array, training_sets)
+                X_train: np.ndarray = big_X_inputs[train_indices]
+                y_train: np.ndarray = big_y_inputs[train_indices]
+                sets_train: np.ndarray = dataset_array[train_indices]
 
-            print(f"Training data shape: f{X_train.shape}, labels: {y_train.shape}, sets: {np.unique(sets_train)}")
+                print(f"Training data shape: f{X_train.shape}, labels: {y_train.shape}, sets: {np.unique(sets_train)}")
 
-            test_key = f"{test_dataset}_{test_subject}"
+                test_key = f"{test_dataset}_{test_subject}"
 
-            if BALANCE_WEIGHTS:
-                # Get alpha values for true classes
-                # compute class balancing weights based on y_true
-                # 1. Count occurrences of each class, limiting to only valid classes
-                class_counts = tf.math.bincount(
-                    y_train + 1,
-                    minlength=NUM_CLASSES + 1,  # +1 to account for -1 class)
-                )
-                # Remove the count for -1 (masked) class
-                class_counts = class_counts[1:]
-                # 2. Calculate balanced class weights
-                total_count = tf.reduce_sum(class_counts)
-                balanced_weights = tf.cast(total_count, tf.float32) / (
-                    NUM_CLASSES * tf.cast(class_counts, tf.float32) + 1e-7
-                )
-                plearn.MaskedMetrics.focal_alpha = balanced_weights.numpy().tolist()
-            # always print the weights, to verify
-            print("class weights (focal alpha):", plearn.MaskedMetrics.focal_alpha)
+                if BALANCE_WEIGHTS:
+                    # Get alpha values for true classes
+                    # compute class balancing weights based on y_true
+                    # 1. Count occurrences of each class, limiting to only valid classes
+                    class_counts = tf.math.bincount(
+                        y_train + 1,
+                        minlength=NUM_CLASSES + 1,  # +1 to account for -1 class)
+                    )
+                    # Remove the count for -1 (masked) class
+                    class_counts = class_counts[1:]
+                    # 2. Calculate balanced class weights
+                    total_count = tf.reduce_sum(class_counts)
+                    balanced_weights = tf.cast(total_count, tf.float32) / (
+                        NUM_CLASSES * tf.cast(class_counts, tf.float32) + 1e-7
+                    )
+                    plearn.MaskedMetrics.focal_alpha = balanced_weights.numpy().tolist()
+                # always print the weights, to verify
+                print("class weights (focal alpha):", plearn.MaskedMetrics.focal_alpha)
 
-            # MARK: Random iteration for loop
-            for mc_i in range(self.config.mc_iter):
+                # MARK: Random iteration for loop
                 test_key_i = f"{test_key}_mc_{mc_i+1}_of_{self.config.mc_iter}"
                 if test_key_i in roc_curves:
                     print(f"Skipping {test_key_i} as it's already been computed.")
@@ -1380,6 +1380,8 @@ class SleepClassifier(plearn.LOOClassifier):
                     "mc_iter": mc_i + 1,
                     "subject_id": test_subject,
                 }
+
+                self.add_result_row(row_data)
                 # plot the ROC curves
                 np.savez(roc_path, roc_curves, allow_pickle=True)
                 fig, ax = plotting.plot_roc_curves(
@@ -1393,20 +1395,6 @@ class SleepClassifier(plearn.LOOClassifier):
                 roc_plot_path = self.output_dir / "roc_curves.png"
                 fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")
                 plt.close(fig)
-
-                # Write row to CSV
-                # Write row to CSV using csv.DictWriter
-                with open(csv_path, "a", newline="") as f:
-                    fieldnames = list(row_data.keys())
-                    writer = csv.DictWriter(f, fieldnames=fieldnames)
-                    # Write header only if file is empty
-                    if f.tell() == 0:
-                        writer.writeheader()
-                    writer.writerow(row_data)
-
-                results.append(row_data)
-                # spike in training metrics
-                # results.append(row_data_training)
 
                 # Optional: print memory usage
                 if i % 2 == 0:
@@ -1469,10 +1457,68 @@ class SleepClassifier(plearn.LOOClassifier):
             del y_test
 
         # Print summary of model architecture
+        summary_model = self.create_model(input_shape=big_X_inputs[0].shape)
         summary_model.summary()
 
         return results
-    
+
+    def prepare_data_arrays(self, all_features, unique_keys):
+        plearn.MaskedMetrics.num_classes = NUM_CLASSES
+        # First, prepare all sequences and find max length
+        all_sequences_with_source = []
+        subject_ids = []
+
+        print("Preparing sequences for all subjects from all datasets...")
+        feature_dt = None
+        for unique_key in unique_keys:
+            features = all_features[unique_key].features
+            labels = all_features[unique_key].labels
+            dataset_name = all_features[unique_key].dataset_name
+            times = all_features[unique_key].feature_time
+            subject_id = all_features[unique_key].subject_id
+
+            print(
+                f"Processing {unique_key} (dataset: {dataset_name}, subject: {subject_id}) "
+                f"with input shaped like: {features.shape} and labels: {labels.shape}"
+            )
+            print("Unique labels:", np.unique(labels))
+
+            # Add data validation
+            assert not np.any(
+                np.isnan(features)
+            ), f"{unique_key}: features contains NaN values"
+            assert not np.any(
+                np.isinf(features)
+            ), f"{unique_key}: features contains Inf values"
+            assert not np.any(
+                np.isnan(labels)
+            ), f"{unique_key}: labels contains NaN values"
+            assert not np.any(
+                np.isinf(labels)
+            ), f"{unique_key}: labels contains Inf values"
+
+            # Debugging data statistics
+            print(
+                f">>> {unique_key} features stats: min={np.min(features)}, max={np.max(features)}, mean={np.mean(features)}"
+            )
+            print(f">>> {unique_key} unique labels: {np.unique(labels)}")
+
+            all_sequences_with_source.append(
+                ModelXY(X=features, y=labels, time=times, data_set_name=dataset_name)
+            )
+            subject_ids.append(subject_id)
+
+        big_X_inputs, big_y_inputs, big_time, dataset_array = self.prepare_io(
+            all_sequences_with_source
+        )
+        
+        return (np.array(subject_ids),
+                big_X_inputs,
+                big_y_inputs,
+                big_time,
+                dataset_array)
+
+
     def alpha_tuning(self,
                      X_train,
                      y_train,
