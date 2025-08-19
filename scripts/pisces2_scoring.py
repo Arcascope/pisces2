@@ -1551,7 +1551,7 @@ class SleepClassifier(plearn.LOOClassifier):
             X_train: np.ndarray = training_X[k_train]
             y_train: np.ndarray = training_y[k_train]
             sets_train: np.ndarray = training_sets_array[k_train]
-            test_dataset: np.ndarray = np.unique(sets_train)
+            test_dataset: np.ndarray = "+".join(np.unique(sets_train))
 
             test_key_i = f"{make_test_key(k=self.config.leave_k_out, mc_i=mc_i)}"
 
