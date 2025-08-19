@@ -725,6 +725,7 @@ class LOOClassifierConfig:
     # controls which datasets to use for testing; if None, use all datasets
     testing_sets: List[str] = None
     k_new: int | List[int] | None = None
+    leave_k_out: int | None = None  # If set, leave k subjects out for testing
     mc_iter: int = 1
     tag: str | None = None  # Optional tag for the experiment, use defined by classifier
 
@@ -872,12 +873,18 @@ def main_pipeline(
     MaskedMetrics.num_classes = config.num_classes
     MaskedMetrics.focal_alpha = config.focal_alpha
     if config.k_new is None:
-        cv_results = classifier.leave_one_out_cv(
-            all_features,
-            epochs=500,
-            batch=8,
-            initial_lr=5e-3,
-        )
+        if config.leave_k_out is not None:
+            cv_results = classifier.leave_k_out_mc(
+                all_features,
+            )
+        
+        else:
+            cv_results = classifier.leave_one_out_cv(
+                all_features,
+                epochs=500,
+                batch=8,
+                initial_lr=5e-3,
+            )
     else:
         cv_results = classifier.add_k_new_mc_cv(
             all_features,

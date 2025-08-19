@@ -1186,11 +1186,17 @@ class SleepClassifier(plearn.LOOClassifier):
             **metrics,
         }
 
+        roc_data = self.compute_roc_data(
+            y_test=y_test,
+            y_test_proba=y_test_proba,
+            test_dataset=test_dataset,
+        )
+
         # remove confusion matrix
         if "confusion_matrix" in row_data:
             row_data.pop("confusion_matrix")
         
-        return row_data, y_pred_prob, y_pred_class
+        return row_data, roc_data, y_pred_prob, y_pred_class
     
     def load_csv_results(self, csv_path: Path):
         """Load results from a CSV file."""
@@ -1233,25 +1239,40 @@ class SleepClassifier(plearn.LOOClassifier):
     def get_roc_extn_path(self, extn: str) -> Path:
         return self.output_dir / f"roc_curves.{extn}"
     
-    def add_roc_data(self,
-                     roc_data: Dict[str, np.ndarray | float],
+    def save_roc_data(self,
+                     roc_curves: Dict[str, np.ndarray | float],
                      save_npz: bool = True,
-                     plot_curves: bool = True):
+                     plot_curves: bool = True) -> Dict[str, np.ndarray | float]:
         """Add ROC data to the existing dictionary and optionally save it."""
-        roc_path = self.output_dir / "roc_curves.npz"
-        if roc_path.exists():
-            with np.load(roc_path, allow_pickle=True) as data:
-                existing_roc_curves = data['arr_0'].item()
-        else:
-            existing_roc_curves = {}
+        roc_path = self.get_roc_path()
+        if roc_curves is None:
+            # Load existing ROC curves if they exist
+            roc_curves = {}
+            if roc_path.exists():
+                with np.load(roc_path, allow_pickle=True) as data:
+                    roc_curves = data['arr_0'].item()
 
-        existing_roc_curves.update(roc_data)
 
         if save_npz:
-            np.savez(roc_path, existing_roc_curves, allow_pickle=True)
+            np.savez(roc_path, roc_curves, allow_pickle=True)
             print(f"ROC curves saved to {roc_path}")
+        if plot_curves:
+            fig, ax = plotting.plot_roc_curves(
+                roc_curves,
+                figsize=(20, 10),
+                title="ROC Curves",
+                dataset_pretty_names=DATA_SET_PRETTY_NAMES,
+                mean_curves_only=True,
+                add_ci_shading=False
+            )
+            roc_plot_path = self.get_roc_plot_path()
+            fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")
+            if not roc_plot_path.exists():
+                raise Exception("Failed to save ROC curve plot")
+            print(f"Saved ROC curve to: {roc_plot_path}")
+            plt.close(fig)
 
-        return existing_roc_curves
+        return roc_curves
 
     def compute_roc_data(self,
                           y_test: np.ndarray,
@@ -1260,17 +1281,14 @@ class SleepClassifier(plearn.LOOClassifier):
         #MARK: ROC Curves
         # Now use sklearn to compute ROC curves for wake vs sleep
         # with sleep as the positive class
+        y_test_flat = y_test.reshape(-1,)
+        y_test_proba_flat_sleep = (1 - y_test_proba[..., WAKE_CLASS]).reshape(-1,)
+        y_test_valid = y_test_flat >= 0  # discard -1 labels
+        y_test_flat = y_test_flat[y_test_valid]
+        y_test_proba_flat_sleep = y_test_proba_flat_sleep[y_test_valid]
         fpr, tpr, thresholds = sklearn.metrics.roc_curve(
-            y_true=(y_test != WAKE_CLASS)
-            .reshape(
-                -1,
-            )
-            .astype(int),
-            y_score=(1 - y_test_proba[..., WAKE_CLASS])
-            .reshape(
-                -1,
-            )
-            .astype(float),
+            y_true=(y_test_flat != WAKE_CLASS).astype(int),
+            y_score=y_test_proba_flat_sleep,
             pos_label=1,
         )
         roc_data = {
@@ -1373,7 +1391,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 if test_key_i in roc_curves:
                     print(f"Skipping {test_key_i} as it's already been computed.")
                     continue
-                row_data, y_pred_prob, y_pred_class = self._run_single_iteration(
+                row_data, roc_data, y_pred_prob, y_pred_class = self._run_single_iteration(
                     X_train=X_train,
                     y_train=y_train,
                     X_test=X_test,
@@ -1444,25 +1462,114 @@ class SleepClassifier(plearn.LOOClassifier):
 
                     plt.close("all")
 
-                roc_data = self.compute_roc_data(
-                    y_test=big_y_inputs,
-                    y_test_proba=y_pred_proba_splits,
-                    test_dataset=f"{test_dataset}",
-                )
                 print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
                 print(f"Head of ROC curve:")
-                print(f"fpr: {roc_data['fpr'][:5]}"
-                      f"\ntpr: {roc_data['tpr'][:5]}"
-                      f"\nthresholds: {roc_data['thresholds'][:5]}")
+                print(f"fpr: {roc_data['fpr'][:7]}"
+                        f"\ntpr: {roc_data['tpr'][:7]}"
+                        f"\nthresholds: {roc_data['thresholds'][:7]}")
 
                 roc_curves[test_key_i] = roc_data
-                self.add_roc_data(roc_curves, save_npz=True, plot_curves=True)
+                self.save_roc_data(roc_curves, save_npz=True, plot_curves=True)
 
         # Print summary of model architecture
         summary_model = self.create_model(input_shape=big_X_inputs[0].shape)
         summary_model.summary()
 
         return results
+    
+    def leave_k_out_mc(self,
+        all_features: Dict[str, pds.MotionExtraction],
+        epochs=50,
+        batch=8,
+        initial_lr=1e-3,
+    ):
+        """Perform leave-k-out cross-validation over union of all subjects."""
+        banner = "*" * 50
+        print(banner)
+        print(f"Running leave-k-out cross-validation with k={self.config.k_new} and {self.config.mc_iter} Monte Carlo iterations.")
+        print(banner)
+        unique_keys = list(all_features.keys())
+
+        subject_ids, big_X_inputs, big_y_inputs, big_time, dataset_array = self.prepare_data_arrays(all_features, unique_keys)
+
+        # save these inputs
+        np.savez_compressed(self.cache_dir / f"cv_inputs.npz",
+                            X=big_X_inputs, y=big_y_inputs, time=big_time, datasets=dataset_array,
+                            subject_ids=subject_ids)
+
+        training_sets = self.config.training_sets
+        testing_sets = self.config.testing_sets
+
+        training_sel = np.isin(dataset_array, training_sets) if training_sets else np.ones(len(dataset_array), dtype=bool)
+        testing_sel = np.isin(dataset_array, testing_sets) if testing_sets else np.ones(len(dataset_array), dtype=bool)
+
+        training_X = big_X_inputs[training_sel]
+        training_y = big_y_inputs[training_sel]
+        training_sets_array = dataset_array[training_sel]
+
+        # Now perform leave-k-out CV
+        roc_curves = {}
+        self.load_csv_results(self.get_csv_path())
+        roc_path = self.output_dir / "roc_curves.npz"
+        if roc_path.exists():
+            print(f"Loading existing ROC curves from {roc_path}")
+            with np.load(roc_path, allow_pickle=True) as data:
+                roc_curves = data['arr_0'].item()
+
+        y_pred_proba_splits = np.zeros(
+            (big_y_inputs.shape[0],
+             big_y_inputs.shape[1], 
+             NUM_CLASSES), 
+             dtype=int)
+
+        cv_tqdm = tqdm(total=len(big_X_inputs), desc="Cross-validation")
+
+        def make_test_key(k: int, mc_i: int) -> str:
+            """Create a unique test key for the current iteration."""
+            return f"k_{k}_mc_{mc_i+1}_of_{self.config.mc_iter}"
+        
+        # MARK: MC loop
+        for mc_i in range(self.config.mc_iter):
+            cv_tqdm.set_postfix({"MC Iter": (mc_i + 1, self.config.mc_iter)})
+            # Prepare train/test split
+            # Get test data
+            k_sel = np.array(random.sample(range(len(big_X_inputs)), self.config.leave_k_out))
+            k_train = np.array([ i for i in range(len(big_X_inputs)) if i not in k_sel ])
+            test_subject = subject_ids[k_sel]
+            X_test: np.ndarray = training_X[k_sel]
+            y_test: np.ndarray = training_y[k_sel]
+            X_train: np.ndarray = training_X[k_train]
+            y_train: np.ndarray = training_y[k_train]
+            sets_train: np.ndarray = training_sets_array[k_train]
+            test_dataset: np.ndarray = np.unique(sets_train)
+
+            test_key_i = f"{make_test_key(k=self.config.leave_k_out, mc_i=mc_i)}"
+
+            row_data, roc_data, *_ = self._run_single_iteration(
+                X_train=X_train,
+                y_train=y_train,
+                X_test=X_test,
+                y_test=y_test,
+                sets_train=sets_train,
+                initial_lr=initial_lr,
+                test_key=test_key_i,
+                test_dataset=test_dataset,
+                training_sets=training_sets,
+                testing_sets=testing_sets,
+                epochs=epochs,
+                batch=batch,)
+            self.add_result_row(row_data)
+            print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
+            print(f"Head of ROC curve:")
+            print(f"fpr: {roc_data['fpr'][:7]}"
+                    f"\ntpr: {roc_data['tpr'][:7]}"
+                    f"\nthresholds: {roc_data['thresholds'][:7]}")
+            roc_curves[test_key_i] = roc_data
+            self.save_roc_data(roc_curves=roc_curves,
+                              save_npz=True, plot_curves=True)
+
+
+            
 
     def prepare_data_arrays(self, all_features, unique_keys):
         plearn.MaskedMetrics.num_classes = NUM_CLASSES
@@ -1667,7 +1774,8 @@ if __name__ == "__main__":
         testing_sets=["walch_et_al"],  # Datasets to use for testing
         # k_new=[0, 1, 2, 5, 10, 20, -1],
         # k_new=[34],
-        mc_iter=2,
+        leave_k_out=2,
+        mc_iter=20,
         feature_cache_dir=results_base_dir / "feature_cache",
     )
     # classifier, results, summary | None
