@@ -1049,12 +1049,16 @@ def run_multi_dataset_analysis(
             force_retrain=force_retrain,
         )
 
-        print("\n" + "=" * 50)
-        print("MULTI-DATASET ANALYSIS COMPLETE!")
-        print("=" * 50)
-        print(f"Results saved to: {classifier.output_dir}")
-        print(f"Number of subjects analyzed: {len(cv_results)}")
-        print(f"Datasets combined: {[ds.name for ds in datasets]}")
+        try:
+            print("\n" + "=" * 50)
+            print("MULTI-DATASET ANALYSIS COMPLETE!")
+            print("=" * 50)
+            print(f"Results saved to: {classifier.output_dir}")
+            print(f"Number of subjects analyzed: {len(cv_results)}")
+            print(f"Datasets combined: {[ds.name for ds in datasets]}")
+        except Exception as e:
+            print(f"Minor printing issue just proceeding...")
+            print(e)
 
         return classifier, cv_results
 
