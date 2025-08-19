@@ -1153,7 +1153,8 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # Evaluate on test set
         print("Evaluating model on test data...")
-        y_test_logits = model.predict(X_test[None, ...], verbose=0)
+        X_eval = X_test[None, ...] if X_test.ndim < X_train.ndim else X_test
+        y_test_logits = model.predict(X_eval, verbose=0)
         if outputs_1d:
             y_test_logits = y_test_logits[..., -1]  # Get logits for the sleep class
             y_test_proba = 1 / (1 + np.exp(-y_test_logits))
