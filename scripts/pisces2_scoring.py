@@ -1083,17 +1083,15 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # contextualize the results, compare stats of train and test sets
         print(
-            f"X_train\n\tmean: {np.mean(X_train, axis=[0, 1])}\n\tstd: {np.std(X_train, axis=[0, 1])}"
+            f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\tstd: {np.std(X_train, axis=(0, 1))}"
         )
-        test_means = np.mean(
-            X_test,
-            # mean across time dimension, plus batch if its there
-            # =0 or =[0, 1]
-            axis=list(
-                range(len(X_test.shape) - 1)
-            )
-        )
-        test_stds = np.std(X_test, axis=list(range(len(X_test.shape) - 1)))
+        test_means = np.mean(X_test, axis=0)
+        while test_means.ndim > 1:
+            test_means = np.mean(test_means, axis=0)
+
+        test_stds = np.std(X_test, axis=0)
+        while test_stds.ndim > 1:
+            test_stds = np.std(test_stds, axis=0)
         print(
             f"X_test\n\tmean: {test_means}\n\tstd: {test_stds}"
         )
