@@ -33,6 +33,7 @@ def plot_roc_curves(
     add_ci_shading: bool = True,
     gradient_start_color: str = "#003c67",  # NEW: start color
     gradient_end_color: str = "#ffb300",    # NEW: end color
+    average: str = "mean",
 ):
     """
     Plot ROC curves for multiple test splits with average curve per dataset.
@@ -83,6 +84,8 @@ def plot_roc_curves(
 
     # Common threshold points for interpolation (for averaging)
     common_fpr = np.linspace(0, 1, 1001)
+    mean_tprs = np.zeros((len(dataset_curves), common_fpr.shape[0]))
+    colors_used = []
 
     # Process each dataset
     for dataset_idx, (dataset, curves) in enumerate(dataset_curves.items()):
@@ -126,11 +129,13 @@ def plot_roc_curves(
 
         # Calculate and plot average ROC curve for this dataset
         if len(interpolated_tprs) > 1:
-            mean_tpr = np.mean(interpolated_tprs, axis=0)
-            mean_fpr = common_fpr#np.mean(interpolated_fprs, axis=0)
+            avg_func = np.mean if average == "mean" else np.median
+            mean_tpr = avg_func(interpolated_tprs, axis=0)
+            mean_fpr = common_fpr
+            mean_tprs[dataset_idx] = mean_tpr
             std_tpr = np.std(interpolated_tprs, axis=0)
             mean_auc = np.trapz(mean_tpr, mean_fpr)
-            auc_arr_mean = np.mean(aucs)
+            auc_arr_mean = avg_func(aucs)
 
             # Plot mean curve for this dataset
             ax.plot(
@@ -138,9 +143,9 @@ def plot_roc_curves(
                 mean_tpr,
                 color=dataset_color,
                 linewidth=3,
-                alpha=0.9,
-                label=f"{dataset} mean ROC (N={len(curves)}, AUC = {mean_auc:.2f} ± {np.std(aucs):.2f})",
+                label=f"{dataset} {average} ROC (N={len(curves)}, AUC = [{mean_auc:.3f}|{auc_arr_mean:.3f}] ± {np.std(aucs):.3f})",
             )
+            colors_used.append(dataset_color)
 
             # Add confidence interval for this dataset
             if add_ci_shading:
@@ -184,6 +189,38 @@ def plot_roc_curves(
     ax.set_ylim([0, 1])
 
     plt.tight_layout()
+    
+    fig2, ax2 = plt.subplots(figsize=(10, 8))
+    auc_diffs = np.diff(mean_tprs, axis=0)
+    auc_deltas = np.trapz(auc_diffs, common_fpr, axis=1)  # Calculate AUC delta
+    print(auc_deltas)
+    curve_keys = list(map(lambda s: s.split(' ')[0], dataset_curves.keys()))
+    for i in range(auc_diffs.shape[0]):
+        dataset_color = dataset_colors[(i+1) % len(dataset_colors)]
+        auc_diffs_pos = np.clip(auc_diffs[i], 0, None)
+        auc_area_pos = np.trapz(auc_diffs_pos, common_fpr)
+        auc_diffs_neg = np.clip(auc_diffs[i], None, 0)
+        auc_area_neg = -np.trapz(auc_diffs_neg, common_fpr)
+        ax2.fill_between(
+            common_fpr,
+            auc_diffs_pos,
+            color='green',
+            alpha=0.15,
+        )
+        ax2.fill_between(
+            common_fpr,
+            auc_diffs_neg,
+            color='red',
+            alpha=0.15,
+        )
+        ax2.plot(common_fpr,
+                 auc_diffs[i],
+                 c=dataset_color,
+                 alpha=0.7,
+                 label=f"{curve_keys[i]}->{curve_keys[i+1]}: {auc_deltas[i]:.4f} = ({auc_area_pos:.4f} - {auc_area_neg:.4f})")
+    ax2.legend()
+    # ax2.plot(common_fpr, auc_diffs.T, c=dataset_color, alpha=0.5)
+    fig2.show()
 
     return fig, ax
 
