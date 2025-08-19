@@ -1577,6 +1577,7 @@ class SleepClassifier(plearn.LOOClassifier):
             roc_curves[test_key_i] = roc_data
             self.save_roc_data(roc_curves=roc_curves,
                               save_npz=True, plot_curves=True)
+        return self.results
 
 
             
