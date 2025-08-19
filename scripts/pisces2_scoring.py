@@ -87,7 +87,7 @@ CLASS_WEIGHTS = {
 }.get(NUM_CLASSES, wake_bias_weights)
 
 # When N_CLASSES <= 2 and sleep class == 1, [0.95] equiv. to WASA95
-SLEEP_CLASS_TARGET_ACCS = [0.93]
+SLEEP_CLASS_TARGET_ACCS = [0.95]
 
 DATA_SET_PRETTY_NAMES = {
     "walch_et_al": "Healthy population",
@@ -1238,7 +1238,7 @@ class SleepClassifier(plearn.LOOClassifier):
     
     def get_roc_path(self) -> Path:
         """Get the path to the ROC curves file."""
-        self.get_roc_extn_path("npz")
+        return self.get_roc_extn_path("npz")
     
     def get_roc_plot_path(self) -> Path:
         """Get the path to the ROC curves plot."""
