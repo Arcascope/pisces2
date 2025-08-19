@@ -1083,10 +1083,19 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # contextualize the results, compare stats of train and test sets
         print(
-            f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\tstd: {np.std(X_train, axis=(0, 1))}"
+            f"X_train\n\tmean: {np.mean(X_train, axis=[0, 1])}\n\tstd: {np.std(X_train, axis=[0, 1])}"
         )
+        test_means = np.mean(
+            X_test,
+            # mean across time dimension, plus batch if its there
+            # =0 or =[0, 1]
+            axis=list(
+                range(len(X_test.shape) - 1)
+            )
+        )
+        test_stds = np.std(X_test, axis=list(range(len(X_test.shape) - 1)))
         print(
-            f"X_test\n\tmean: {np.mean(X_test, axis=0)}\n\tstd: {np.std(X_test, axis=0)}"
+            f"X_test\n\tmean: {test_means}\n\tstd: {test_stds}"
         )
 
         if test_dataset in training_sets:
@@ -1529,12 +1538,14 @@ class SleepClassifier(plearn.LOOClassifier):
             return f"k_{k}_mc_{mc_i+1}_of_{self.config.mc_iter}"
         
         # MARK: MC loop
+        training_n = len(training_X)
         for mc_i in range(self.config.mc_iter):
             cv_tqdm.set_postfix({"MC Iter": (mc_i + 1, self.config.mc_iter)})
             # Prepare train/test split
             # Get test data
-            k_sel = np.array(random.sample(range(len(big_X_inputs)), self.config.leave_k_out))
-            k_train = np.array([ i for i in range(len(big_X_inputs)) if i not in k_sel ])
+            k_sel = np.array(random.sample(range(training_n), self.config.leave_k_out))
+            print(f"Leaving out idx {k_sel}")
+            k_train = np.array([ i for i in range(training_n) if i not in k_sel ])
             test_subject = subject_ids[k_sel]
             X_test: np.ndarray = training_X[k_sel]
             y_test: np.ndarray = training_y[k_sel]
