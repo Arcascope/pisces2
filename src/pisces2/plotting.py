@@ -218,9 +218,9 @@ def plot_roc_curves(
                  c=dataset_color,
                  alpha=0.7,
                  label=f"{curve_keys[i]}->{curve_keys[i+1]}: {auc_deltas[i]:.4f} = ({auc_area_pos:.4f} - {auc_area_neg:.4f})")
-    ax2.legend()
-    # ax2.plot(common_fpr, auc_diffs.T, c=dataset_color, alpha=0.5)
-    fig2.show()
+        ax2.legend()
+        # ax2.plot(common_fpr, auc_diffs.T, c=dataset_color, alpha=0.5)
+        fig2.show()
 
     return fig, ax
 
