@@ -39,3 +39,35 @@ def get_memory_size(obj, units="MB"):
     else: # fallback
         nbytes = sys.getsizeof(obj)
     return convert_bytes(nbytes, units)
+
+def nuke_memory(threshold_gb=20):
+    """Force cleanup if memory usage exceeds threshold."""
+    import psutil
+    import gc
+    
+    process = psutil.Process()
+    mem_gb = process.memory_info().rss / 1e9
+    
+    if mem_gb > threshold_gb:
+        print(f"Memory usage {mem_gb:.1f}GB exceeds threshold, forcing cleanup...")
+        
+        # Clear all TensorFlow state
+        tf.keras.backend.clear_session()
+        
+        # Force garbage collection
+        for _ in range(3):
+            gc.collect()
+        
+        # Optional: restart TensorFlow
+        # This is drastic but effective
+        import sys
+        tf_modules = [m for m in sys.modules if 'tensorflow' in m]
+        for m in tf_modules:
+            del sys.modules[m]
+        
+        # Re-import
+        import tensorflow as tf
+        tf.config.run_functions_eagerly(True)
+        
+        return True
+    return False

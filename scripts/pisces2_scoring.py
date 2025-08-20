@@ -1,30 +1,25 @@
 import os
 import gc
 import csv
+from collections import defaultdict
 from dataclasses import dataclass
 import random
-from typing import Optional
-
-from collections import defaultdict
-import os
-import pickle
 from pathlib import Path
-from typing import Dict, List, Tuple
+import pickle
+from typing import Callable, Dict, List, Tuple
+
+import tensorflow as tf
+# tf.data.experimental.enable_debug_mode()
+# tf.config.run_functions_eagerly(True)  # Disable ALL tf.function compilation
+import keras
+from keras import layers
+
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
-import seaborn as sns
-from sklearn.model_selection import KFold
 from tqdm import tqdm
 import sklearn.metrics
 
-import keras
-from keras import layers
-import tensorflow as tf
-import matplotlib.pyplot as plt
-import numpy as np
-from scipy.interpolate import interp1d
-import seaborn as sns
 
 import pisces2.data_sets as pds
 import pisces2.learning as plearn
@@ -617,7 +612,6 @@ class SleepClassifier(plearn.LOOClassifier):
         csv_path = self.output_dir.parent / f"cv_results_{NUM_CLASSES}_stages_added_subjects.csv"
         # we'll use csv DictWriter below, headers are defined via the keys
 
-        plearn.MaskedMetrics.num_classes = NUM_CLASSES
         # First, prepare all sequences and find max length
         all_sequences_with_source = []
         subject_ids = []
@@ -771,24 +765,6 @@ class SleepClassifier(plearn.LOOClassifier):
 
                 # Create and compile model
                 model = self.create_model(input_shape=X_train[0].shape)
-                if BALANCE_WEIGHTS:
-                    # Get alpha values for true classes
-                    # compute class balancing weights based on y_true
-                    # 1. Count occurrences of each class, limiting to only valid classes
-                    class_counts = tf.math.bincount(
-                        y_train + 1,
-                        minlength=NUM_CLASSES + 1,  # +1 to account for -1 class)
-                    )
-                    # Remove the count for -1 (masked) class
-                    class_counts = class_counts[1:]
-                    # 2. Calculate balanced class weights
-                    total_count = tf.reduce_sum(class_counts)
-                    balanced_weights = tf.cast(total_count, tf.float32) / (
-                        NUM_CLASSES * tf.cast(class_counts, tf.float32) + 1e-7
-                    )
-                    plearn.MaskedMetrics.focal_alpha = balanced_weights.numpy().tolist()
-                # always print the weights, to verify
-                print("class weights (focal alpha):", plearn.MaskedMetrics.focal_alpha)
 
                 # Create the physiological model
                 # model = PhysiologicalSleepTrainer(num_classes=NUM_CLASSES)  # Adjust num_classes as needed
@@ -850,10 +826,10 @@ class SleepClassifier(plearn.LOOClassifier):
 
                 # contextualize the results, compare stats of train and test sets
                 print(
-                    f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\tstd: {np.std(X_train, axis=(0, 1))}"
+                    f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\t std: {np.std(X_train, axis=(0, 1))}"
                 )
                 print(
-                    f"X_test\n\tmean: {np.mean(X_test, axis=(0, 1))}\n\tstd: {np.std(X_test, axis=(0, 1))}"
+                    f"X_test\n\tmean: {np.mean(X_test, axis=(0, 1))}\n\t std: {np.std(X_test, axis=(0, 1))}"
                 )
 
                 if k > 0:
@@ -1011,35 +987,19 @@ class SleepClassifier(plearn.LOOClassifier):
                     writer.writerow(row_data)
 
                 results.append(row_data)
+                self.print_memory_usage()
 
-                # # Aggressive memory cleanup
-                del model
-                del history
-                del metrics
-                del y_pred_prob
-                del X_train
-                del y_train
-                del X_test
-                del y_test
-
-                # # Clear Keras session
-                keras.backend.clear_session()
-
-                # # Force garbage collection
-                gc.collect()
-
-                # Optional: print memory usage
-                if i % 2 == 0:
-                    import psutil
-
-                    process = psutil.Process()
-                    print(f"Memory usage: {process.memory_info().rss / 1024 / 1024:.1f} MB")
-
+                putils.nuke_memory(threshold_gb=20)
 
         # Print summary of model architecture
         summary_model.summary()
 
         return results
+    def print_memory_usage(self):
+        import psutil
+
+        process = psutil.Process()
+        print(f"Memory usage: {process.memory_info().rss / 1024 / 1024:.1f} MB")
     
     def _run_single_iteration(self,
                               X_train: np.ndarray,
@@ -1052,19 +1012,12 @@ class SleepClassifier(plearn.LOOClassifier):
                               test_dataset: str,
                               training_sets: List[str],
                               testing_sets: List[str],
+                              training_metrics: List[Callable],
+                              loss: Callable,
                               initial_lr: float,
                               test_key: str,
                               epochs: int,
                               batch: int,):
-        training_metrics = [plearn.MaskedMetrics.masked_accuracy]
-        if NUM_CLASSES > 1:
-            # Add per-class accuracy metrics for multi-class
-            for idx in range(NUM_CLASSES):
-                training_metrics.append(
-                    plearn.MaskedMetrics.get_class_accuracy(
-                        idx, class_name=CLASS_NAMES[idx]
-                    )
-                )
         # Create and compile model
         model = self.create_model(input_shape=X_train[0].shape)
 
@@ -1072,7 +1025,7 @@ class SleepClassifier(plearn.LOOClassifier):
         optimizer = keras.optimizers.AdamW(learning_rate=initial_lr)
         model.compile(
             optimizer=optimizer,
-            loss=plearn.MaskedMetrics.masked_focal_loss,
+            loss=loss,
             metrics=training_metrics,
         )
         # model.compile(
@@ -1123,7 +1076,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # contextualize the results, compare stats of train and test sets
         print(
-            f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\tstd: {np.std(X_train, axis=(0, 1))}"
+            f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\t std: {np.std(X_train, axis=(0, 1))}"
         )
         test_means = np.mean(X_test, axis=0)
         while test_means.ndim > 1:
@@ -1133,7 +1086,7 @@ class SleepClassifier(plearn.LOOClassifier):
         while test_stds.ndim > 1:
             test_stds = np.std(test_stds, axis=0)
         print(
-            f"X_test\n\tmean: {test_means}\n\tstd: {test_stds}"
+            f"X_test\n\tmean: {test_means}\n\t std: {test_stds}"
         )
 
         if test_dataset in training_sets:
@@ -1244,11 +1197,15 @@ class SleepClassifier(plearn.LOOClassifier):
         # remove confusion matrix
         if "confusion_matrix" in row_data:
             row_data.pop("confusion_matrix")
+        self.print_memory_usage()
+        putils.nuke_memory(threshold_gb=20)
         
         return row_data, roc_data, y_pred_prob, y_pred_class
     
     def load_csv_results(self, csv_path: Path):
         """Load results from a CSV file."""
+
+        self.csv_path = csv_path
         if csv_path.exists():
             self.results = pd.read_csv(csv_path)
             return
@@ -1264,7 +1221,7 @@ class SleepClassifier(plearn.LOOClassifier):
         else:
             self.results.loc[len(self.results)] = row_data
         if save_csv:
-            csv_path = self.get_csv_path()
+            csv_path = self.csv_path
             # Ensure the directory exists
             csv_path.parent.mkdir(parents=True, exist_ok=True)
             # Save to CSV
@@ -1456,24 +1413,6 @@ class SleepClassifier(plearn.LOOClassifier):
 
                 test_key = f"{test_dataset}_{test_subject}"
 
-                if BALANCE_WEIGHTS:
-                    # Get alpha values for true classes
-                    # compute class balancing weights based on y_true
-                    # 1. Count occurrences of each class, limiting to only valid classes
-                    class_counts = tf.math.bincount(
-                        y_train + 1,
-                        minlength=NUM_CLASSES + 1,  # +1 to account for -1 class)
-                    )
-                    # Remove the count for -1 (masked) class
-                    class_counts = class_counts[1:]
-                    # 2. Calculate balanced class weights
-                    total_count = tf.reduce_sum(class_counts)
-                    balanced_weights = tf.cast(total_count, tf.float32) / (
-                        NUM_CLASSES * tf.cast(class_counts, tf.float32) + 1e-7
-                    )
-                    plearn.MaskedMetrics.focal_alpha = balanced_weights.numpy().tolist()
-                # always print the weights, to verify
-                print("class weights (focal alpha):", plearn.MaskedMetrics.focal_alpha)
 
                 # MARK: Random iteration for loop
                 test_key_i = f"{test_key}_mc_{mc_i+1}_of_{self.config.mc_iter}"
@@ -1553,11 +1492,12 @@ class SleepClassifier(plearn.LOOClassifier):
 
                     plt.close("all")
 
+                self.print_memory_usage()
                 print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
-                print(f"Head of ROC curve:")
-                print(f"fpr: {roc_data['fpr'][:7]}"
-                        f"\ntpr: {roc_data['tpr'][:7]}"
-                        f"\nthresholds: {roc_data['thresholds'][:7]}")
+                # print(f"Head of ROC curve:")
+                # print(f"fpr: {roc_data['fpr'][:7]}"
+                #         f"\ntpr: {roc_data['tpr'][:7]}"
+                #         f"\nthresholds: {roc_data['thresholds'][:7]}")
 
                 roc_curves[test_key_i] = roc_data
                 self.save_roc_data(roc_curves, save_npz=True, plot_curves=True)
@@ -1616,6 +1556,15 @@ class SleepClassifier(plearn.LOOClassifier):
         def make_test_key(k: int, mc_i: int) -> str:
             """Create a unique test key for the current iteration."""
             return f"{self.config.tag}_lko_k_{k}_mc_{mc_i+1}_of_{self.config.mc_iter}"
+        training_metrics = [plearn.MaskedMetrics.masked_accuracy]
+        if NUM_CLASSES > 1:
+            # Add per-class accuracy metrics for multi-class
+            for idx in range(NUM_CLASSES):
+                training_metrics.append(
+                    plearn.MaskedMetrics.get_class_accuracy(
+                        idx, class_name=CLASS_NAMES[idx]
+                    )
+                )
         
         # MARK: MC loop
         training_n = len(training_X)
@@ -1644,6 +1593,8 @@ class SleepClassifier(plearn.LOOClassifier):
                     y_train=y_train,
                     X_test=X_test,
                     y_test=y_test,
+                    training_metrics= training_metrics,
+                    loss=plearn.MaskedMetrics.masked_focal_loss,
                     ids_test=test_subject,
                     ids_train=subject_ids[k_train],
                     sets_train=sets_train,
@@ -1656,10 +1607,10 @@ class SleepClassifier(plearn.LOOClassifier):
                     batch=batch,)
                 self.add_result_row(row_data)
                 print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
-                print(f"Head of ROC curve:")
-                print(f"fpr: {roc_data['fpr'][:7]}"
-                        f"\ntpr: {roc_data['tpr'][:7]}"
-                        f"\nthresholds: {roc_data['thresholds'][:7]}")
+                # print(f"Head of ROC curve:")
+                # print(f"fpr: {roc_data['fpr'][:7]}"
+                #         f"\ntpr: {roc_data['tpr'][:7]}"
+                #         f"\nthresholds: {roc_data['thresholds'][:7]}")
                 roc_curves[test_key_i] = roc_data
                 self.save_roc_data(roc_curves=roc_curves,
                                 save_npz=True, plot_curves=True)
@@ -1714,6 +1665,15 @@ class SleepClassifier(plearn.LOOClassifier):
             """Create a unique test key for the current iteration."""
             return f"{self.config.tag}_{k}_lo_{k_mc_i+1}_of_{self.config.leave_k_out_mc_iter}_add_{added}_mc_{add_mc_i+1}_of_{self.config.mc_iter}"
         
+        training_metrics = [plearn.MaskedMetrics.masked_accuracy]
+        if NUM_CLASSES > 1:
+            # Add per-class accuracy metrics for multi-class
+            for idx in range(NUM_CLASSES):
+                training_metrics.append(
+                    plearn.MaskedMetrics.get_class_accuracy(
+                        idx, class_name=CLASS_NAMES[idx]
+                    )
+                )
         # MARK: MC loop
         testing_n = len(testing_X)
         if isinstance(self.config.leave_k_out, int):
@@ -1728,19 +1688,19 @@ class SleepClassifier(plearn.LOOClassifier):
                 test_subject = testing_ids[test_idx]
                 X_test: np.ndarray = testing_X[test_idx]
                 y_test: np.ndarray = testing_y[test_idx]
-                print(f"Leaving out idx N={k}  from testing set ({test_subject})")
                 idx_to_add = [ i for i in range(testing_n) if i not in test_idx ]
                 # Get test data
                 for mc_i in range(self.config.mc_iter):
                     for add_n in self.config.k_new:
                         if add_n < 0:
                             # allow for specifying how many to leave out with negative numbers
-                            add_n = testing_n - add_n
+                            add_n = len(idx_to_add) + add_n
                         cv_tqdm.set_postfix({"MC Iter": (mc_i + 1, self.config.mc_iter)})
                         test_added_to_train = np.random.choice(
                             idx_to_add, add_n, replace=False
                         )
-                        print(f"Adding {len(test_added_to_train)} from testing set to training.")
+                        print(f"Leaving out k={k} from testing set ({test_subject})")
+                        print(f"Adding N={len(test_added_to_train)} from testing set to training.")
 
                         X_train: np.ndarray = np.concatenate(
                             [training_X, testing_X[test_added_to_train]], axis=0
@@ -1763,6 +1723,8 @@ class SleepClassifier(plearn.LOOClassifier):
                             y_train=y_train,
                             X_test=X_test,
                             y_test=y_test,
+                            training_metrics=training_metrics,
+                            loss=plearn.MaskedMetrics.masked_focal_loss,
                             ids_test=test_subject,
                             ids_train=ids_train,
                             sets_train=sets_train,
@@ -1775,10 +1737,10 @@ class SleepClassifier(plearn.LOOClassifier):
                             batch=batch,)
                         self.add_result_row(row_data)
                         print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
-                        print(f"Head of ROC curve:")
-                        print(f"fpr: {roc_data['fpr'][:7]}"
-                                f"\ntpr: {roc_data['tpr'][:7]}"
-                                f"\nthresholds: {roc_data['thresholds'][:7]}")
+                        # print(f"Head of ROC curve:")
+                        # print(f"fpr: {roc_data['fpr'][:7]}"
+                        #         f"\ntpr: {roc_data['tpr'][:7]}"
+                        #         f"\nthresholds: {roc_data['thresholds'][:7]}")
                         roc_curves[test_key_i] = roc_data
                         self.save_roc_data(roc_curves=roc_curves,
                                         save_npz=True, plot_curves=True)
@@ -1985,11 +1947,12 @@ if __name__ == "__main__":
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
         # training_sets=["walch_et_al"],
         training_sets=["walch_et_al"],  # Datasets to use for testing
-        testing_sets=["hf_disordered"],  # Datasets to use for testing
-        k_new=[0, 1, 2, 5, 10, 20, -lko],
+        # testing_sets=["hf_disordered"],  # Datasets to use for testing
+        testing_sets=['dreamt']
+        k_new=[10, 20],
         leave_k_out=lko,
-        leave_k_out_mc_iter=96,
-        mc_iter=5,
+        leave_k_out_mc_iter=7,
+        mc_iter=1,
         feature_cache_dir=results_base_dir / "feature_cache",
         tag=f"{int(start_time)}"  # provide a uniqueness tag for the run
     )
@@ -1999,7 +1962,7 @@ if __name__ == "__main__":
         SleepClassifier,
         dataset_ignore_ids=dataset_ignore_ids,
         # results_base_dir=add_k_dir,
-        results_base_dir=results_base_dir,
+        results_base_dir=add_k_dir,
         force_retrain=False,
         config=classifier_config,
     )
