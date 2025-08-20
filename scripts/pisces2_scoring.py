@@ -1967,6 +1967,7 @@ if __name__ == "__main__":
     import time
     start_time = time.time()
     add_k_dir = results_base_dir / "add_k"
+    lko = 3
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=NUM_CLASSES,
         focal_alpha=CLASS_WEIGHTS,
@@ -1979,15 +1980,10 @@ if __name__ == "__main__":
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
         # training_sets=["walch_et_al"],
-        training_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
-        # testing_sets=["walch_et_al", "dreamt"],
-        # training_sets=["walch_et_al"],
-        # testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
-        testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
-        # k_new=[0, 1, 2, 5, 10, 20, -1],
-        # k_new=[34],
-        # leave_k_out=list(range(7, 20, 2)),
-        leave_k_out=3,
+        training_sets=["walch_et_al"],  # Datasets to use for testing
+        testing_sets=["hf_disordered"],  # Datasets to use for testing
+        k_new=[0, 1, 2, 5, 10, 20, -lko],
+        leave_k_out=lko,
         leave_k_out_mc_iter=96,
         mc_iter=5,
         feature_cache_dir=results_base_dir / "feature_cache",
