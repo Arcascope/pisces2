@@ -1717,6 +1717,8 @@ class SleepClassifier(plearn.LOOClassifier):
         testing_n = len(testing_X)
         if isinstance(self.config.leave_k_out, int):
             self.config.leave_k_out = [self.config.leave_k_out]
+        if isinstance(self.config.leave_k_out_mc_iter, int):
+            self.config.leave_k_out_mc_iter = [self.config.leave_k_out_mc_iter]
         for k_mc_i in self.config.leave_k_out_mc_iter:
             for k in self.config.leave_k_out:
                 # Prepare train/test split
