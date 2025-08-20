@@ -1734,7 +1734,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 idx_to_add = [ i for i in range(testing_n) if i not in test_idx ]
                 # Get test data
                 for mc_i in range(self.config.mc_iter):
-                    for add_n in range(self.config.k_new):
+                    for add_n in self.config.k_new:
                         cv_tqdm.set_postfix({"MC Iter": (mc_i + 1, self.config.mc_iter)})
                         test_added_to_train = np.random.choice(
                             idx_to_add, add_n, replace=False
