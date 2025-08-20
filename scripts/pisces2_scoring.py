@@ -1987,8 +1987,9 @@ if __name__ == "__main__":
         # k_new=[0, 1, 2, 5, 10, 20, -1],
         # k_new=[34],
         # leave_k_out=list(range(7, 20, 2)),
-        leave_k_out=[10, 20],
-        mc_iter=31,
+        leave_k_out=3,
+        leave_k_out_mc_iter=96,
+        mc_iter=5,
         feature_cache_dir=results_base_dir / "feature_cache",
         tag=f"{int(start_time)}"  # provide a uniqueness tag for the run
     )
