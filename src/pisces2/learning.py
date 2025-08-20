@@ -23,7 +23,7 @@ class MaskedMetrics:
     focal_alpha: List[float] = [9.0, 1.0]
     focal_gamma: float = 2.0
     num_classes: int = 2
-    psg_dt_minues: float = 0.25 # 15 second step
+    psg_dt_minues: float = 15/60
 
 
     @staticmethod
@@ -727,6 +727,7 @@ class LOOClassifierConfig:
     k_new: int | List[int] | None = None
     leave_k_out: int | None = None  # If set, leave k subjects out for testing
     mc_iter: int = 1
+    leave_k_out_mc_iter: int = 1  # Used in certain multi-tiered MC scenarios
     tag: str | None = None  # Optional tag for the experiment, use defined by classifier
 
 
@@ -774,26 +775,13 @@ class LOOClassifier:
     ):
         """Extract features from all subjects across multiple datasets."""
         raise NotImplementedError("Subclasses should implement this method.")
-
-    def leave_one_out_cv(
-        self,
-        all_features,
-        epochs=500,
-        batch=8,
-        initial_lr=5e-4,
-        adaptive_alpha_tuning=False,
-    ):
-        """Run leave-one-out cross-validation."""
-        raise NotImplementedError("Subclasses should implement this method.")
     
-    def add_k_new_mc_cv(
-        self,
-        all_features: Dict[str, MotionExtraction],
-        epochs=50,
-        batch=8,
-        initial_lr=1e-3,
-    ):
-        """Add k_new subjects to the training set."""
+    def perform_cross_validation(self,
+                                 all_features: Dict[str, MotionExtraction],
+                                 epochs: int = 500,
+                                 batch: int = 8,
+                                 initial_lr: float = 5e-4,):
+        """Perform cross-validation on the extracted features."""
         raise NotImplementedError("Subclasses should implement this method.")
 
     def summarize_results(self, cv_results: pd.DataFrame):
@@ -872,34 +860,20 @@ def main_pipeline(
     print("\nRunning leave-one-out cross-validation...")
     MaskedMetrics.num_classes = config.num_classes
     MaskedMetrics.focal_alpha = config.focal_alpha
-    if config.k_new is None:
-        if config.leave_k_out is not None:
-            cv_results = classifier.leave_k_out_mc(
-                all_features,
-            )
-        
-        else:
-            cv_results = classifier.leave_one_out_cv(
-                all_features,
-                epochs=500,
-                batch=8,
-                initial_lr=5e-3,
-            )
-    else:
-        cv_results = classifier.add_k_new_mc_cv(
+    try:
+        cv_results = classifier.perform_cross_validation(
             all_features,
             epochs=500,
             batch=8,
             initial_lr=5e-3,
         )
+        with open(classifier.output_dir / "config.json") as f:
+            json.dump(config.__dict__, f, indent=2)
 
-    try:
-
+        print("\nPipeline complete! Results saved to:", classifier.output_dir)
         return classifier, cv_results
     except:
         pass
-    print("\nPipeline complete! Results saved to:", classifier.output_dir)
-
 
 
 class LOOSplitArtifacts:

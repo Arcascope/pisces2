@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import sys
 from typing import Dict, Optional
 import numpy as np
@@ -104,12 +105,12 @@ def plot_roc_curves(
             auc = np.trapz(tpr, fpr)
             aucs.append(auc)
 
-            # Interpolate TPR at common FPR points for averaging
-            # Handle edge case where TPR might not start at 0 or end at 1
-            fpr[0] = 0.0
-            tpr[0] = 0.0
-            fpr[-1] = 1
-            tpr[-1] = 1
+            # # Interpolate TPR at common FPR points for averaging
+            # # Handle edge case where TPR might not start at 0 or end at 1
+            # fpr[0] = 0.0
+            # tpr[0] = 0.0
+            # fpr[-1] = 1
+            # tpr[-1] = 1
 
             # Create interpolation function
             interpolated_tpr = np.interp(common_fpr, fpr, tpr)
@@ -143,7 +144,7 @@ def plot_roc_curves(
                 mean_tpr,
                 color=dataset_color,
                 linewidth=3,
-                label=f"{dataset} {average} ROC (N={len(curves)}, AUC = [{mean_auc:.3f}|{auc_arr_mean:.3f}] ± {np.std(aucs):.3f})",
+                label=f"{dataset} {average} ROC (N={len(curves)}, AUC = {mean_auc:.3f} ± {np.std(aucs):.3f})",
             )
             colors_used.append(dataset_color)
 
@@ -680,6 +681,59 @@ def plot_accelerometer_data_summary(
         plt.show()
 
     plt.close(fig)
+
+def plot_hypnogram(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    y_proba: np.ndarray | None = None,
+    threshold: float | None = None,
+    time_axis: np.ndarray | None = None,
+    class_labels: list[str] = [WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL],
+    title: str | None = None,
+    ax: plt.Axes | None = None,
+    proba_ax: plt.Axes | None = None,
+    saveto: str | Path | None = None,
+):
+    has_proba = y_proba is not None
+    if has_proba and proba_ax is None:
+        fig, (ax, proba_ax) = plt.subplots(2, 1, figsize=(15, 6), sharex=True)
+    elif ax is None:
+        fig, ax = plt.subplots(1, 1, figsize=(15, 4))
+    else:
+        fig = ax.figure
+    time_axis = (time_axis if time_axis is not None else np.arange(len(y_true)))
+    ax.step(time_axis, y_true, where="post", label="True", linewidth=2)
+    ax.step(time_axis, y_pred, where="post", label="Predicted", linewidth=2)
+    ax.set_yticks(np.arange(len(class_labels)))
+    ax.set_yticklabels(class_labels)
+    ax.set_ylim(-0.5, len(class_labels) + 0.5)
+
+    ax.set_xlabel("Time (epochs)")
+    ax.set_ylabel("Sleep Stage")
+
+    if has_proba:
+        proba_ax.plot(time_axis, y_proba, label="Predicted Probability", color="C2")
+        if threshold is not None:
+            proba_ax.axhline(
+                y=threshold, color="r", linestyle="--", label="Decision Threshold"
+            )
+        proba_ax.set_ylim(-0.05, 1.05)
+        proba_ax.set_ylabel("Sleep Probability")
+        proba_ax.set_xlabel("Time (epochs)")
+        proba_ax.legend()
+    ax.legend()
+    if title is not None:
+        fig.suptitle(title, fontsize=16, fontweight="bold")
+    plt.tight_layout()
+    if saveto is not None:
+        fig.savefig(saveto, bbox_inches="tight", dpi=300)
+        print(f"Figure saved as {saveto}")
+    else:
+        plt.show()
+    plt.close(fig)
+
+    return fig, ax, proba_ax if has_proba else None
+    
 
 
 def plot_smoothing_effects(

@@ -558,6 +558,44 @@ class SleepClassifier(plearn.LOOClassifier):
         x = layers.LayerNormalization(name=f"attn_ln")(x)
         return x
 
+    def perform_cross_validation(
+        self,
+        all_features: Dict[str, pds.MotionExtraction],
+        epochs=50,
+        batch=8,
+        initial_lr=1e-3,
+    ):
+        if self.config.k_new is not None:
+            if self.config.leave_k_out is not None:
+                return self.add_new_leave_k_out_fixed_mc(
+                    all_features,
+                    epochs=epochs,
+                    batch=batch,
+                    initial_lr=initial_lr,
+                )
+            else:
+                return self.add_k_new_mc_cv(
+                    all_features,
+                    epochs=epochs,
+                    batch=batch,
+                    initial_lr=initial_lr,
+                )
+        elif self.config.leave_k_out is not None:
+            return self.leave_k_out_mc(
+                all_features,
+                epochs=epochs,
+                batch=batch,
+                initial_lr=initial_lr,
+            )
+        else:
+            return self.leave_one_out_cv(
+                all_features,
+                epochs=epochs,
+                batch=batch,
+                initial_lr=initial_lr,
+            )
+        
+
     def add_k_new_mc_cv(
         self,
         all_features: Dict[str, pds.MotionExtraction],
@@ -1009,6 +1047,8 @@ class SleepClassifier(plearn.LOOClassifier):
                               X_test: np.ndarray,
                               y_test: np.ndarray,
                               sets_train: np.ndarray,
+                              ids_test: np.ndarray,
+                              ids_train: np.ndarray,
                               test_dataset: str,
                               training_sets: List[str],
                               testing_sets: List[str],
@@ -1116,10 +1156,10 @@ class SleepClassifier(plearn.LOOClassifier):
         else:
             y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1).numpy()
 
+        sleep_proba = 1 - y_train_pred_proba[..., WAKE_CLASS]
         if SLEEP_CLASS_TARGET_ACCS is not None:
             thresholds = np.zeros(len(SLEEP_CLASS_TARGET_ACCS), dtype=np.float32)
             # Find optimal threshold for each sleep accuracy point
-            sleep_proba = 1 - y_train_pred_proba[..., WAKE_CLASS]
             not_masked = y_train_from_test_set >= 0
             not_i = y_train_from_test_set != WAKE_CLASS
             for i in range(len(SLEEP_CLASS_TARGET_ACCS)):
@@ -1198,6 +1238,7 @@ class SleepClassifier(plearn.LOOClassifier):
             y_test=y_test,
             y_test_proba=y_test_proba,
             test_dataset=test_dataset,
+            test_ids=ids_test
         )
 
         # remove confusion matrix
@@ -1235,6 +1276,10 @@ class SleepClassifier(plearn.LOOClassifier):
     def get_csv_path(self) -> Path:
         """Get the path to the CSV file where results are saved."""
         return self.output_dir.parent / f"cv_results_{NUM_CLASSES}_stages.csv"
+    
+    def get_lko_add_n_path(self) -> Path:
+        """Get the path to the leave-k-out cross-validation results file."""
+        return self.output_dir.parent / f"lko_add_n_results_{NUM_CLASSES}_stages.csv"
     
     def get_roc_path(self) -> Path:
         """Get the path to the ROC curves file."""
@@ -1285,12 +1330,15 @@ class SleepClassifier(plearn.LOOClassifier):
     def compute_roc_data(self,
                           y_test: np.ndarray,
                           y_test_proba: np.ndarray,
-                          test_dataset: str):
+                          test_ids: np.ndarray,
+                          test_dataset: str,
+                          plot_bottom_tpr: bool = False):
         #MARK: ROC Curves
         # Now use sklearn to compute ROC curves for wake vs sleep
         # with sleep as the positive class
+        y_test_sleep_proba = (1 - y_test_proba[..., WAKE_CLASS])
+        y_test_proba_flat_sleep = y_test_sleep_proba.reshape(-1,)
         y_test_flat = y_test.reshape(-1,)
-        y_test_proba_flat_sleep = (1 - y_test_proba[..., WAKE_CLASS]).reshape(-1,)
         y_test_valid = y_test_flat >= 0  # discard -1 labels
         y_test_flat = y_test_flat[y_test_valid]
         y_test_proba_flat_sleep = y_test_proba_flat_sleep[y_test_valid]
@@ -1305,6 +1353,39 @@ class SleepClassifier(plearn.LOOClassifier):
             "thresholds": thresholds,
             "test_dataset": test_dataset,
         }
+
+        if plot_bottom_tpr:
+            # There is a threshold giving 0.0 FPR and > 0.0 TPR.
+            # This picks the largest threshold with FPR == 0.0,
+            # applies the threshold, and plots the resulting hypnogram.
+            bottom_idx = np.where(fpr == 0)[0][-1]
+            bottom_threshold = thresholds[bottom_idx]
+            bottom_tpr = tpr[bottom_idx]
+            print(f"Bottom threshold: {bottom_threshold}, TPR: {bottom_tpr}")
+            y_test_pred = (y_test_sleep_proba >= bottom_threshold).astype(int)
+            # make 3d to uniformize when there's a batch of testers
+            # if y_test_pred.ndim == 2:
+            #     y_test_pred = y_test_pred[None, ...]
+            for i in range(y_test_pred.shape[0]):
+                subject_id = test_ids[i]
+                print(f"Plotting hypnogram for {subject_id} with bottom threshold {bottom_threshold}")
+                this_y_true = y_test[i]
+                this_y_pred = y_test_pred[i]
+                this_mask = this_y_true >= 0
+                this_y_true_filt = this_y_true[this_mask]
+                this_y_pred_filt = this_y_pred[this_mask]
+                true_wakes = this_y_true_filt != WAKE_CLASS 
+                correct_pred_wakes = this_y_pred_filt[true_wakes] != WAKE_CLASS
+                this_tpr = np.mean(correct_pred_wakes)
+                plotting.plot_hypnogram(
+                    y_true=np.where(this_y_true > 0, 1, this_y_true),
+                    y_pred=y_test_pred[i],
+                    y_proba=y_test_sleep_proba[i],
+                    threshold=bottom_threshold,
+                    title=f"ID: {subject_id} Thr: {bottom_threshold} TPR: {this_tpr:.3f}",
+                    saveto=self.output_dir / f"{subject_id}_bottom_tpr_hypnogram.png",
+                )
+
 
         return roc_data
 
@@ -1404,6 +1485,8 @@ class SleepClassifier(plearn.LOOClassifier):
                     y_train=y_train,
                     X_test=X_test,
                     y_test=y_test,
+                    ids_test=np.array([test_subject]),
+                    ids_train=subject_ids[train_indices],
                     sets_train=sets_train,
                     initial_lr=initial_lr,
                     test_key=test_key_i,
@@ -1515,6 +1598,10 @@ class SleepClassifier(plearn.LOOClassifier):
         training_y = big_y_inputs[training_sel]
         training_sets_array = dataset_array[training_sel]
 
+        testing_X = big_X_inputs[testing_sel]
+        testing_y = big_y_inputs[testing_sel]
+        testing_sets_array = dataset_array[testing_sel]
+
         # Now perform leave-k-out CV
         roc_curves = {}
         self.load_csv_results(self.get_csv_path())
@@ -1524,63 +1611,176 @@ class SleepClassifier(plearn.LOOClassifier):
             with np.load(roc_path, allow_pickle=True) as data:
                 roc_curves = data['arr_0'].item()
 
-        y_pred_proba_splits = np.zeros(
-            (big_y_inputs.shape[0],
-             big_y_inputs.shape[1], 
-             NUM_CLASSES), 
-             dtype=int)
-
         cv_tqdm = tqdm(total=len(big_X_inputs), desc="Cross-validation")
 
         def make_test_key(k: int, mc_i: int) -> str:
             """Create a unique test key for the current iteration."""
-            return f"k_{k}_mc_{mc_i+1}_of_{self.config.mc_iter}"
+            return f"{self.config.tag}_lko_k_{k}_mc_{mc_i+1}_of_{self.config.mc_iter}"
         
         # MARK: MC loop
         training_n = len(training_X)
-        for mc_i in range(self.config.mc_iter):
-            cv_tqdm.set_postfix({"MC Iter": (mc_i + 1, self.config.mc_iter)})
+        if isinstance(self.config.leave_k_out, int):
+            self.config.leave_k_out = [self.config.leave_k_out]
+        for k in self.config.leave_k_out:
             # Prepare train/test split
             # Get test data
-            k_sel = np.array(random.sample(range(training_n), self.config.leave_k_out))
-            print(f"Leaving out idx {k_sel}")
-            k_train = np.array([ i for i in range(training_n) if i not in k_sel ])
-            test_subject = subject_ids[k_sel]
-            X_test: np.ndarray = training_X[k_sel]
-            y_test: np.ndarray = training_y[k_sel]
-            X_train: np.ndarray = training_X[k_train]
-            y_train: np.ndarray = training_y[k_train]
-            sets_train: np.ndarray = training_sets_array[k_train]
-            test_dataset: np.ndarray = "+".join(np.unique(sets_train))
+            for mc_i in range(self.config.mc_iter):
+                cv_tqdm.set_postfix({"MC Iter": (mc_i + 1, self.config.mc_iter)})
+                k_sel = np.array(random.sample(range(training_n), k))
+                print(f"Leaving out idx {k_sel}")
+                k_train = np.array([ i for i in range(training_n) if i not in k_sel ])
+                test_subject = subject_ids[k_sel]
+                X_test: np.ndarray = training_X[k_sel]
+                y_test: np.ndarray = training_y[k_sel]
+                X_train: np.ndarray = training_X[k_train]
+                y_train: np.ndarray = training_y[k_train]
+                sets_train: np.ndarray = training_sets_array[k_train]
+                test_dataset: np.ndarray = f"Leave {k} out" 
 
-            test_key_i = f"{make_test_key(k=self.config.leave_k_out, mc_i=mc_i)}"
+                test_key_i = f"{make_test_key(k=k, mc_i=mc_i)}"
 
-            row_data, roc_data, *_ = self._run_single_iteration(
-                X_train=X_train,
-                y_train=y_train,
-                X_test=X_test,
-                y_test=y_test,
-                sets_train=sets_train,
-                initial_lr=initial_lr,
-                test_key=test_key_i,
-                test_dataset=test_dataset,
-                training_sets=training_sets,
-                testing_sets=testing_sets,
-                epochs=epochs,
-                batch=batch,)
-            self.add_result_row(row_data)
-            print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
-            print(f"Head of ROC curve:")
-            print(f"fpr: {roc_data['fpr'][:7]}"
-                    f"\ntpr: {roc_data['tpr'][:7]}"
-                    f"\nthresholds: {roc_data['thresholds'][:7]}")
-            roc_curves[test_key_i] = roc_data
-            self.save_roc_data(roc_curves=roc_curves,
-                              save_npz=True, plot_curves=True)
+                row_data, roc_data, *_ = self._run_single_iteration(
+                    X_train=X_train,
+                    y_train=y_train,
+                    X_test=X_test,
+                    y_test=y_test,
+                    ids_test=test_subject,
+                    ids_train=subject_ids[k_train],
+                    sets_train=sets_train,
+                    initial_lr=initial_lr,
+                    test_key=test_key_i,
+                    test_dataset=test_dataset,
+                    training_sets=training_sets,
+                    testing_sets=testing_sets,
+                    epochs=epochs,
+                    batch=batch,)
+                self.add_result_row(row_data)
+                print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
+                print(f"Head of ROC curve:")
+                print(f"fpr: {roc_data['fpr'][:7]}"
+                        f"\ntpr: {roc_data['tpr'][:7]}"
+                        f"\nthresholds: {roc_data['thresholds'][:7]}")
+                roc_curves[test_key_i] = roc_data
+                self.save_roc_data(roc_curves=roc_curves,
+                                save_npz=True, plot_curves=True)
         return self.results
 
+    def add_new_leave_k_out_fixed_mc(self,
+                                     all_features: Dict[str, pds.MotionExtraction],
+                                     epochs=50,
+                                     batch=8,
+                                     initial_lr=1e-3): 
+        """Perform leave-k-out cross-validation over union of all subjects."""
+        banner = "*" * 50
+        print(banner)
+        print(f"Running leave-k-out cross-validation with k={self.config.k_new} and {self.config.mc_iter} Monte Carlo iterations.")
+        print(banner)
+        unique_keys = list(all_features.keys())
 
-            
+        subject_ids, big_X_inputs, big_y_inputs, big_time, dataset_array = self.prepare_data_arrays(all_features, unique_keys)
+
+        # save these inputs
+        np.savez_compressed(self.cache_dir / f"cv_inputs.npz",
+                            X=big_X_inputs, y=big_y_inputs, time=big_time, datasets=dataset_array,
+                            subject_ids=subject_ids)
+
+        training_sets = self.config.training_sets
+        testing_sets = self.config.testing_sets
+
+        training_sel = np.isin(dataset_array, training_sets) if training_sets else np.ones(len(dataset_array), dtype=bool)
+        testing_sel = np.isin(dataset_array, testing_sets) if testing_sets else np.ones(len(dataset_array), dtype=bool)
+
+        training_X = big_X_inputs[training_sel]
+        training_y = big_y_inputs[training_sel]
+        training_sets_array = dataset_array[training_sel]
+
+        testing_X = big_X_inputs[testing_sel]
+        testing_y = big_y_inputs[testing_sel]
+        testing_sets_array = dataset_array[testing_sel]
+
+        # Now perform leave-k-out CV
+        roc_curves = {}
+        self.load_csv_results(self.get_lko_add_n_path())
+        roc_path = self.get_roc_path()
+        if roc_path.exists():
+            print(f"Loading existing ROC curves from {roc_path}")
+            with np.load(roc_path, allow_pickle=True) as data:
+                roc_curves = data['arr_0'].item()
+
+        cv_tqdm = tqdm(total=len(big_X_inputs), desc="Cross-validation")
+
+        def make_test_key(k: int, k_mc_i: int, add_mc_i: int, added: int) -> str:
+            """Create a unique test key for the current iteration."""
+            return f"{self.config.tag}_{k}_lo_{k_mc_i+1}_of_{self.config.leave_k_out_mc_iter}_add_{added}_mc_{add_mc_i+1}_of_{self.config.mc_iter}"
+        
+        # MARK: MC loop
+        testing_n = len(testing_X)
+        if isinstance(self.config.leave_k_out, int):
+            self.config.leave_k_out = [self.config.leave_k_out]
+        for k_mc_i in self.config.leave_k_out_mc_iter:
+            for k in self.config.leave_k_out:
+                # Prepare train/test split
+                # Choose k subjects to leave out
+                test_idx = np.random.choice(
+                    range(testing_n), k, replace=False
+                )
+                test_subject = subject_ids[test_idx]
+                X_test: np.ndarray = training_X[test_idx]
+                y_test: np.ndarray = training_y[test_idx]
+                print(f"Leaving out idx N={k}  from testing set ({test_subject})")
+                idx_to_add = [ i for i in range(testing_n) if i not in test_idx ]
+                # Get test data
+                for mc_i in range(self.config.mc_iter):
+                    for add_n in range(self.config.k_new):
+                        cv_tqdm.set_postfix({"MC Iter": (mc_i + 1, self.config.mc_iter)})
+                        test_added_to_train = np.random.choice(
+                            idx_to_add, add_n, replace=False
+                        )
+                        print(f"Adding {len(test_added_to_train)} from testing set to training.")
+
+                        X_train: np.ndarray = np.concatenate(
+                            [training_X, testing_X[test_added_to_train]], axis=0
+                        )
+                        y_train: np.ndarray = np.concatenate(
+                            [training_y, testing_y[test_added_to_train]], axis=0
+                        )
+                        sets_train: np.ndarray = np.concatenate(
+                            [training_sets_array, testing_sets_array[test_added_to_train]], axis=0
+                        )
+                        ids_train: np.ndarray = np.concatenate(
+                            [subject_ids[training_sel], subject_ids[testing_sel][test_added_to_train]], axis=0
+                        )
+                        test_dataset: np.ndarray = f"{k} LO, + {add_n}" 
+
+                        test_key_i = f"{make_test_key(k=k, k_mc_i=k_mc_i, add_mc_i=mc_i, added=add_n)}"
+
+                        row_data, roc_data, *_ = self._run_single_iteration(
+                            X_train=X_train,
+                            y_train=y_train,
+                            X_test=X_test,
+                            y_test=y_test,
+                            ids_test=test_subject,
+                            ids_train=ids_train,
+                            sets_train=sets_train,
+                            initial_lr=initial_lr,
+                            test_key=test_key_i,
+                            test_dataset=test_dataset,
+                            training_sets=training_sets,
+                            testing_sets=testing_sets,
+                            epochs=epochs,
+                            batch=batch,)
+                        self.add_result_row(row_data)
+                        print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
+                        print(f"Head of ROC curve:")
+                        print(f"fpr: {roc_data['fpr'][:7]}"
+                                f"\ntpr: {roc_data['tpr'][:7]}"
+                                f"\nthresholds: {roc_data['thresholds'][:7]}")
+                        roc_curves[test_key_i] = roc_data
+                        self.save_roc_data(roc_curves=roc_curves,
+                                        save_npz=True, plot_curves=True)
+
+        # return the CSV
+        return self.results
 
     def prepare_data_arrays(self, all_features, unique_keys):
         plearn.MaskedMetrics.num_classes = NUM_CLASSES
@@ -1778,16 +1978,19 @@ if __name__ == "__main__":
         filters_multiplier=2,  # Filters multiplier for each layer
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
-        training_sets=["walch_et_al"],
+        # training_sets=["walch_et_al"],
+        training_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
         # testing_sets=["walch_et_al", "dreamt"],
         # training_sets=["walch_et_al"],
         # testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
-        testing_sets=["walch_et_al"],  # Datasets to use for testing
+        testing_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
         # k_new=[0, 1, 2, 5, 10, 20, -1],
         # k_new=[34],
-        leave_k_out=2,
+        # leave_k_out=list(range(7, 20, 2)),
+        leave_k_out=[10, 20],
         mc_iter=31,
         feature_cache_dir=results_base_dir / "feature_cache",
+        tag=f"{int(start_time)}"  # provide a uniqueness tag for the run
     )
     # classifier, results, summary | None
     _ = plearn.run_multi_dataset_analysis(
