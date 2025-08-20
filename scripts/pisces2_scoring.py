@@ -1718,9 +1718,7 @@ class SleepClassifier(plearn.LOOClassifier):
         testing_n = len(testing_X)
         if isinstance(self.config.leave_k_out, int):
             self.config.leave_k_out = [self.config.leave_k_out]
-        if isinstance(self.config.leave_k_out_mc_iter, int):
-            self.config.leave_k_out_mc_iter = [self.config.leave_k_out_mc_iter]
-        for k_mc_i in self.config.leave_k_out_mc_iter:
+        for k_mc_i in range(self.config.leave_k_out_mc_iter):
             for k in self.config.leave_k_out:
                 # Prepare train/test split
                 # Choose k subjects to leave out
@@ -1735,6 +1733,9 @@ class SleepClassifier(plearn.LOOClassifier):
                 # Get test data
                 for mc_i in range(self.config.mc_iter):
                     for add_n in self.config.k_new:
+                        if add_n < 0:
+                            # allow for specifying how many to leave out with negative numbers
+                            add_n = testing_n - add_n
                         cv_tqdm.set_postfix({"MC Iter": (mc_i + 1, self.config.mc_iter)})
                         test_added_to_train = np.random.choice(
                             idx_to_add, add_n, replace=False
