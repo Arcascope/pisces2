@@ -208,18 +208,18 @@ class SleepClassifier(plearn.LOOClassifier):
         # Find maximum number of sequences
         max_y_len = max([y.shape[0] for y in all_y_sequences])
         max_X_len = max([x.shape[0] for x in all_X_sequences])
-        # max_y_len = min(
-        #     int(
-        #         2 ** np.ceil(np.log2(max_y_len))
-        #     ),  # Round up to nearest power of 2
-        #     MAX_INPUT_LEN
-        # )
-        # max_X_len = min(
-        #     int(
-        #         2 ** np.ceil(np.log2(max_X_len))
-        #     ),  # Round up to nearest power of 2
-        #     MAX_INPUT_LEN
-        # )
+        max_y_len = min(
+            int(
+                2 ** np.ceil(np.log2(max_y_len))
+            ),  # Round up to nearest power of 2
+            MAX_INPUT_LEN
+        )
+        max_X_len = min(
+            int(
+                2 ** np.ceil(np.log2(max_X_len))
+            ),  # Round up to nearest power of 2
+            MAX_INPUT_LEN
+        )
 
         big_X_inputs: np.ndarray
         big_y_inputs: np.ndarray
@@ -1263,6 +1263,7 @@ class SleepClassifier(plearn.LOOClassifier):
     
     def save_roc_data(self,
                      roc_curves: Dict[str, np.ndarray | float],
+                     title: str | None = None,
                      save_npz: bool = True,
                      plot_curves: bool = True) -> Dict[str, np.ndarray | float]:
         """Add ROC data to the existing dictionary and optionally save it."""
@@ -1282,7 +1283,7 @@ class SleepClassifier(plearn.LOOClassifier):
             fig, ax = plotting.plot_roc_curves(
                 roc_curves,
                 figsize=(20, 10),
-                title="ROC Curves",
+                title=title or "ROC Curves",
                 dataset_pretty_names=DATA_SET_PRETTY_NAMES,
                 mean_curves_only=True,
                 add_ci_shading=False
@@ -1698,6 +1699,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     range(testing_n), k, replace=False
                 )
                 test_subject = testing_ids[test_idx]
+                test_set_names = testing_sets_array[test_idx]
                 X_test: np.ndarray = testing_X[test_idx]
                 y_test: np.ndarray = testing_y[test_idx]
                 idx_to_add = [ i for i in range(testing_n) if i not in test_idx ]
@@ -1711,8 +1713,8 @@ class SleepClassifier(plearn.LOOClassifier):
                         test_added_to_train = np.random.choice(
                             idx_to_add, add_n, replace=False
                         )
-                        print(f"Leaving out k={k} from testing set ({test_subject})")
-                        print(f"Adding N={len(test_added_to_train)} from testing set to training.")
+                        print(f"Leaving out k={k} from testing set  for scoring. {test_subject}")
+                        print(f"Adding N={len(test_added_to_train)} from remaining testing set to training.")
 
                         X_train: np.ndarray = np.concatenate(
                             [training_X, testing_X[test_added_to_train]], axis=0
@@ -1755,6 +1757,7 @@ class SleepClassifier(plearn.LOOClassifier):
                         #         f"\nthresholds: {roc_data['thresholds'][:7]}")
                         roc_curves[test_key_i] = roc_data
                         self.save_roc_data(roc_curves=roc_curves,
+                                        title=f"{'+'.join(np.unique(test_set_names).tolist())} ROC Curves",
                                         save_npz=True, plot_curves=True)
 
         # return the CSV
@@ -1961,10 +1964,10 @@ if __name__ == "__main__":
         training_sets=["walch_et_al"],  # Datasets to use for testing
         # testing_sets=["hf_disordered"],  # Datasets to use for testing
         testing_sets=['dreamt'],
-        k_new=[0, 1, 2, 5, 10, 20],
+        k_new=[0, 1, 2],
         leave_k_out=lko,
-        leave_k_out_mc_iter=5,
-        mc_iter=3,
+        leave_k_out_mc_iter=20,
+        mc_iter=1,
         feature_cache_dir=results_base_dir / "feature_cache",
         tag=f"{int(start_time)}"  # provide a uniqueness tag for the run
     )

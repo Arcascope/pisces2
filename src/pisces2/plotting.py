@@ -144,7 +144,7 @@ def plot_roc_curves(
                 mean_tpr,
                 color=dataset_color,
                 linewidth=3,
-                label=f"{dataset} {average} ROC (N={len(curves)}, AUC = {mean_auc:.3f} ± {np.std(aucs):.3f})",
+                label=f"{dataset} {average} ROC (N={len(curves)}, AUC = {mean_auc:.3f} ± {1.96 * np.std(aucs):.3f})",
             )
             colors_used.append(dataset_color)
 
