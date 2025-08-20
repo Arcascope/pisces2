@@ -47,7 +47,7 @@ class MaskedMetrics:
         return class_accuracy
 
     @staticmethod
-    @tf.function(reduce_retracing=True)
+    # @tf.function(reduce_retracing=True)
     def masked_accuracy(y_true, y_pred_logits):
         """Compute accuracy ignoring -1 labels."""
         if MaskedMetrics.num_classes == 1:
@@ -82,7 +82,7 @@ class MaskedMetrics:
         return accuracy
 
     @staticmethod
-    @tf.function(reduce_retracing=True)
+    # @tf.function(reduce_retracing=True)
     def masked_focal_loss(y_true, y_pred_logits):
         """Focal loss ignoring -1 labels."""
         if MaskedMetrics.num_classes == 1:
@@ -176,7 +176,7 @@ class MaskedMetrics:
             return mean_loss
         
     @staticmethod
-    @tf.function(reduce_retracing=True)
+    # @tf.function(reduce_retracing=True)
     def masked_total_sleep_time(y_wake_sleep: np.ndarray,
                                 sleep_class_label: int = SLEEP_CLASS_LABEL,
                                 mask_value: int = -1,
@@ -194,7 +194,7 @@ class MaskedMetrics:
         return total_sleep_time * MaskedMetrics.psg_dt_minues  # convert to minutes
     
     @staticmethod
-    @tf.function(reduce_retracing=True) 
+    # @tf.function(reduce_retracing=True) 
     def masked_tst_error(y_true: np.ndarray,
                          y_pred: np.ndarray,
                          sleep_class_label: int = SLEEP_CLASS_LABEL,

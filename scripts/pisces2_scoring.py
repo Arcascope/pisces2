@@ -9,8 +9,8 @@ import pickle
 from typing import Callable, Dict, List, Tuple
 
 import tensorflow as tf
-# tf.data.experimental.enable_debug_mode()
-# tf.config.run_functions_eagerly(True)  # Disable ALL tf.function compilation
+tf.data.experimental.enable_debug_mode()
+tf.config.run_functions_eagerly(True)  # Disable ALL tf.function compilation
 import keras
 from keras import layers
 
@@ -36,6 +36,8 @@ BASE_DILATION = 2  # Base dilation rate for Conv1D layers
 BALANCE_WEIGHTS = False
 ALPHA_TUNING = False
 NUM_CLASSES = 4
+
+MAX_INPUT_LEN = 2048
 
 
 # Global configuration
@@ -206,12 +208,18 @@ class SleepClassifier(plearn.LOOClassifier):
         # Find maximum number of sequences
         max_y_len = max([y.shape[0] for y in all_y_sequences])
         max_X_len = max([x.shape[0] for x in all_X_sequences])
-        max_y_len = int(
-            2 ** np.ceil(np.log2(max_y_len))
-        )  # Round up to nearest power of 2
-        max_X_len = int(
-            2 ** np.ceil(np.log2(max_X_len))
-        )  # Round up to nearest power of 2
+        max_y_len = min(
+            int(
+                2 ** np.ceil(np.log2(max_y_len))
+            ),  # Round up to nearest power of 2
+            MAX_INPUT_LEN
+        )
+        max_X_len = min(
+            int(
+                2 ** np.ceil(np.log2(max_X_len))
+            ),  # Round up to nearest power of 2
+            MAX_INPUT_LEN
+        )
 
         big_X_inputs: np.ndarray
         big_y_inputs: np.ndarray
@@ -238,6 +246,10 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # Fill arrays with actual data
         for i, (X_seq, y_seq) in enumerate(zip(all_X_sequences, all_y_sequences)):
+            if X_seq.shape[0] > max_X_len:
+                X_seq = X_seq[:max_X_len]
+            if y_seq.shape[0] > max_y_len:
+                y_seq = y_seq[:max_y_len]
             # pad with zeros before + after
             pad_before = (max_X_len - X_seq.shape[0]) // 2
             pad_after = max_X_len - X_seq.shape[0] - pad_before
@@ -1096,7 +1108,7 @@ class SleepClassifier(plearn.LOOClassifier):
         else:
             X_train_from_test_set = X_train
             y_train_from_test_set = y_train
-        y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
+        y_train_pred_logits = model(X_train_from_test_set, training=False)
         outputs_1d = y_train_pred_logits.shape[-1] == 1
         if outputs_1d:
             y_train_pred_logits = y_train_pred_logits[
@@ -1914,8 +1926,8 @@ if __name__ == "__main__":
     results_base_dir = pisces_dir / "results" / "mc_iter"
     dataset_configs = [
         ("walch_et_al", pisces_dir / "data/walch_et_al"),
-        ("hf_disordered", pisces_dir / "data/hf_disordered"),
-        # ("dreamt", pisces_dir / "data/dreamt"),
+        # ("hf_disordered", pisces_dir / "data/hf_disordered"),
+        ("dreamt", pisces_dir / "data/dreamt"),
     ]
 
     # Optional: Specify which subjects to use from each dataset
@@ -1948,7 +1960,7 @@ if __name__ == "__main__":
         # training_sets=["walch_et_al"],
         training_sets=["walch_et_al"],  # Datasets to use for testing
         # testing_sets=["hf_disordered"],  # Datasets to use for testing
-        testing_sets=['dreamt']
+        testing_sets=['dreamt'],
         k_new=[10, 20],
         leave_k_out=lko,
         leave_k_out_mc_iter=7,
