@@ -1252,7 +1252,6 @@ class SleepClassifier(plearn.LOOClassifier):
         if csv_path.exists():
             self.results = pd.read_csv(csv_path)
             return
-        
 
         self.results = None
     
@@ -1260,7 +1259,8 @@ class SleepClassifier(plearn.LOOClassifier):
                        row_data: Dict[str, float | int | str],
                        save_csv: bool = True):
         if self.results is None:
-            self.results = pd.DataFrame(row_data)
+            print(f"Setting up new results table. First row: {row_data}")
+            self.results = pd.DataFrame(row_data, index=[0])
         else:
             self.results.loc[len(self.results)] = row_data
         if save_csv:
