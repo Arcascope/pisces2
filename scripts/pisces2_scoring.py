@@ -208,18 +208,18 @@ class SleepClassifier(plearn.LOOClassifier):
         # Find maximum number of sequences
         max_y_len = max([y.shape[0] for y in all_y_sequences])
         max_X_len = max([x.shape[0] for x in all_X_sequences])
-        max_y_len = min(
-            int(
-                2 ** np.ceil(np.log2(max_y_len))
-            ),  # Round up to nearest power of 2
-            MAX_INPUT_LEN
-        )
-        max_X_len = min(
-            int(
-                2 ** np.ceil(np.log2(max_X_len))
-            ),  # Round up to nearest power of 2
-            MAX_INPUT_LEN
-        )
+        # max_y_len = min(
+        #     int(
+        #         2 ** np.ceil(np.log2(max_y_len))
+        #     ),  # Round up to nearest power of 2
+        #     MAX_INPUT_LEN
+        # )
+        # max_X_len = min(
+        #     int(
+        #         2 ** np.ceil(np.log2(max_X_len))
+        #     ),  # Round up to nearest power of 2
+        #     MAX_INPUT_LEN
+        # )
 
         big_X_inputs: np.ndarray
         big_y_inputs: np.ndarray
@@ -1961,10 +1961,10 @@ if __name__ == "__main__":
         training_sets=["walch_et_al"],  # Datasets to use for testing
         # testing_sets=["hf_disordered"],  # Datasets to use for testing
         testing_sets=['dreamt'],
-        k_new=[10, 20],
+        k_new=[0, 1, 2, 5, 10, 20],
         leave_k_out=lko,
-        leave_k_out_mc_iter=7,
-        mc_iter=1,
+        leave_k_out_mc_iter=5,
+        mc_iter=3,
         feature_cache_dir=results_base_dir / "feature_cache",
         tag=f"{int(start_time)}"  # provide a uniqueness tag for the run
     )
