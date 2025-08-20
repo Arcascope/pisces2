@@ -1697,6 +1697,7 @@ class SleepClassifier(plearn.LOOClassifier):
         testing_X = big_X_inputs[testing_sel]
         testing_y = big_y_inputs[testing_sel]
         testing_sets_array = dataset_array[testing_sel]
+        testing_ids = subject_ids[testing_sel]
 
         # Now perform leave-k-out CV
         roc_curves = {}
@@ -1726,9 +1727,9 @@ class SleepClassifier(plearn.LOOClassifier):
                 test_idx = np.random.choice(
                     range(testing_n), k, replace=False
                 )
-                test_subject = subject_ids[test_idx]
-                X_test: np.ndarray = training_X[test_idx]
-                y_test: np.ndarray = training_y[test_idx]
+                test_subject = testing_ids[test_idx]
+                X_test: np.ndarray = testing_X[test_idx]
+                y_test: np.ndarray = testing_y[test_idx]
                 print(f"Leaving out idx N={k}  from testing set ({test_subject})")
                 idx_to_add = [ i for i in range(testing_n) if i not in test_idx ]
                 # Get test data
