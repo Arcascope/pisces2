@@ -867,13 +867,16 @@ def main_pipeline(
             batch=8,
             initial_lr=5e-3,
         )
-        with open(classifier.output_dir / "config.json") as f:
-            json.dump(config.__dict__, f, indent=2)
+        try:
+            with open(classifier.output_dir / "config.json") as f:
+                json.dump(config.__dict__, f, indent=2)
+        except Exception as e:
+            print(f"Failed to save config: {e}")
 
         print("\nPipeline complete! Results saved to:", classifier.output_dir)
         return classifier, cv_results
-    except:
-        pass
+    except Exception as e:
+        raise e
 
 
 class LOOSplitArtifacts:
