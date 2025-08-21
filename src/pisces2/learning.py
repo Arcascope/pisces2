@@ -708,11 +708,11 @@ def argmax_with_wake_preference(
 class LOOClassifierConfig:
     """Configuration for LOOClassifier."""
     num_classes: int  # Number of classes
-    epochs: int = 50
-    batch: int = 8
     feature_cache_dir: Path  # Preprocessed features are saved in here.
     focal_alpha: List[float]  # Focal loss alpha values
     sleep_class_label: int  # Label for sleep class
+    epochs: int = 50
+    batch: int = 8
     kernel_width: int = 61  # Default kernel width
     base_filters: int = 4  # Base number of filters
     base_dilation: int = 2  # Base dilation factor

@@ -21,6 +21,14 @@ sns.set_palette("colorblind")
 # increase the font size for plots
 plt.rcParams.update({"font.size": 20})
 
+
+def add_subplot_title(ax: plt.Axes, title: str, fontsize: int):
+    """
+    Add a title to the subplot with a specific font size.
+    """
+    ax.set_title(title, fontsize=fontsize, fontweight="bold", loc="left", pad=20)
+
+
 def plot_roc_curves(
     roc_curves,
     figsize=(10, 8),
@@ -984,10 +992,10 @@ def plot_smoothing_effects(
 def plot_subject_results(
     subject_id,
     accel_df: pd.DataFrame | None,
-    features: np.ndarray,
+    features: np.ndarray | None,
     feature_times: np.ndarray,
-    y_pred_prob: np.ndarray,
-    true_psg: np.ndarray,
+    y_pred_prob: np.ndarray | None,
+    true_psg: np.ndarray | None,
     num_classes: int,
     class_names: list,
     y_pred_class: np.ndarray = None,
@@ -1000,11 +1008,27 @@ def plot_subject_results(
     current_dir = os.path.dirname(os.path.abspath(__file__))
     if current_dir not in sys.path:
         sys.path.insert(0, current_dir)
+    
+    has_accel_df = accel_df is not None and not accel_df.empty
+    has_features = features is not None and features.size > 0
+    has_y_pred_prob = y_pred_prob is not None and len(y_pred_prob) > 0
+    has_true_psg = true_psg is not None and len(true_psg) > 0
+    has_y_pred_class = y_pred_class is not None
+    has_threshold = optimal_threshold is not None
 
-    n_plots = 5 if num_classes > 2 else 4
+    named_plots = []
+    if has_accel_df:
+        named_plots.append("accel_df")
+    if has_features:
+        named_plots += ["breathing_rate", "heart_rate", "frequency_sum"]
+
+    n_plots = 5
     if accel_df is not None:
         n_plots += 1 # Accelerometer data plot
     fig, axes = plt.subplots(n_plots, 1, figsize=(15, 2.5 * n_plots), sharex=True)
+    fig, axes = plt.subplot_mosaic(
+        mosaic=[]
+    )
 
     # we can subtract 1 from each index when no accelerometer, to shift all the plots up
     idx_adj = 0 if accel_df is not None else 1

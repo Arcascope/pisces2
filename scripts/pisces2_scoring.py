@@ -87,8 +87,8 @@ CLASS_WEIGHTS = {
 SLEEP_CLASS_TARGET_ACCS = [0.95]
 
 DATA_SET_PRETTY_NAMES = {
-    "walch_et_al": "Healthy population",
-    "hf_disordered": "Clinical population",
+    "walch_et_al": "Healthy",
+    "hf_disordered": "Clinical",
     "dreamt": "DREAMT",
 }
 
@@ -110,6 +110,37 @@ ACC_G = {
     "dreamt": 1 / 64,  # g factor for Dreamt dataset
 }
 
+def nuke_memory(threshold_gb=20):
+    """Force cleanup if memory usage exceeds threshold."""
+    import psutil
+    import gc
+    
+    process = psutil.Process()
+    mem_gb = process.memory_info().rss / 1e9
+    
+    if mem_gb > threshold_gb:
+        print(f"Memory usage {mem_gb:.1f}GB exceeds threshold, forcing cleanup...")
+        
+        # Clear all TensorFlow state
+        tf.keras.backend.clear_session()
+        
+        # Force garbage collection
+        for _ in range(3):
+            gc.collect()
+        
+        # Optional: restart TensorFlow
+        # This is drastic but effective
+        import sys
+        tf_modules = [m for m in sys.modules if 'tensorflow' in m]
+        for m in tf_modules:
+            del sys.modules[m]
+        
+        # Re-import
+        import tensorflow as tf
+        tf.config.run_functions_eagerly(True)
+        
+        return True
+    return False
 
 def get_base_freq(data_set_name):
     for key in BASE_FREQUENCY:
@@ -1002,7 +1033,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 results.append(row_data)
                 self.print_memory_usage()
 
-                putils.nuke_memory(threshold_gb=20)
+                nuke_memory(threshold_gb=50)
 
         # Print summary of model architecture
         summary_model.summary()
@@ -1211,7 +1242,7 @@ class SleepClassifier(plearn.LOOClassifier):
         if "confusion_matrix" in row_data:
             row_data.pop("confusion_matrix")
         self.print_memory_usage()
-        putils.nuke_memory(threshold_gb=20)
+        nuke_memory(threshold_gb=50)
         
         return row_data, roc_data, y_pred_prob, y_pred_class
     
@@ -1391,6 +1422,8 @@ class SleepClassifier(plearn.LOOClassifier):
             with np.load(roc_path, allow_pickle=True) as data:
                 roc_curves = data['arr_0'].item()
         
+        plot_dir = self.output_dir / "hypnograms"
+        os.makedirs(plot_dir, exist_ok=True)
         y_pred_proba_splits = np.zeros(
             (big_y_inputs.shape[0],
              big_y_inputs.shape[1], 
@@ -1433,31 +1466,50 @@ class SleepClassifier(plearn.LOOClassifier):
                 if test_key_i in roc_curves:
                     print(f"Skipping {test_key_i} as it's already been computed.")
                     continue
-                row_data, roc_data, y_pred_prob, y_pred_class = self._run_single_iteration(
-                    X_train=X_train,
-                    y_train=y_train,
-                    X_test=X_test,
-                    y_test=y_test,
-                    ids_test=np.array([test_subject]),
-                    ids_train=subject_ids[train_indices],
-                    sets_train=sets_train,
-                    initial_lr=initial_lr,
-                    test_key=test_key_i,
-                    test_dataset=test_dataset,
-                    training_sets=training_sets,
-                    testing_sets=testing_sets,
-                    epochs=self.config.epochs,
-                    batch=self.config.batch,
+                plot_save_path = plot_dir / f"{test_key}_results.png"
+                plotting.plot_subject_results(
+                    subject_id=test_subject,
+                    accel_df=None,  # comment out for now, it's not aligned with the time-centered features
+                    features=X_test,
+                    # trim the data to test_features;
+                    # this might do nothing, or it
+                    # might cut off the padding added
+                    # to the end of this subject.
+                    feature_times=big_time[: len(X_test)],
+                    y_pred_prob=np.zeros((len(X_test), 4)),#y_pred_prob[: len(X_test)],
+                    true_psg=y_test[: len(X_test)],
+                    y_pred_class=np.zeros(len(X_test)),
+                    num_classes=NUM_CLASSES,
+                    class_names=CLASS_NAMES,
+                    save_path=plot_save_path,
+                    dataset_name=test_dataset,
                 )
-                y_pred_proba_splits[i] = y_pred_prob
+                continue
+                # row_data, roc_data, y_pred_prob, y_pred_class = self._run_single_iteration(
+                #     X_train=X_train,
+                #     y_train=y_train,
+                #     X_test=X_test,
+                #     y_test=y_test,
+                #     ids_test=np.array([test_subject]),
+                #     ids_train=subject_ids[train_indices],
+                #     sets_train=sets_train,
+                #     initial_lr=initial_lr,
+                #     test_key=test_key_i,
+                #     test_dataset=test_dataset,
+                #     training_sets=training_sets,
+                #     testing_sets=testing_sets,
+                #     epochs=self.config.epochs,
+                #     batch=self.config.batch,
+                # )
+                # y_pred_proba_splits[i] = y_pred_prob
 
-                row_data = {
-                    **row_data,
-                    "mc_iter": mc_i + 1,
-                    "subject_id": test_subject,
-                }
+                # row_data = {
+                #     **row_data,
+                #     "mc_iter": mc_i + 1,
+                #     "subject_id": test_subject,
+                # }
 
-                self.add_result_row(row_data)
+                # self.add_result_row(row_data)
 
                 # Optional: print memory usage
                 if i % 2 == 0:
@@ -1470,9 +1522,6 @@ class SleepClassifier(plearn.LOOClassifier):
                 if mc_i == 0:
                     # Plot results
                     test_features = X_test
-                    plot_dir = self.output_dir / "hypnograms"
-                    os.makedirs(plot_dir, exist_ok=True)
-                    plot_save_path = plot_dir / f"{test_key}_results.png"
                     y_pred_prob = y_pred_prob[0] if y_pred_prob.shape[0] == 1 else y_pred_prob
                     if NUM_CLASSES <= 2:
                         y_pred_prob = y_pred_prob[
@@ -1967,9 +2016,9 @@ if __name__ == "__main__":
         # testing_sets=["hf_disordered"],  # Datasets to use for testing
         testing_sets=['dreamt'],
         # k_new=[5, 10],
-        # k_new=[0, 1, 2, 5, 10, 20],
-        # leave_k_out=lko,
-        # leave_k_out_mc_iter=30,
+        k_new=[5, 10, 20],
+        leave_k_out=lko,
+        leave_k_out_mc_iter=15,
         # mc_iter=1,
         feature_cache_dir=results_base_dir / "feature_cache",
         tag=f"{int(start_time)}"  # provide a uniqueness tag for the run
@@ -1979,8 +2028,8 @@ if __name__ == "__main__":
         dataset_configs,
         SleepClassifier,
         dataset_ignore_ids=dataset_ignore_ids,
-        # results_base_dir=add_k_dir,
-        results_base_dir=results_base_dir,
+        results_base_dir=add_k_dir,
+        # results_base_dir=results_base_dir,
         force_retrain=False,
         config=classifier_config,
     )
