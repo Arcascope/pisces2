@@ -1980,7 +1980,7 @@ if __name__ == "__main__":
     dataset_configs = [
         ("walch_et_al", pisces_dir / "data/walch_et_al"),
         # ("hf_disordered", pisces_dir / "data/hf_disordered"),
-        ("dreamt", pisces_dir / "data/dreamt"),
+        # ("dreamt", pisces_dir / "data/dreamt"),
     ]
 
     # Optional: Specify which subjects to use from each dataset
@@ -1998,7 +1998,12 @@ if __name__ == "__main__":
     import time
     start_time = time.time()
     add_k_dir = results_base_dir / "add_k"
-    lko = 3
+    lko = 1
+    WALCH_TOTAL = 28
+    WALCH_LEFT = WALCH_TOTAL - lko
+    WALCH_K_NEW = [20, 25]
+    if WALCH_LEFT > 0:
+        WALCH_K_NEW = WALCH_K_NEW + [WALCH_LEFT]
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=NUM_CLASSES,
         epochs=1,
@@ -2011,14 +2016,14 @@ if __name__ == "__main__":
         filters_multiplier=2,  # Filters multiplier for each layer
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
-        # training_sets=["walch_et_al"],
-        training_sets=["walch_et_al"],  # Datasets to use for testing
+        training_sets=[],
+        # training_sets=["walch_et_al"],  # Datasets to use for testing
         # testing_sets=["hf_disordered"],  # Datasets to use for testing
-        testing_sets=['dreamt'],
-        # k_new=[5, 10],
-        k_new=[5, 10, 20],
+        testing_sets=["walch_et_al"],
+        # testing_sets=['dreamt'],
+        k_new=WALCH_K_NEW,
         leave_k_out=lko,
-        leave_k_out_mc_iter=15,
+        leave_k_out_mc_iter=51,
         # mc_iter=1,
         feature_cache_dir=results_base_dir / "feature_cache",
         tag=f"{int(start_time)}"  # provide a uniqueness tag for the run
