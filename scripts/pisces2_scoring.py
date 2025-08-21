@@ -35,7 +35,7 @@ BASE_DILATION = 2  # Base dilation rate for Conv1D layers
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
 ALPHA_TUNING = False
-NUM_CLASSES = 4
+NUM_CLASSES = 2
 
 MAX_INPUT_LEN = 2048
 
@@ -1429,6 +1429,15 @@ class SleepClassifier(plearn.LOOClassifier):
              big_y_inputs.shape[1], 
              NUM_CLASSES), 
              dtype=int)
+        training_metrics = [plearn.MaskedMetrics.masked_accuracy]
+        if NUM_CLASSES > 1:
+            # Add per-class accuracy metrics for multi-class
+            for idx in range(NUM_CLASSES):
+                training_metrics.append(
+                    plearn.MaskedMetrics.get_class_accuracy(
+                        idx, class_name=CLASS_NAMES[idx]
+                    )
+                )
         
         cv_tqdm = tqdm(total=len(big_X_inputs), desc="Cross-validation")
         # MARK: LOO Split for loop
@@ -1467,49 +1476,51 @@ class SleepClassifier(plearn.LOOClassifier):
                     print(f"Skipping {test_key_i} as it's already been computed.")
                     continue
                 plot_save_path = plot_dir / f"{test_key}_results.png"
-                plotting.plot_subject_results(
-                    subject_id=test_subject,
-                    accel_df=None,  # comment out for now, it's not aligned with the time-centered features
-                    features=X_test,
-                    # trim the data to test_features;
-                    # this might do nothing, or it
-                    # might cut off the padding added
-                    # to the end of this subject.
-                    feature_times=big_time[: len(X_test)],
-                    y_pred_prob=np.zeros((len(X_test), 4)),#y_pred_prob[: len(X_test)],
-                    true_psg=y_test[: len(X_test)],
-                    y_pred_class=np.zeros(len(X_test)),
-                    num_classes=NUM_CLASSES,
-                    class_names=CLASS_NAMES,
-                    save_path=plot_save_path,
-                    dataset_name=test_dataset,
-                )
-                continue
-                # row_data, roc_data, y_pred_prob, y_pred_class = self._run_single_iteration(
-                #     X_train=X_train,
-                #     y_train=y_train,
-                #     X_test=X_test,
-                #     y_test=y_test,
-                #     ids_test=np.array([test_subject]),
-                #     ids_train=subject_ids[train_indices],
-                #     sets_train=sets_train,
-                #     initial_lr=initial_lr,
-                #     test_key=test_key_i,
-                #     test_dataset=test_dataset,
-                #     training_sets=training_sets,
-                #     testing_sets=testing_sets,
-                #     epochs=self.config.epochs,
-                #     batch=self.config.batch,
+                # plotting.plot_subject_results(
+                #     subject_id=test_subject,
+                #     accel_df=None,  # comment out for now, it's not aligned with the time-centered features
+                #     features=X_test,
+                #     # trim the data to test_features;
+                #     # this might do nothing, or it
+                #     # might cut off the padding added
+                #     # to the end of this subject.
+                #     feature_times=big_time[: len(X_test)],
+                #     y_pred_prob=np.zeros((len(X_test), 4)),#y_pred_prob[: len(X_test)],
+                #     true_psg=y_test[: len(X_test)],
+                #     y_pred_class=np.zeros(len(X_test)),
+                #     num_classes=NUM_CLASSES,
+                #     class_names=CLASS_NAMES,
+                #     save_path=plot_save_path,
+                #     dataset_name=test_dataset,
                 # )
-                # y_pred_proba_splits[i] = y_pred_prob
+                # continue
+                row_data, roc_data, y_pred_prob, y_pred_class = self._run_single_iteration(
+                    X_train=X_train,
+                    y_train=y_train,
+                    X_test=X_test,
+                    y_test=y_test,
+                    training_metrics=training_metrics,
+                    loss=plearn.MaskedMetrics.masked_focal_loss,
+                    ids_test=np.array([test_subject]),
+                    ids_train=subject_ids[train_indices],
+                    sets_train=sets_train,
+                    initial_lr=initial_lr,
+                    test_key=test_key_i,
+                    test_dataset=test_dataset,
+                    training_sets=training_sets,
+                    testing_sets=testing_sets,
+                    epochs=self.config.epochs,
+                    batch=self.config.batch,
+                )
+                y_pred_proba_splits[i] = y_pred_prob
 
-                # row_data = {
-                #     **row_data,
-                #     "mc_iter": mc_i + 1,
-                #     "subject_id": test_subject,
-                # }
+                row_data = {
+                    **row_data,
+                    "mc_iter": mc_i + 1,
+                    "subject_id": test_subject,
+                }
 
-                # self.add_result_row(row_data)
+                self.add_result_row(row_data)
 
                 # Optional: print memory usage
                 if i % 2 == 0:
@@ -2016,14 +2027,13 @@ if __name__ == "__main__":
         filters_multiplier=2,  # Filters multiplier for each layer
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
-        training_sets=[],
-        # training_sets=["walch_et_al"],  # Datasets to use for testing
+        training_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
         # testing_sets=["hf_disordered"],  # Datasets to use for testing
-        testing_sets=["walch_et_al"],
+        testing_sets=["walch_et_al", "hf_disordered"],
         # testing_sets=['dreamt'],
-        k_new=WALCH_K_NEW,
-        leave_k_out=lko,
-        leave_k_out_mc_iter=51,
+        # k_new=WALCH_K_NEW,
+        # leave_k_out=lko,
+        leave_k_out_mc_iter=31,
         # mc_iter=1,
         feature_cache_dir=results_base_dir / "feature_cache",
         tag=f"{int(start_time)}"  # provide a uniqueness tag for the run
