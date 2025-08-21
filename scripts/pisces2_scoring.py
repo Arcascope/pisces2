@@ -89,6 +89,7 @@ SLEEP_CLASS_TARGET_ACCS = [0.95]
 DATA_SET_PRETTY_NAMES = {
     "walch_et_al": "Healthy population",
     "hf_disordered": "Clinical population",
+    "dreamt": "DREAMT",
 }
 
 BASE_FREQUENCY = {
@@ -1445,8 +1446,8 @@ class SleepClassifier(plearn.LOOClassifier):
                     test_dataset=test_dataset,
                     training_sets=training_sets,
                     testing_sets=testing_sets,
-                    epochs=epochs,
-                    batch=batch,
+                    epochs=self.config.epochs,
+                    batch=self.config.batch,
                 )
                 y_pred_proba_splits[i] = y_pred_prob
 
@@ -1616,8 +1617,8 @@ class SleepClassifier(plearn.LOOClassifier):
                     test_dataset=test_dataset,
                     training_sets=training_sets,
                     testing_sets=testing_sets,
-                    epochs=epochs,
-                    batch=batch,)
+                    epochs=self.config.epochs,
+                    batch=self.config.batch,)
                 self.add_result_row(row_data)
                 print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
                 # print(f"Head of ROC curve:")
@@ -1747,8 +1748,8 @@ class SleepClassifier(plearn.LOOClassifier):
                             test_dataset=test_dataset,
                             training_sets=training_sets,
                             testing_sets=testing_sets,
-                            epochs=epochs,
-                            batch=batch,)
+                            epochs=self.config.epochs,
+                            batch=self.config.batch,)
                         self.add_result_row(row_data)
                         print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
                         # print(f"Head of ROC curve:")
@@ -1757,7 +1758,7 @@ class SleepClassifier(plearn.LOOClassifier):
                         #         f"\nthresholds: {roc_data['thresholds'][:7]}")
                         roc_curves[test_key_i] = roc_data
                         self.save_roc_data(roc_curves=roc_curves,
-                                        title=f"{'+'.join(np.unique(test_set_names).tolist())} ROC Curves",
+                                        title=f"{'+'.join(map(lambda t: DATA_SET_PRETTY_NAMES.get(t, t), np.unique(test_set_names).tolist()))} ROC Curves",
                                         save_npz=True, plot_curves=True)
 
         # return the CSV
@@ -1951,6 +1952,7 @@ if __name__ == "__main__":
     lko = 3
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=NUM_CLASSES,
+        epochs=1,
         focal_alpha=CLASS_WEIGHTS,
         sleep_class_label=SLEEP_CLASS,
         kernel_width=KERNEL_WIDTH,
@@ -1964,10 +1966,11 @@ if __name__ == "__main__":
         training_sets=["walch_et_al"],  # Datasets to use for testing
         # testing_sets=["hf_disordered"],  # Datasets to use for testing
         testing_sets=['dreamt'],
-        k_new=[0, 1, 2],
-        leave_k_out=lko,
-        leave_k_out_mc_iter=20,
-        mc_iter=1,
+        # k_new=[5, 10],
+        # k_new=[0, 1, 2, 5, 10, 20],
+        # leave_k_out=lko,
+        # leave_k_out_mc_iter=30,
+        # mc_iter=1,
         feature_cache_dir=results_base_dir / "feature_cache",
         tag=f"{int(start_time)}"  # provide a uniqueness tag for the run
     )
@@ -1977,7 +1980,7 @@ if __name__ == "__main__":
         SleepClassifier,
         dataset_ignore_ids=dataset_ignore_ids,
         # results_base_dir=add_k_dir,
-        results_base_dir=add_k_dir,
+        results_base_dir=results_base_dir,
         force_retrain=False,
         config=classifier_config,
     )

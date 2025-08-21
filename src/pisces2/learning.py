@@ -708,6 +708,8 @@ def argmax_with_wake_preference(
 class LOOClassifierConfig:
     """Configuration for LOOClassifier."""
     num_classes: int  # Number of classes
+    epochs: int = 50
+    batch: int = 8
     feature_cache_dir: Path  # Preprocessed features are saved in here.
     focal_alpha: List[float]  # Focal loss alpha values
     sleep_class_label: int  # Label for sleep class
@@ -868,7 +870,9 @@ def main_pipeline(
             initial_lr=5e-3,
         )
         try:
-            with open(classifier.output_dir / "config.json") as f:
+            config_path = classifier.output_dir / "config.json"
+            config_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(config_path, 'w') as f:
                 json.dump(config.__dict__, f, indent=2)
         except Exception as e:
             print(f"Failed to save config: {e}")
