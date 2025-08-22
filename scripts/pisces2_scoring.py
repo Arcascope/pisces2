@@ -2037,9 +2037,9 @@ if __name__ == "__main__":
         testing_sets=["walch_et_al", "hf_disordered"],
         # testing_sets=['dreamt'],
         # k_new=WALCH_K_NEW,
-        # leave_k_out=lko,
-        # leave_k_out_mc_iter=31,
-        mc_iter=5,
+        leave_k_out=lko,
+        leave_k_out_mc_iter=31,
+        mc_iter=1,
         feature_cache_dir=results_base_dir / "feature_cache",
         tag=f"{int(start_time)}"  # provide a uniqueness tag for the run
     )
