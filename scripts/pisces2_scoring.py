@@ -35,7 +35,7 @@ BASE_DILATION = 2  # Base dilation rate for Conv1D layers
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
 ALPHA_TUNING = False
-NUM_CLASSES = 2
+NUM_CLASSES = 1
 
 MAX_INPUT_LEN = 2048
 
@@ -266,7 +266,7 @@ class SleepClassifier(plearn.LOOClassifier):
         big_X_data_select = np.full_like(big_X_inputs, False, dtype=bool)
         if NUM_CLASSES == 1:
             big_y_inputs = np.full(
-                (len(all_X_sequences), max_y_len, 1), -1, dtype=np.int32
+                (len(all_X_sequences), max_y_len), -1, dtype=np.int32
             )
         else:
             big_y_inputs = np.full(
@@ -1512,7 +1512,6 @@ class SleepClassifier(plearn.LOOClassifier):
                     epochs=self.config.epochs,
                     batch=self.config.batch,
                 )
-                y_pred_proba_splits[i] = y_pred_prob
 
                 row_data = {
                     **row_data,
@@ -1521,6 +1520,8 @@ class SleepClassifier(plearn.LOOClassifier):
                 }
 
                 self.add_result_row(row_data)
+                roc_curves[test_key_i] = roc_data
+                self.save_roc_data(roc_curves, save_npz=True, plot_curves=True)
 
                 # Optional: print memory usage
                 if i % 2 == 0:
@@ -1573,8 +1574,6 @@ class SleepClassifier(plearn.LOOClassifier):
                 #         f"\ntpr: {roc_data['tpr'][:7]}"
                 #         f"\nthresholds: {roc_data['thresholds'][:7]}")
 
-                roc_curves[test_key_i] = roc_data
-                self.save_roc_data(roc_curves, save_npz=True, plot_curves=True)
 
         # Print summary of model architecture
         summary_model = self.create_model(input_shape=big_X_inputs[0].shape)
@@ -2017,7 +2016,7 @@ if __name__ == "__main__":
         WALCH_K_NEW = WALCH_K_NEW + [WALCH_LEFT]
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=NUM_CLASSES,
-        epochs=1,
+        epochs=500,
         focal_alpha=CLASS_WEIGHTS,
         sleep_class_label=SLEEP_CLASS,
         kernel_width=KERNEL_WIDTH,
@@ -2033,8 +2032,8 @@ if __name__ == "__main__":
         # testing_sets=['dreamt'],
         # k_new=WALCH_K_NEW,
         # leave_k_out=lko,
-        leave_k_out_mc_iter=31,
-        # mc_iter=1,
+        # leave_k_out_mc_iter=31,
+        mc_iter=10,
         feature_cache_dir=results_base_dir / "feature_cache",
         tag=f"{int(start_time)}"  # provide a uniqueness tag for the run
     )

@@ -1026,9 +1026,9 @@ def plot_subject_results(
     if accel_df is not None:
         n_plots += 1 # Accelerometer data plot
     fig, axes = plt.subplots(n_plots, 1, figsize=(15, 2.5 * n_plots), sharex=True)
-    fig, axes = plt.subplot_mosaic(
-        mosaic=[]
-    )
+    # fig, axes = plt.subplot_mosaic(
+    #     mosaic=[]
+    # )
 
     # we can subtract 1 from each index when no accelerometer, to shift all the plots up
     idx_adj = 0 if accel_df is not None else 1
@@ -1098,7 +1098,7 @@ def plot_subject_results(
             label="HR Std",
         )
 
-    if num_classes == 2:
+    if num_classes <= 2:
         # Binary: probability of sleep
         axes[4 - idx_adj].plot(feature_times, y_pred_prob, "k-", linewidth=1.5)
         axes[4 - idx_adj].set_ylabel("P(Sleep)", fontsize=10)
