@@ -35,7 +35,7 @@ BASE_DILATION = 2  # Base dilation rate for Conv1D layers
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
 ALPHA_TUNING = False
-NUM_CLASSES = 2
+NUM_CLASSES = 4
 
 MAX_INPUT_LEN = 2048
 
@@ -1062,6 +1062,7 @@ class SleepClassifier(plearn.LOOClassifier):
                               test_key: str,
                               epochs: int,
                               batch: int,):
+        start = time.time()
         # Create and compile model
         model = self.create_model(input_shape=X_train[0].shape)
 
@@ -1114,7 +1115,7 @@ class SleepClassifier(plearn.LOOClassifier):
             epochs=epochs,
             validation_split=0.2,
             callbacks=callbacks,
-            verbose=1,
+            verbose=0,
         )
 
 
@@ -1243,7 +1244,9 @@ class SleepClassifier(plearn.LOOClassifier):
             row_data.pop("confusion_matrix")
         self.print_memory_usage()
         nuke_memory(threshold_gb=50)
-        
+        end = time.time()
+        print(f">>>>>>> Single split took {end - start:.2f} seconds.")
+
         return row_data, roc_data, y_pred_prob, y_pred_class
     
     def load_csv_results(self, csv_path: Path):
@@ -1444,6 +1447,9 @@ class SleepClassifier(plearn.LOOClassifier):
         for mc_i in range(self.config.mc_iter):
             for i in range(len(big_X_inputs)):
                 cv_tqdm.set_postfix({"Leaving out": (dataset_array[i], subject_ids[i])})
+                if (self.cache_dir / "final" / f"model_{dataset_array[i]}_{subject_ids[i]}_mc_{mc_i+1}_of_{self.config.mc_iter}.keras").exists():
+                    print(f"Skipping {dataset_array[i]}_{subject_ids[i]} MC {mc_i+1} of {self.config.mc_iter} as it's already been computed.")
+                    continue
                 # Prepare train/test split
                 # Get test data
                 test_subject = subject_ids[i]
@@ -1989,7 +1995,7 @@ if __name__ == "__main__":
     results_base_dir = pisces_dir / "results" / "mc_iter"
     dataset_configs = [
         ("walch_et_al", pisces_dir / "data/walch_et_al"),
-        # ("hf_disordered", pisces_dir / "data/hf_disordered"),
+        ("hf_disordered", pisces_dir / "data/hf_disordered"),
         # ("dreamt", pisces_dir / "data/dreamt"),
     ]
 
@@ -2026,14 +2032,14 @@ if __name__ == "__main__":
         filters_multiplier=2,  # Filters multiplier for each layer
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
-        training_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
+        training_sets=["walch_et_al"],  # Datasets to use for testing
         # testing_sets=["hf_disordered"],  # Datasets to use for testing
         testing_sets=["walch_et_al", "hf_disordered"],
         # testing_sets=['dreamt'],
         # k_new=WALCH_K_NEW,
         # leave_k_out=lko,
         # leave_k_out_mc_iter=31,
-        mc_iter=10,
+        mc_iter=3,
         feature_cache_dir=results_base_dir / "feature_cache",
         tag=f"{int(start_time)}"  # provide a uniqueness tag for the run
     )
