@@ -137,6 +137,8 @@ def plot_roc_curves(
 
 
         # Calculate and plot average ROC curve for this dataset
+        mean_tpr: np.ndarray
+        mean_fpr: np.ndarray
         if len(interpolated_tprs) > 1:
             avg_func = np.mean if average == "mean" else np.median
             mean_tpr = avg_func(interpolated_tprs, axis=0)
@@ -178,6 +180,14 @@ def plot_roc_curves(
                 alpha=0.9,
                 label=f"{dataset} (AUC = {mean_auc:.2f})",
             )
+        ax.axvline(x=0.05)
+        fpr_idx = np.searchsorted(mean_fpr, 0.05)
+        tpr_at_fpr_05 = mean_tpr[fpr_idx]
+        ax.axhline(
+            y=tpr_at_fpr_05, xmin=0.0, xmax=0.05,
+            color=dataset_color,
+            label=f"{dataset} @ FPR=0.05: TPR={tpr_at_fpr_05:.2f}"
+        )
 
     # Add diagonal line for random classifier
     ax.plot(

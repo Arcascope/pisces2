@@ -2032,14 +2032,14 @@ if __name__ == "__main__":
         filters_multiplier=2,  # Filters multiplier for each layer
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
-        training_sets=["walch_et_al"],  # Datasets to use for testing
+        training_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
         # testing_sets=["hf_disordered"],  # Datasets to use for testing
         testing_sets=["walch_et_al", "hf_disordered"],
         # testing_sets=['dreamt'],
         # k_new=WALCH_K_NEW,
         # leave_k_out=lko,
         # leave_k_out_mc_iter=31,
-        mc_iter=3,
+        mc_iter=5,
         feature_cache_dir=results_base_dir / "feature_cache",
         tag=f"{int(start_time)}"  # provide a uniqueness tag for the run
     )
