@@ -2016,7 +2016,7 @@ if __name__ == "__main__":
         WALCH_K_NEW = WALCH_K_NEW + [WALCH_LEFT]
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=NUM_CLASSES,
-        epochs=500,
+        epochs=50,
         focal_alpha=CLASS_WEIGHTS,
         sleep_class_label=SLEEP_CLASS,
         kernel_width=KERNEL_WIDTH,
