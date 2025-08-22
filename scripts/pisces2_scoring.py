@@ -35,7 +35,7 @@ BASE_DILATION = 2  # Base dilation rate for Conv1D layers
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
 ALPHA_TUNING = False
-NUM_CLASSES = 1
+NUM_CLASSES = 2
 
 MAX_INPUT_LEN = 2048
 
@@ -1114,7 +1114,7 @@ class SleepClassifier(plearn.LOOClassifier):
             epochs=epochs,
             validation_split=0.2,
             callbacks=callbacks,
-            verbose=0,
+            verbose=1,
         )
 
 
