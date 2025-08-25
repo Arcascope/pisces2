@@ -43,13 +43,13 @@ def run_with_config(config: plearn.LOOClassifierConfig,
 
     # classifier, results, summary | None
     _ = plearn.run_multi_dataset_analysis(
-        dataset_configs,
+        dataset_roots,
         p2s.SleepClassifier,
         dataset_ignore_ids=dataset_ignore_ids,
         config=config,
     )
 
-def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1):
+def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 10):
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
@@ -77,7 +77,7 @@ def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1):
     run_with_config(classifier_config, dataset_configs[:2])
 
 
-def run_standard_loo_trained_healthy_only(mc_iter: int = 1):
+def run_standard_loo_trained_healthy_only(mc_iter: int = 10):
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
@@ -99,6 +99,7 @@ def run_standard_loo_trained_healthy_only(mc_iter: int = 1):
         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
         tag=f"{int(time.time())}",  # provide a uniqueness tag for the run
         roc_legend="Tr: Healthy Only",
+        force_retrain=True,
     )
 
     run_with_config(classifier_config, dataset_configs[:2])

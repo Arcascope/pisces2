@@ -1477,7 +1477,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
 
                 # MARK: Random iteration for loop
-                test_key_i = f"{test_key}_LOO_mc_{mc_i+1}_of_{self.config.mc_iter}"
+                test_key_i = f"{test_key}_LOO_mc_{mc_i+1}_of_{self.config.mc_iter}_{self.config.tag}"
                 if test_key_i in roc_curves:
                     print(f"Skipping {test_key_i} as it's already been computed.")
                     continue
