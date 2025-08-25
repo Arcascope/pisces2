@@ -915,8 +915,8 @@ def extract_motion(
     
     # Mark as WAKE all epochs before the first sleep epoch and after the last sleep epoch
     # At this point we are working with RAW labels, where wake is 0 and sleep stages are > 0
-    masked_psg_data[PSG_COL].iloc[:first_sleep_index] = 0
-    masked_psg_data[PSG_COL].iloc[len(masked_psg_data)-last_sleep_index:] = 0
+    masked_psg_data.loc[:first_sleep_index, PSG_COL] = 0
+    masked_psg_data.loc[len(masked_psg_data)-last_sleep_index:, PSG_COL] = 0
 
     num_class_resolved_psg: np.ndarray
     if num_classes == 2:
