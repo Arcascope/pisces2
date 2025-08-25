@@ -733,6 +733,7 @@ class LOOClassifierConfig:
     mc_iter: int = 1
     leave_k_out_mc_iter: int = 1  # Used in certain multi-tiered MC scenarios
     tag: str | None = None  # Optional tag for the experiment, use defined by classifier
+    roc_legend: str | None = None,  # Optional legend entry for ROC plots, if None defaults to loop-defined one.
     # Allows setting an ultimate end extension.
     # If None, classifiers tend to put things in 
     # results_base_dir / "<dataset_names_combined>" / "<start_time>_<last_commit_hash>"

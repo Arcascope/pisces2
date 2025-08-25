@@ -92,7 +92,8 @@ def run_standard_loo_trained_healthy_only(mc_iter: int = 1):
         mc_iter=mc_iter,  # repeats LOO this many times
         results_base_dir=RESULTS_BASE_DIR,
         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
-        tag=f"{int(time.time())}"  # provide a uniqueness tag for the run
+        tag=f"{int(time.time())}",  # provide a uniqueness tag for the run
+        roc_legend="Tr: Healthy Only",
     )
 
     run_with_config(classifier_config, dataset_configs[:2])

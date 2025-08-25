@@ -1227,11 +1227,13 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # Get original test features for plotting
 
-        datasets_combined = "+".join([ds for ds in training_sets])
+        training_datasets_combined = "+".join([ds for ds in training_sets])
+        testing_datasets_combined = "+".join([ds for ds in testing_sets])
         row_data = {
             "unique_key": test_key,
-            "test_dataset": roc_legend_key,
-            "train_dataset": datasets_combined,
+            "roc_legend_key": roc_legend_key,
+            "test_dataset": testing_datasets_combined,
+            "train_dataset": training_datasets_combined,
             "commit_hash": self.commit_hash,
             "run_start_time": self.start_time,
             **metrics,
@@ -1432,11 +1434,6 @@ class SleepClassifier(plearn.LOOClassifier):
         
         plot_dir = self.output_dir / "hypnograms"
         os.makedirs(plot_dir, exist_ok=True)
-        y_pred_proba_splits = np.zeros(
-            (big_y_inputs.shape[0],
-             big_y_inputs.shape[1], 
-             NUM_CLASSES), 
-             dtype=int)
         training_metrics = [plearn.MaskedMetrics.masked_accuracy]
         if NUM_CLASSES > 1:
             # Add per-class accuracy metrics for multi-class
@@ -1447,7 +1444,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     )
                 )
         
-        cv_tqdm = tqdm(total=len(big_X_inputs), desc="Cross-validation")
+        cv_tqdm = tqdm(total=len(big_X_inputs), desc="LOO non-MC Cross-validation")
         # MARK: LOO Split for loop
         for mc_i in range(self.config.mc_iter):
             for i in range(len(big_X_inputs)):
@@ -1476,13 +1473,11 @@ class SleepClassifier(plearn.LOOClassifier):
                 y_train: np.ndarray = big_y_inputs[train_indices]
                 sets_train: np.ndarray = dataset_array[train_indices]
 
-                print(f"Training data shape: f{X_train.shape}, labels: {y_train.shape}, sets: {np.unique(sets_train)}")
-
                 test_key = f"{test_dataset}_{test_subject}"
 
 
                 # MARK: Random iteration for loop
-                test_key_i = f"{test_key}_mc_{mc_i+1}_of_{self.config.mc_iter}"
+                test_key_i = f"{test_key}_LOO_mc_{mc_i+1}_of_{self.config.mc_iter}"
                 if test_key_i in roc_curves:
                     print(f"Skipping {test_key_i} as it's already been computed.")
                     continue
@@ -1505,6 +1500,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 #     dataset_name=test_dataset,
                 # )
                 # continue
+                pretty_test_set = DATA_SET_PRETTY_NAMES.get(test_dataset, test_dataset)
                 row_data, roc_data, y_pred_prob, y_pred_class = self._run_single_iteration(
                     X_train=X_train,
                     y_train=y_train,
@@ -1517,7 +1513,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     sets_train=sets_train,
                     initial_lr=initial_lr,
                     test_key=test_key_i,
-                    roc_legend_key=f"Clin. {test_dataset}",
+                    roc_legend_key=f"{self.config.roc_legend_key} ({pretty_test_set})",
                     training_sets=training_sets,
                     testing_sets=testing_sets,
                     epochs=self.config.epochs,
