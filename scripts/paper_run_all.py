@@ -62,12 +62,14 @@ def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1):
         filters_multiplier=2,
         adaptive_alpha_tuning=False,
         balance_weights=False,
-        training_sets=["walch_et_al", "hf_disordered"],
+        training_sets=["walch_et_al"],
         testing_sets=["walch_et_al", "hf_disordered"],
-        leave_k_out=None,
-        mc_iter=mc_iter,
+        leave_k_out=None,  # default is true LOO
+        mc_iter=mc_iter,  # repeats LOO this many times
+        results_base_dir=RESULTS_BASE_DIR,
         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
         tag=f"{int(time.time())}",  # provide a uniqueness tag for the run
+        roc_legend="Tr: Healthy + Clin.",
     )
 
     run_with_config(classifier_config, dataset_configs[:2])
