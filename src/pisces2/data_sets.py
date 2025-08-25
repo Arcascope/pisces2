@@ -638,12 +638,13 @@ def psg_to_sleep_wake(
     Assumes that PSG data has been masked.
     """
     # any value larger or equal than 1 is sleep, if 0 is wake, if psg_mask then value stays
-    psg_data[psg_col] = np.where(
+    psg_data_copy = psg_data.copy()
+    psg_data_copy[psg_col] = np.where(
         psg_data[psg_col] >= 1,
         sleep_class_label,
         np.where(psg_data[psg_col] == 0, wake_class_label, psg_mask),
     )
-    return psg_data
+    return psg_data_copy
 
 
 def map_psg_to_numeric_dreamt(
