@@ -1513,7 +1513,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     sets_train=sets_train,
                     initial_lr=initial_lr,
                     test_key=test_key_i,
-                    roc_legend_key=f"{self.config.roc_legend_key} ({pretty_test_set})",
+                    roc_legend_key=f"{self.config.roc_legend} ({pretty_test_set})",
                     training_sets=training_sets,
                     testing_sets=testing_sets,
                     epochs=self.config.epochs,
