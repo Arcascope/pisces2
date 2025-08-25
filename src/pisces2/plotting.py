@@ -69,7 +69,10 @@ def plot_roc_curves(
     # Group curves by dataset
     dataset_curves = {}
     for test_key, roc_data in roc_curves.items():
-        dataset = roc_data.get("test_dataset", "unknown")
+        if "test_dataset" in roc_data:
+            # old format
+            roc_data["legend_key"] = roc_data["test_dataset"]
+        dataset = roc_data.get("legend_key", "unknown")
         if dataset_pretty_names and dataset in dataset_pretty_names:
             dataset = dataset_pretty_names[dataset]
         if dataset not in dataset_curves:

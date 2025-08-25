@@ -1,5 +1,6 @@
 import os
 import gc
+import time
 import csv
 from collections import defaultdict
 from dataclasses import dataclass
@@ -1053,7 +1054,7 @@ class SleepClassifier(plearn.LOOClassifier):
                               sets_train: np.ndarray,
                               ids_test: np.ndarray,
                               ids_train: np.ndarray,
-                              test_dataset: str,
+                              roc_legend_key: str,
                               training_sets: List[str],
                               testing_sets: List[str],
                               training_metrics: List[Callable],
@@ -1061,7 +1062,8 @@ class SleepClassifier(plearn.LOOClassifier):
                               initial_lr: float,
                               test_key: str,
                               epochs: int,
-                              batch: int,):
+                              batch: int,
+                              fit_verbose: int = 0):
         start = time.time()
         # Create and compile model
         model = self.create_model(input_shape=X_train[0].shape)
@@ -1108,6 +1110,9 @@ class SleepClassifier(plearn.LOOClassifier):
         ]
 
         # Train model
+        print(f"Training shape: {X_train.shape} -> {y_train.shape}")
+        print(f"Testing shape: {X_test.shape} -> {y_test.shape}")
+
         _ = model.fit(
             X_train,
             y_train,
@@ -1115,7 +1120,7 @@ class SleepClassifier(plearn.LOOClassifier):
             epochs=epochs,
             validation_split=0.2,
             callbacks=callbacks,
-            verbose=0,
+            verbose=fit_verbose,
         )
 
 
@@ -1134,8 +1139,8 @@ class SleepClassifier(plearn.LOOClassifier):
             f"X_test\n\tmean: {test_means}\n\t std: {test_stds}"
         )
 
-        if test_dataset in training_sets:
-            set_select = sets_train == test_dataset
+        if roc_legend_key in training_sets:
+            set_select = sets_train == roc_legend_key
             X_train_from_test_set = X_train[set_select]
             y_train_from_test_set = y_train[set_select]
         else:
@@ -1171,7 +1176,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     )
                 )
 
-            print(f"Optimal thresholds from {test_dataset}: {thresholds.tolist()}")
+            print(f"Optimal thresholds from {roc_legend_key}: {thresholds.tolist()}")
         else:
             thresholds = [None]  # hacky way to turn off threshold, just argmax
         # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
@@ -1225,17 +1230,17 @@ class SleepClassifier(plearn.LOOClassifier):
         datasets_combined = "+".join([ds for ds in training_sets])
         row_data = {
             "unique_key": test_key,
-            "test_dataset": test_dataset,
+            "test_dataset": roc_legend_key,
             "train_dataset": datasets_combined,
-            "commit_hash": self.run_metadata["commit_hash"],
-            "run_start_time": self.run_metadata["start_time"],
+            "commit_hash": self.commit_hash,
+            "run_start_time": self.start_time,
             **metrics,
         }
 
         roc_data = self.compute_roc_data(
             y_test=y_test,
             y_test_proba=y_test_proba,
-            test_dataset=test_dataset,
+            legend_key=roc_legend_key,
             test_ids=ids_test
         )
 
@@ -1243,7 +1248,7 @@ class SleepClassifier(plearn.LOOClassifier):
         if "confusion_matrix" in row_data:
             row_data.pop("confusion_matrix")
         self.print_memory_usage()
-        nuke_memory(threshold_gb=50)
+        nuke_memory(threshold_gb=40)
         end = time.time()
         print(f">>>>>>> Single split took {end - start:.2f} seconds.")
 
@@ -1336,7 +1341,7 @@ class SleepClassifier(plearn.LOOClassifier):
                           y_test: np.ndarray,
                           y_test_proba: np.ndarray,
                           test_ids: np.ndarray,
-                          test_dataset: str,
+                          legend_key: str,
                           plot_bottom_tpr: bool = False):
         #MARK: ROC Curves
         # Now use sklearn to compute ROC curves for wake vs sleep
@@ -1356,7 +1361,7 @@ class SleepClassifier(plearn.LOOClassifier):
             "fpr": fpr,
             "tpr": tpr,
             "thresholds": thresholds,
-            "test_dataset": test_dataset,
+            "legend_key": legend_key,
         }
 
         if plot_bottom_tpr:
@@ -1512,7 +1517,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     sets_train=sets_train,
                     initial_lr=initial_lr,
                     test_key=test_key_i,
-                    test_dataset=test_dataset,
+                    roc_legend_key=f"Clin. {test_dataset}",
                     training_sets=training_sets,
                     testing_sets=testing_sets,
                     epochs=self.config.epochs,
@@ -1679,7 +1684,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     sets_train=sets_train,
                     initial_lr=initial_lr,
                     test_key=test_key_i,
-                    test_dataset=test_dataset,
+                    roc_legend_key=test_dataset,
                     training_sets=training_sets,
                     testing_sets=testing_sets,
                     epochs=self.config.epochs,
@@ -1794,7 +1799,7 @@ class SleepClassifier(plearn.LOOClassifier):
                         ids_train: np.ndarray = np.concatenate(
                             [subject_ids[training_sel], subject_ids[testing_sel][test_added_to_train]], axis=0
                         )
-                        test_dataset: np.ndarray = f"{k} LO, + {add_n}" 
+                        test_dataset: np.ndarray = f"Clinical {k}LO, tr: H+C" 
 
                         test_key_i = f"{make_test_key(k=k, k_mc_i=k_mc_i, add_mc_i=mc_i, added=add_n)}"
 
@@ -1810,11 +1815,12 @@ class SleepClassifier(plearn.LOOClassifier):
                             sets_train=sets_train,
                             initial_lr=initial_lr,
                             test_key=test_key_i,
-                            test_dataset=test_dataset,
+                            roc_legend_key=test_dataset,
                             training_sets=training_sets,
                             testing_sets=testing_sets,
                             epochs=self.config.epochs,
-                            batch=self.config.batch,)
+                            batch=self.config.batch,
+                            fit_verbose=0)
                         self.add_result_row(row_data)
                         print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
                         # print(f"Head of ROC curve:")
@@ -2032,16 +2038,18 @@ if __name__ == "__main__":
         filters_multiplier=2,  # Filters multiplier for each layer
         adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
         balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
+        # training_sets=["walch_et_al"],  # Datasets to use for testing
         training_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
-        # testing_sets=["hf_disordered"],  # Datasets to use for testing
-        testing_sets=["walch_et_al", "hf_disordered"],
+        testing_sets=["hf_disordered"],  # Datasets to use for testing
+        # testing_sets=["walch_et_al"],
         # testing_sets=['dreamt'],
-        # k_new=WALCH_K_NEW,
+        k_new=[0],
         leave_k_out=lko,
-        leave_k_out_mc_iter=31,
+        leave_k_out_mc_iter=77,
         mc_iter=1,
         feature_cache_dir=results_base_dir / "feature_cache",
-        tag=f"{int(start_time)}"  # provide a uniqueness tag for the run
+        tag=f"{int(start_time)}",
+        force_retrain=False
     )
     # classifier, results, summary | None
     _ = plearn.run_multi_dataset_analysis(
@@ -2050,7 +2058,6 @@ if __name__ == "__main__":
         dataset_ignore_ids=dataset_ignore_ids,
         results_base_dir=add_k_dir,
         # results_base_dir=results_base_dir,
-        force_retrain=False,
         config=classifier_config,
     )
     end_time = time.time()

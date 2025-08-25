@@ -708,11 +708,13 @@ def argmax_with_wake_preference(
 class LOOClassifierConfig:
     """Configuration for LOOClassifier."""
     num_classes: int  # Number of classes
+    results_base_dir: Path  # Folder into which the results are written. There are sub-folders organized by artifact type here.
     feature_cache_dir: Path  # Preprocessed features are saved in here.
     focal_alpha: List[float]  # Focal loss alpha values
     sleep_class_label: int  # Label for sleep class
     epochs: int = 50
     batch: int = 8
+    force_retrain: bool = False  # Whether to force retraining even if results exist. Setting to False will skip training if results already exist, allowing multi-session experiments to pick up where they left off/crashed.
     kernel_width: int = 61  # Default kernel width
     base_filters: int = 4  # Base number of filters
     base_dilation: int = 2  # Base dilation factor
@@ -731,32 +733,68 @@ class LOOClassifierConfig:
     mc_iter: int = 1
     leave_k_out_mc_iter: int = 1  # Used in certain multi-tiered MC scenarios
     tag: str | None = None  # Optional tag for the experiment, use defined by classifier
+    # Allows setting an ultimate end extension.
+    # If None, classifiers tend to put things in 
+    # results_base_dir / "<dataset_names_combined>" / "<start_time>_<last_commit_hash>"
+    run_extn: str | None = None  
 
 
 class LOOClassifier:
     """Base class for classifiers that implement leave-one-out cross-validation."""
+    def _set_up_results_dir(self):
+        config = self.config
+        results_base_dir = config.results_base_dir
+        # Build output directory
+        if results_base_dir is None:
+            results_base_dir = Path(__file__).parent
+            if config.num_classes == 2:
+                results_dir = results_base_dir / "sleep_wake_results_multi"
+            else:
+                results_dir = results_base_dir / "sleep_stage_results_multi"
+        else:
+            results_dir = results_base_dir
+        results_dir.mkdir(parents=True, exist_ok=True)
 
-    def __init__(
-        self,
-        datasets: List[DataSetObject],
-        output_dir,
-        run_metadata,
-        config: LOOClassifierConfig,
-    ):
-        self.datasets = datasets  # List of datasets
-        self.output_dir = Path(output_dir)
-        self.output_dir.mkdir(exist_ok=True, parents=True)
-        self.cache_dir = self.output_dir / "cache"  # Run-specific cache for models/CV
-        self.cache_dir.mkdir(exist_ok=True)
+        # Get run metadata
+        commit_hash = get_git_commit_hash()
+        self.commit_hash = commit_hash
+        dataset_names_combined = "+".join([ds for ds in config.training_sets])
 
-        # Consistent cache directory for preprocessed features
+        # Set up the experiment's output dir, which is a combinatino of the base dir and additional metadata, or a specific output folder.
+        self.output_dir: Path
+        self.start_time = datetime.now().strftime("%Y-%m-%d_%H-%M")
+        if config.run_extn is not None:
+            self.output_dir = results_dir / config.run_extn
+        else:
+            existing_dirs = list(results_dir.glob(f"{dataset_names_combined}/*_{commit_hash}"))
+            if existing_dirs and not config.force_retrain:
+                # Extract the start time from the existing directory name
+                self.start_time = "_".join(existing_dirs[0].name.split("_")[:2])
+                print(f"FOUND EXISTING DIR, setting 'start_time' to existing name {self.start_time}")
+            else:
+                print(f"NEW RUN, setting 'start_time' to current time {self.start_time}")
+            self.output_dir = results_dir / dataset_names_combined / f"{self.start_time}_{commit_hash}"
+        if config.feature_cache_dir is None:
+            config.feature_cache_dir = results_dir / "all_features"
+        config.feature_cache_dir.mkdir(parents=True, exist_ok=True)
         if config.feature_cache_dir:
             self.features_cache_dir = Path(config.feature_cache_dir)
         else:
             # Default to run-specific if not specified (backward compatibility)
             self.features_cache_dir = self.cache_dir
+        self.cache_dir = self.output_dir / "cache"  # Run-specific cache for models/CV
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
 
-        self.run_metadata = run_metadata
+    def __init__(
+        self,
+        datasets: List[DataSetObject],
+        config: LOOClassifierConfig,
+    ):
+        self.datasets = datasets  # List of datasets
+        self.config = config
+
+        self._set_up_results_dir()
+
         self.sleep_class_label = config.sleep_class_label
 
         # Model hyperparameters
@@ -767,8 +805,6 @@ class LOOClassifier:
         self.filters_multiplier = config.filters_multiplier
         self.num_classes = config.num_classes
 
-        # hold onto this for ease of access
-        self.config = config
 
     def extract_all_features_multi_dataset(
         self,
@@ -796,48 +832,11 @@ def main_pipeline(
     sleep_classifier_class: LOOClassifier,
     config: LOOClassifierConfig,
     dataset_ignore_ids: Dict[str, List[str]] = None,
-    results_base_dir: Path = None,
-    force_retrain: bool = False,  # If True, not skip training splits when cached results exist
 ):
     """Main pipeline execution for multiple datasets."""
-    # CUT: moved to Cache/Artifact object, but not complete
-    # Build output directory
-    if results_base_dir is None:
-        results_base_dir = Path(__file__).parent
-    if config.num_classes == 2:
-        results_dir = results_base_dir / "sleep_wake_results_multi"
-    else:
-        results_dir = results_base_dir / "sleep_stage_results_multi"
-    results_dir.mkdir(parents=True, exist_ok=True)
-
-    # Get run metadata
-    commit_hash = get_git_commit_hash()
-    dataset_names_combined = "+".join([ds.name for ds in datasets])
-
-    # Check for existing directories
-    existing_dirs = list(results_dir.glob(f"{dataset_names_combined}/*_{commit_hash}"))
-    if existing_dirs and not force_retrain:
-        # Extract the start time from the existing directory name
-        start_time = "_".join(existing_dirs[0].name.split("_")[:2])
-        print(f"FOUND EXISTING DIR, setting 'start_time' to existing name {start_time}")
-    else:
-        start_time = datetime.now().strftime("%Y-%m-%d_%H-%M")
-
-    run_metadata = {
-        "data_set_names": dataset_names_combined,
-        "commit_hash": commit_hash,
-        "start_time": start_time,
-    }
-
-    run_dir = results_dir / dataset_names_combined / f"{start_time}_{commit_hash}"
-    if config.feature_cache_dir is None:
-        config.feature_cache_dir = results_dir / dataset_names_combined / "all_features"
-    config.feature_cache_dir.mkdir(parents=True, exist_ok=True)
     # CUT end
     classifier = sleep_classifier_class(
         datasets,
-        output_dir=run_dir,
-        run_metadata=run_metadata,
         config=config,
     )
 
@@ -873,7 +872,8 @@ def main_pipeline(
             config_path = classifier.output_dir / "config.json"
             config_path.parent.mkdir(parents=True, exist_ok=True)
             with open(config_path, 'w') as f:
-                json.dump(config.__dict__, f, indent=2)
+                config_dict = jsonify_dict(config.__dict__)
+                json.dump(config_dict, f, indent=2)
         except Exception as e:
             print(f"Failed to save config: {e}")
 
@@ -882,109 +882,21 @@ def main_pipeline(
     except Exception as e:
         raise e
 
-
-class LOOSplitArtifacts:
-    def __init__(
-        self,
-        results_root: str | Path | None,
-        features_cache_dir: str | Path,
-        model_cache_extension: str,
-        num_classes: int,
-        datasets: List[DataSetObject],
-        force_retrain: bool = True,
-    ):
-        self._num_classes = num_classes
-        self._results_root = (
-            Path(__file__).parent if results_root is None else Path(results_root)
-        )
-        self._results_dir = results_root / f"{num_classes}_stages_results"
-        self.features_cache_extension = Path(features_cache_dir)
-        self.model_cache_dir = self._results_dir / model_cache_extension
-
-        self._results_dir.mkdir(parents=True, exist_ok=True)
-        self.model_cache_dir.mkdir(parents=True, exist_ok=True)
-
-        # Get run metadata
-        commit_hash = get_git_commit_hash()
-        dataset_names_combined = "+".join([ds.name for ds in datasets])
-
-        # Check for existing directories
-        existing_dirs = list(
-            self._results_dir.glob(f"{dataset_names_combined}/*_{commit_hash}")
-        )
-        if existing_dirs and not force_retrain:
-            # Extract the start time from the existing directory name
-            start_time = "_".join(existing_dirs[0].name.split("_")[:2])
-            print(
-                f"FOUND EXISTING DIR, setting 'start_time' to existing name {start_time}"
-            )
-        else:
-            start_time = datetime.now().strftime("%Y-%m-%d_%H-%M")
-
-        self.run_metadata = {
-            "data_set_names": dataset_names_combined,
-            "commit_hash": commit_hash,
-            "start_time": start_time,
-        }
-
-        run_dir = (
-            self._results_dir / dataset_names_combined / f"{start_time}_{commit_hash}"
-        )
-        if feature_cache_dir is None:
-            feature_cache_dir = (
-                self._results_dir
-                / dataset_names_combined
-                / f"{num_classes}_all_features"
-            )
-        feature_cache_dir.mkdir(parents=True, exist_ok=True)
-
-        self._run_dir = run_dir
-        self._feature_cache_dir = feature_cache_dir
-
-        self._csv_results_path = self._results_dir / f"{num_classes}_loo_cv_results.csv"
-
-    @property
-    def num_classes(self) -> int:
-        return self._num_classes
-
-    def get_csv_header(self) -> List[str]:
-        return self._base_csv_header() + self._sleep_classes_header()
-
-    class InnerClass:
-        def __init__(self):
-            pass
-
-    def _base_csv_header(self) -> List[str]:
-        return [
-            "subject_id",
-            "dataset",
-            "training_sets",
-            "run_timestamp",
-            "last_git_commit",
-            "alpha_tuning",
-            "",
-        ]
-
-    def _sleep_classes_header(self) -> List[str]:
-        # we always care about these scores.
-        # sleep acc is usually more of a sanity check- should be ~95%
-        headers = ["sleep", "wake"]
-        if self.num_classes < 3:
-            # no additional sleep classes
-            return headers
-        else:
-            nrem_headers = ["nrem"] if self.num_classes == 3 else ["light", "deep"]
-            return [*headers, *nrem_headers, "rem"]
-
+def jsonify_dict(d: dict):
+    for k in d:
+        if isinstance(d[k], Path):
+            d[k] = str(d[k])
+        if isinstance(d[k], (set, tuple)):
+            d[k] = list(d[k])
+        if isinstance(d[k], np.ndarray):
+            d[k] = d[k].tolist()
+    return d
 
 def run_multi_dataset_analysis(
     dataset_configs: List[Tuple[str, str]],
     sleep_classifier_class: LOOClassifier,
     config: LOOClassifierConfig,
     dataset_ignore_ids: Dict[str, List[str]] = None,
-    results_base_dir: Path = None,
-    feature_cache_dir: Path = None,
-    force_retrain: bool = False,
 ):
     """
     Run the complete multi-dataset sleep-wake analysis pipeline.
@@ -1026,8 +938,6 @@ def run_multi_dataset_analysis(
             sleep_classifier_class,
             config=config,
             dataset_ignore_ids=dataset_ignore_ids,
-            results_base_dir=results_base_dir,
-            force_retrain=force_retrain,
         )
 
         try:
