@@ -105,87 +105,33 @@ def run_standard_loo_trained_healthy_only(mc_iter: int = 10):
     run_with_config(classifier_config, dataset_configs[:2])
 
 
-# def run_random_loo_healthy_and_clinical(mc_iter: int = 100):
-#     lko = 1
-#     classifier_config = plearn.LOOClassifierConfig(
-#         num_classes=4,
-#         epochs=50,
-#         focal_alpha=p2s.CLASS_WEIGHTS,
-#         sleep_class_label=p2s.SLEEP_CLASS,
-#         kernel_width=p2s.KERNEL_WIDTH,
-#         base_filters=p2s.BASE_FILTERS,
-#         base_dilation=p2s.BASE_DILATION,
-#         dilation_multiplier=2,
-#         filters_multiplier=2,
-#         adaptive_alpha_tuning=False,
-#         balance_weights=False,
-#         training_sets=["walch_et_al", "hf_disordered"],
-#         # TODO: modify what this does so it scores/cares about how many test sets you have in random LOO
-#         testing_sets=["walch_et_al", "hf_disordered"],
-#         leave_k_out=lko,
-#         mc_iter=mc_iter,
-#         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
-#         tag=f"{int(time.time())}"  # provide a uniqueness tag for the run
-#     )
 
-#     run_with_config(classifier_config, dataset_configs[:2])
-
-
-# def run_random_loo_healthy(mc_iter: int = 1):
-#     lko = 1
-#     WALCH_TOTAL = 28
-#     WALCH_LEFT = WALCH_TOTAL - lko
-#     WALCH_K_NEW = [20, 25]
-#     if WALCH_LEFT > 0:
-#         WALCH_K_NEW = WALCH_K_NEW + [WALCH_LEFT]
-#     classifier_config = plearn.LOOClassifierConfig(
-#         num_classes=4,
-#         epochs=50,
-#         focal_alpha=p2s.CLASS_WEIGHTS,
-#         sleep_class_label=p2s.SLEEP_CLASS,
-#         kernel_width=p2s.KERNEL_WIDTH,
-#         base_filters=p2s.BASE_FILTERS,
-#         base_dilation=p2s.BASE_DILATION,
-#         dilation_multiplier=2,
-#         filters_multiplier=2,
-#         adaptive_alpha_tuning=False,
-#         balance_weights=False,
-#         training_sets=["walch_et_al"],
-#         testing_sets=["walch_et_al", "hf_disordered"],
-#         leave_k_out=lko,
-#         mc_iter=mc_iter,
-#         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
-#         tag=f"{int(time.time())}"  # provide a uniqueness tag for the run
-#     )
-
-#     run_with_config(classifier_config, dataset_configs[:2])
-
-# def run_random_l3o_healthy_and_clinical(mc_iter: int = 1):
-#     lko = 3
-#     WALCH_TOTAL = 28
-#     WALCH_LEFT = WALCH_TOTAL - lko
-#     WALCH_K_NEW = [20, 25]
-#     if WALCH_LEFT > 0:
-#         WALCH_K_NEW = WALCH_K_NEW + [WALCH_LEFT]
-#     classifier_config = plearn.LOOClassifierConfig(
-#         num_classes=4,
-#         epochs=50,
-#         focal_alpha=p2s.CLASS_WEIGHTS,
-#         sleep_class_label=p2s.SLEEP_CLASS,
-#         kernel_width=p2s.KERNEL_WIDTH,
-#         base_filters=p2s.BASE_FILTERS,
-#         base_dilation=p2s.BASE_DILATION,
-#         dilation_multiplier=2,
-#         filters_multiplier=2,
-#         adaptive_alpha_tuning=False,
-#         balance_weights=False,
-#         training_sets=["walch_et_al", "hf_disordered"],
-#         testing_sets=["walch_et_al", "hf_disordered"],
-#         leave_k_out=lko,
-#         mc_iter=mc_iter,
-#         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
-#         tag=f"{int(time.time())}"  # provide a uniqueness tag for the run
-#     )
+def run_random_l3o_healthy_and_clinical(mc_iter: int = 3):
+    lko = 3
+    classifier_config = plearn.LOOClassifierConfig(
+        num_classes=4,
+        epochs=50,
+        focal_alpha=p2s.CLASS_WEIGHTS,
+        sleep_class_label=p2s.SLEEP_CLASS,
+        kernel_width=p2s.KERNEL_WIDTH,
+        base_filters=p2s.BASE_FILTERS,
+        base_dilation=p2s.BASE_DILATION,
+        dilation_multiplier=2,
+        filters_multiplier=2,
+        adaptive_alpha_tuning=False,
+        balance_weights=False,
+        training_sets=["walch_et_al", "hf_disordered"],
+        testing_sets=["hf_disordered"],
+        feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
+        results_base_dir=RESULTS_BASE_DIR,
+        tag=f"{int(time.time())}",  # provide a uniqueness tag for the run
+        leave_k_out=lko,
+        k_new=[0, 1, 2, 5, 10, 20, 32],
+        mc_iter=mc_iter,
+        roc_legend=f"Tr: Healthy + Clin. (L{lko}O)",
+        run_extn=f"L{lko}O",
+    )
+    run_with_config(classifier_config, dataset_configs[:2])
 
 
 def timed_run_wrapper(run_fn: Callable):
@@ -196,5 +142,6 @@ def timed_run_wrapper(run_fn: Callable):
 
 
 if __name__ == "__main__":
-    timed_run_wrapper(run_standard_loo_trained_healthy_only)
-    timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical)
+    # timed_run_wrapper(run_standard_loo_trained_healthy_only)
+    # timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical)
+    timed_run_wrapper(run_random_l3o_healthy_and_clinical)
