@@ -1230,6 +1230,7 @@ class SleepClassifier(plearn.LOOClassifier):
         row_data = {
             "unique_key": test_key,
             "roc_legend_key": roc_legend_key,
+            "test_ids": "+".join(ids_test.astype(str).tolist()),
             "test_dataset": testing_datasets_combined,
             "train_dataset": training_datasets_combined,
             "commit_hash": self.commit_hash,
