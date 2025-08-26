@@ -13,6 +13,7 @@ Each of these is done for:
 A. Healthy + Clinical training data (Walch + HF Disordered)
 B. Healthy only training data (Walch only)
 """
+import os
 import time
 from pathlib import Path
 from typing import Callable, List, Tuple
@@ -20,6 +21,7 @@ import pisces2.learning as plearn
 import pisces2_scoring as p2s
 PISCES_DIR = Path(__file__).parent.parent if __file__ else Path.cwd()
 RESULTS_BASE_DIR = PISCES_DIR / "paper_results"
+os.makedirs(RESULTS_BASE_DIR, exist_ok=True)
 dataset_configs = [
     ("walch_et_al", PISCES_DIR / "data/walch_et_al"),
     ("hf_disordered", PISCES_DIR / "data/hf_disordered"),
