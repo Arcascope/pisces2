@@ -111,37 +111,37 @@ ACC_G = {
     "dreamt": 1 / 64,  # g factor for Dreamt dataset
 }
 
-def nuke_memory(threshold_gb=20):
-    """Force cleanup if memory usage exceeds threshold."""
-    import psutil
-    import gc
+# def nuke_memory(threshold_gb=20):
+#     """Force cleanup if memory usage exceeds threshold."""
+#     import psutil
+#     import gc
     
-    process = psutil.Process()
-    mem_gb = process.memory_info().rss / 1e9
+#     process = psutil.Process()
+#     mem_gb = process.memory_info().rss / 1e9
     
-    if mem_gb > threshold_gb:
-        print(f"Memory usage {mem_gb:.1f}GB exceeds threshold, forcing cleanup...")
+#     if mem_gb > threshold_gb:
+#         print(f"Memory usage {mem_gb:.1f}GB exceeds threshold, forcing cleanup...")
         
-        # Clear all TensorFlow state
-        tf.keras.backend.clear_session()
+#         # Clear all TensorFlow state
+#         keras.backend.clear_session()
         
-        # Force garbage collection
-        for _ in range(3):
-            gc.collect()
+#         # Force garbage collection
+#         for _ in range(3):
+#             gc.collect()
         
-        # Optional: restart TensorFlow
-        # This is drastic but effective
-        import sys
-        tf_modules = [m for m in sys.modules if 'tensorflow' in m]
-        for m in tf_modules:
-            del sys.modules[m]
+#         # Optional: restart TensorFlow
+#         # This is drastic but effective
+#         import sys
+#         tf_modules = [m for m in sys.modules if 'tensorflow' in m]
+#         for m in tf_modules:
+#             del sys.modules[m]
         
-        # Re-import
-        import tensorflow as tf
-        tf.config.run_functions_eagerly(True)
+#         # Re-import
+#         import tensorflow as tf
+#         tf.config.run_functions_eagerly(True)
         
-        return True
-    return False
+#         return True
+#     return False
 
 def get_base_freq(data_set_name):
     for key in BASE_FREQUENCY:
@@ -1034,8 +1034,6 @@ class SleepClassifier(plearn.LOOClassifier):
                 results.append(row_data)
                 self.print_memory_usage()
 
-                nuke_memory(threshold_gb=50)
-
         # Print summary of model architecture
         summary_model.summary()
 
@@ -1250,7 +1248,6 @@ class SleepClassifier(plearn.LOOClassifier):
         if "confusion_matrix" in row_data:
             row_data.pop("confusion_matrix")
         self.print_memory_usage()
-        nuke_memory(threshold_gb=40)
         end = time.time()
         print(f">>>>>>> Single split took {end - start:.2f} seconds.")
 
@@ -1795,7 +1792,7 @@ class SleepClassifier(plearn.LOOClassifier):
                         ids_train: np.ndarray = np.concatenate(
                             [subject_ids[training_sel], subject_ids[testing_sel][test_added_to_train]], axis=0
                         )
-                        test_dataset: np.ndarray = f"Clinical {k}LO, tr: H+C" 
+                        # test_dataset: np.ndarray = f"Clinical {k}LO, tr: H+C" 
 
                         test_key_i = f"{make_test_key(k=k, k_mc_i=k_mc_i, add_mc_i=mc_i, added=add_n)}"
 
@@ -1811,7 +1808,7 @@ class SleepClassifier(plearn.LOOClassifier):
                             sets_train=sets_train,
                             initial_lr=initial_lr,
                             test_key=test_key_i,
-                            roc_legend_key=test_dataset,
+                            roc_legend_key=f"{self.config.roc_legend} add {add_n}",
                             training_sets=training_sets,
                             testing_sets=testing_sets,
                             epochs=self.config.epochs,

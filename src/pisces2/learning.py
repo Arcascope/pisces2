@@ -198,7 +198,7 @@ class MaskedMetrics:
     def masked_tst_error(y_true: np.ndarray,
                          y_pred: np.ndarray,
                          sleep_class_label: int = SLEEP_CLASS_LABEL,
-                         mask_value: int = -1,):
+                         mask_value: int = -1,) -> Tuple[int, int]:
         """Compute SIGNED total sleep time error ignoring -1 labels:
         TRUE - PREDICTED
         
@@ -212,7 +212,7 @@ class MaskedMetrics:
         true_tst = MaskedMetrics.masked_total_sleep_time(y_true_flat, sleep_class_label, mask_value)
         pred_tst = MaskedMetrics.masked_total_sleep_time(y_pred_flat, sleep_class_label, mask_value)
 
-        return true_tst - pred_tst
+        return true_tst - pred_tst, true_tst
 
 
 
@@ -613,6 +613,9 @@ def evaluate_predictions(
         # Calculate metrics
         sleep_mask = y_true_filtered == sleep_class_label
         wake_mask = y_true_filtered == wake_class_label
+        tst_error, true_sleep = MaskedMetrics.masked_tst_error(
+                y_true_filtered, y_pred_filtered, sleep_class_label=sleep_class_label
+            ).numpy()
 
         metrics: Dict[str, float | np.ndarray] = {
             "sleep_accuracy": (
@@ -628,9 +631,8 @@ def evaluate_predictions(
             "overall_accuracy": accuracy_score(y_true_filtered, y_pred_filtered),
             "f1_score": f1_score(y_true_filtered, y_pred_filtered, average="weighted"),
             "threshold": float(sleep_threshold),
-            "tst_error": MaskedMetrics.masked_tst_error(
-                y_true_filtered, y_pred_filtered, sleep_class_label=sleep_class_label
-            ).numpy().item()
+            "tst_error": true_sleep,
+            "true_sleep_minutes": true_sleep,
         }
 
     else:
@@ -679,12 +681,14 @@ def evaluate_predictions(
         sleep_mask = y_true_filtered != wake_class_label
         # where is it truly sleep AND predicted sleep
         sleep_pred = y_pred_filtered[sleep_mask] != wake_class_label
+        tst_error, true_sleep = MaskedMetrics.masked_tst_error(
+            y_true_filtered, y_pred_filtered, sleep_class_label=sleep_class_label
+        ).numpy()
 
         metrics["threshold"] = float(sleep_threshold)
         metrics["sleep_accuracy"] = np.mean(sleep_pred) if np.sum(sleep_mask) > 0 else 0.0
-        metrics["tst_error"] = MaskedMetrics.masked_tst_error(
-            y_true_filtered, y_pred_filtered, sleep_class_label=sleep_class_label
-        ).numpy().item()
+        metrics["tst_error"] = tst_error
+        metrics["true_sleep_minutes"] = true_sleep
 
     return y_pred_class, y_pred_prob, metrics
 
