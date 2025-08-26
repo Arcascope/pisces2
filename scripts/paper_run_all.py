@@ -127,7 +127,7 @@ def run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_iter: int = 5)
         tag=f"{int(time.time())}",  # provide a uniqueness tag for the run
         leave_k_out=lko,
         leave_k_out_mc_iter=lko_mc_iter,
-        k_new=[0, 1, 2, 5, 10, 20, 32],
+        k_new=[0, 1, 2, 5, 10, 20],
         mc_iter=same_k_mc_iter,
         roc_legend=f"Tr: Healthy + Clin. (L{lko}O)",
         run_extn=f"L{lko}O",
@@ -143,6 +143,6 @@ def timed_run_wrapper(run_fn: Callable):
 
 
 if __name__ == "__main__":
-    # timed_run_wrapper(run_standard_loo_trained_healthy_only)
+    timed_run_wrapper(run_standard_loo_trained_healthy_only)
     # timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical)
-    timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(5, 2))
+    # timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(5, 1))
