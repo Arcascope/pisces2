@@ -1141,7 +1141,7 @@ class SleepClassifier(plearn.LOOClassifier):
             set_select = np.zeros(sets_train.shape, dtype=bool)
             for ds in testing_sets:
                 if ds in training_sets:
-                    set_select = np.logical_or(sets_train, sets_train == ds)
+                    set_select = np.logical_or(set_select, sets_train == ds)
             X_train_from_test_set = X_train[set_select]
             y_train_from_test_set = y_train[set_select]
         else:
@@ -1516,7 +1516,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     test_key=test_key_i,
                     roc_legend_key=f"{self.config.roc_legend} (Test: {pretty_test_set})",
                     training_sets=training_sets,
-                    testing_sets=testing_sets,
+                    testing_sets=[test_dataset],
                     epochs=self.config.epochs,
                     batch=self.config.batch,
                 )
