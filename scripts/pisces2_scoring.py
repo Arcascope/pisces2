@@ -9,6 +9,7 @@ from pathlib import Path
 import pickle
 from typing import Callable, Dict, List, Tuple
 
+import scipy
 import tensorflow as tf
 tf.data.experimental.enable_debug_mode()
 tf.config.run_functions_eagerly(True)  # Disable ALL tf.function compilation
@@ -1870,13 +1871,33 @@ class SleepClassifier(plearn.LOOClassifier):
             )
             subject_ids.append(subject_id)
 
-        big_X_inputs, big_y_inputs, big_time, dataset_array = self.prepare_io(
+        big_X_inputs, big_y_trues, big_time, dataset_array = self.prepare_io(
             all_sequences_with_source
         )
+
+        # Now mask some minutes on either side of a -1 label
+        time_dt = big_time[1] - big_time[0]
+        one_minute = int(np.round(60 / time_dt))
+        mask_kernel = np.ones((one_minute,))
+        for b_idx in range(len(big_y_trues)):
+            b_mask = big_y_trues[b_idx] < 0
+            big_y_mask = np.where(
+                b_mask,  # Mask for -1 labels
+                np.nan,
+                1.0,)
+            big_y_mask = np.convolve(big_y_mask, mask_kernel, mode="same")
+            nans = np.isnan(big_y_mask)
+            print(f"New nans: {np.sum(nans)} from {np.sum(b_mask)}")
+            big_y_trues[b_idx] = np.where(
+                np.isnan(big_y_mask), 
+                -1,
+                big_y_trues[b_idx]
+            )  # Set to -1 if within 1 minute of -1 label
+            
         
         return (np.array(subject_ids),
                 big_X_inputs,
-                big_y_inputs,
+                big_y_trues,
                 big_time,
                 dataset_array)
 
