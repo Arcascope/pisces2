@@ -64,7 +64,7 @@ def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1):
         filters_multiplier=2,
         adaptive_alpha_tuning=False,
         balance_weights=False,
-        training_sets=["walch_et_al"],
+        training_sets=["walch_et_al", "hf_disordered"],
         testing_sets=["walch_et_al", "hf_disordered"],
         leave_k_out=None,  # default is true LOO
         mc_iter=mc_iter,  # repeats LOO this many times
@@ -72,7 +72,7 @@ def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1):
         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
         tag=f"{int(time.time())}",  # provide a uniqueness tag for the run
         roc_legend="Tr: Healthy + Clin.",
-        run_extn="LOO",
+        run_extn="LOO-mixed",
         force_retrain=True
     )
 
@@ -97,7 +97,7 @@ def run_standard_loo_trained_healthy_only(mc_iter: int = 1):
         leave_k_out=None,  # default is true LOO
         mc_iter=mc_iter,  # repeats LOO this many times
         results_base_dir=RESULTS_BASE_DIR,
-        run_extn="LOO",
+        run_extn="LOO-healthy",
         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
         tag=f"{int(time.time())}",  # provide a uniqueness tag for the run
         roc_legend="Tr: Healthy Only",
@@ -145,6 +145,6 @@ def timed_run_wrapper(run_fn: Callable):
 
 
 if __name__ == "__main__":
-    timed_run_wrapper(run_standard_loo_trained_healthy_only)
-    # timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical)
+    # timed_run_wrapper(run_standard_loo_trained_healthy_only)
+    timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical)
     # timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(5, 1))
