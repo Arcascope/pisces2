@@ -1066,21 +1066,16 @@ class SleepClassifier(plearn.LOOClassifier):
         # Create and compile model
         model = self.create_model(input_shape=X_train[0].shape)
 
-        # Compile (loss is handled internally now)
+        # Compile
         optimizer = keras.optimizers.AdamW(learning_rate=initial_lr)
         model.compile(
             optimizer=optimizer,
             loss=loss,
             metrics=training_metrics,
         )
-        # model.compile(
-        #     optimizer=optimizer,
-        #     metrics=training_metrics,  # Your existing metrics
-        # )
         # Setup callbacks
         checkpoint_path = self.cache_dir / f"best_model_{test_key}.keras"
         monitor_metric = "val_masked_accuracy"
-        # metric_mode = 'min'
         metric_mode = "max"  # We want to maximize accuracy
         callbacks = [
             keras.callbacks.EarlyStopping(
@@ -1111,6 +1106,7 @@ class SleepClassifier(plearn.LOOClassifier):
         print(f"Training shape: {X_train.shape} -> {y_train.shape}")
         print(f"Testing shape: {X_test.shape} -> {y_test.shape}")
 
+        start = time.time()
         _ = model.fit(
             X_train,
             y_train,
@@ -1120,6 +1116,11 @@ class SleepClassifier(plearn.LOOClassifier):
             callbacks=callbacks,
             verbose=fit_verbose,
         )
+        end = time.time()
+        print(f">>>>>>> Took {end - start:.2f} seconds to train 1 split")
+        print(f">>>>>>> Took {end - start:.2f} seconds to train 1 split")
+        print(f">>>>>>> Took {end - start:.2f} seconds to train 1 split")
+        print(f">>>>>>> Took {end - start:.2f} seconds to train 1 split")
 
 
         # contextualize the results, compare stats of train and test sets
@@ -1138,15 +1139,24 @@ class SleepClassifier(plearn.LOOClassifier):
         )
 
         if testing_sets:
-            set_select = np.zeros(sets_train.shape, dtype=bool)
+            set_select = np.full(
+                shape=sets_train.shape,
+                fill_value=False,
+                dtype=bool)
             for ds in testing_sets:
                 if ds in training_sets:
                     set_select = np.logical_or(set_select, sets_train == ds)
-            X_train_from_test_set = X_train[set_select]
-            y_train_from_test_set = y_train[set_select]
+            if np.sum(set_select) > 0:
+                X_train_from_test_set = X_train[set_select]
+                y_train_from_test_set = y_train[set_select]
+            else:
+                print("Warning: No training data from testing sets, using all training data for thresholding.")
+                X_train_from_test_set = X_train
+                y_train_from_test_set = y_train
         else:
             X_train_from_test_set = X_train
             y_train_from_test_set = y_train
+        print(f"Evaluating on {X_train_from_test_set.shape[0]} subjects")
         y_train_pred_logits = model(X_train_from_test_set, training=False)
         outputs_1d = y_train_pred_logits.shape[-1] == 1
         if outputs_1d:
@@ -1482,25 +1492,6 @@ class SleepClassifier(plearn.LOOClassifier):
                 if test_key_i in roc_curves:
                     print(f"Skipping {test_key_i} as it's already been computed.")
                     continue
-                plot_save_path = plot_dir / f"{test_key}_results.png"
-                # plotting.plot_subject_results(
-                #     subject_id=test_subject,
-                #     accel_df=None,  # comment out for now, it's not aligned with the time-centered features
-                #     features=X_test,
-                #     # trim the data to test_features;
-                #     # this might do nothing, or it
-                #     # might cut off the padding added
-                #     # to the end of this subject.
-                #     feature_times=big_time[: len(X_test)],
-                #     y_pred_prob=np.zeros((len(X_test), 4)),#y_pred_prob[: len(X_test)],
-                #     true_psg=y_test[: len(X_test)],
-                #     y_pred_class=np.zeros(len(X_test)),
-                #     num_classes=NUM_CLASSES,
-                #     class_names=CLASS_NAMES,
-                #     save_path=plot_save_path,
-                #     dataset_name=test_dataset,
-                # )
-                # continue
                 pretty_test_set = DATA_SET_PRETTY_NAMES.get(test_dataset, test_dataset)
                 row_data, roc_data, y_pred_prob, y_pred_class = self._run_single_iteration(
                     X_train=X_train,
@@ -1540,6 +1531,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
                 
                 if mc_i == 0:
+                    plot_save_path = plot_dir / f"{test_key}_results.png"
                     # Plot results
                     test_features = X_test
                     y_pred_prob = y_pred_prob[0] if y_pred_prob.shape[0] == 1 else y_pred_prob
