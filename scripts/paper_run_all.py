@@ -51,7 +51,7 @@ def run_with_config(config: plearn.LOOClassifierConfig,
         config=config,
     )
 
-def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 10):
+def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1):
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
@@ -79,7 +79,7 @@ def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 10):
     run_with_config(classifier_config, dataset_configs[:2])
 
 
-def run_standard_loo_trained_healthy_only(mc_iter: int = 10):
+def run_standard_loo_trained_healthy_only(mc_iter: int = 1):
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
