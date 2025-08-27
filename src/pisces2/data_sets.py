@@ -298,7 +298,7 @@ def check_duplicate_timestamps(
     return df[df[timestamp_col].duplicated()]
 
 
-def get_subject_data(data, subject_id):
+def get_subject_data(data: DataSetObject, subject_id: str):
     accelerometer_data = data.get_feature_data("accelerometer", subject_id)
     accelerometer_data.columns = [TIMESTAMP_COL, X_COL, Y_COL, Z_COL]
     psg_data = data.get_feature_data("psg", subject_id)
@@ -898,26 +898,6 @@ def extract_motion(
         if mask_psg
         else trimmed_psg_data
     )
-    sleep_wake_masked_psg = psg_to_sleep_wake(
-            masked_psg_data,
-            sleep_class_label=sleep_class,
-            wake_class_label=wake_class,
-        )
-    first_sleep_index = 0
-    last_sleep_index = 0
-    for epoch in sleep_wake_masked_psg[PSG_COL]:
-        if epoch == sleep_class:
-            break
-        first_sleep_index += 1
-    for epoch in reversed(sleep_wake_masked_psg[PSG_COL]):
-        if epoch == sleep_class:
-            break
-        last_sleep_index += 1
-    
-    # Mark as WAKE all epochs before the first sleep epoch and after the last sleep epoch
-    # At this point we are working with RAW labels, where wake is 0 and sleep stages are > 0
-    masked_psg_data.loc[:first_sleep_index, PSG_COL] = 0
-    masked_psg_data.loc[len(masked_psg_data)-last_sleep_index:, PSG_COL] = 0
 
     num_class_resolved_psg: np.ndarray
     if num_classes == 2:
