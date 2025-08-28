@@ -12,4 +12,6 @@ results/*
 *.keras
 *.png
 launch_experiment.sh
-*/feature_cache/*
+**/feature_cache/*
+**.npz
+**/config.json
