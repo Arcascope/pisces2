@@ -1071,19 +1071,19 @@ def plot_subject_results(
         axes[0].set_ylabel("Acceleration", fontsize=10)
 
     # 2. Heart rate
-    hr_series = features[:, 1]
+    hr_series = features[:, 3]
     axes[1 - idx_adj].plot(feature_times, hr_series, "r-", linewidth=1.5)
     axes[1 - idx_adj].set_ylabel("Heart Rate\n(bpm)", fontsize=10)
     axes[1 - idx_adj].grid(True, alpha=0.3)
 
     # 3. Breathing rate
-    br_series = features[:, 0]
+    br_series = features[:, 1]
     axes[2 - idx_adj].plot(feature_times, br_series, "c-", linewidth=1.5)
     axes[2 - idx_adj].set_ylabel("Breathing Rate\n(breaths/min)", fontsize=10)
     axes[2 - idx_adj].grid(True, alpha=0.3)
 
     # 4. Frequency sum
-    freq_sum_series = features[:, 2]
+    freq_sum_series = features[:, 0]
     axes[3 - idx_adj].plot(feature_times, freq_sum_series, "m-", linewidth=1.5)
     axes[3 - idx_adj].set_ylabel("Frequency Sum\n(normalized)", fontsize=10)
     axes[3 - idx_adj].grid(True, alpha=0.3)

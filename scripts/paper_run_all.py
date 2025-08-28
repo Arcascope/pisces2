@@ -100,7 +100,7 @@ def run_standard_loo_trained_healthy_only(mc_iter: int = 1):
         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
         tag=f"{int(time.time())}_renorm",  # provide a uniqueness tag for the run
         roc_legend="Tr: Healthy Only",
-        run_extn="LOO-healthy-renorm",
+        run_extn="LOO-healthy-renorm-2",
         force_retrain=True,
     )
 

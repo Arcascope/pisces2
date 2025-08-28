@@ -312,24 +312,24 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # now do normalization by dataset
         unique_sets = np.unique(dataset_array)
-        # for dataset_name in unique_sets:
-        #     select = dataset_array == dataset_name
-        #     # Stack all sequences for this dataset
-        #     dataset_X = big_X_inputs[select]
-        #     dataset_not_padded = big_X_data_select[select]
-        #     dataset_to_normalize = dataset_X[dataset_not_padded]
-        #     dataset_to_normalize = dataset_to_normalize.reshape(-1, dataset_X.shape[-1])
-        #     # Compute mean and std for this dataset
-        #     eps = 0.05
-        #     # max_X, min_X = np.quantile(dataset_to_normalize, [1 - eps, eps], axis=0)
-        #     max_X, min_X = dataset_to_normalize.max
-        #     print(dataset_X.shape)
-        #     print(max_X, min_X)
-        #     # Normalize each sequence
-        #     dataset_X = (dataset_X - min_X) / (max_X - min_X + 1e-8)
-        #     # dataset_X = np.clip(dataset_X, 0.0, 1.0)  # Ensure values are in [0, 1]
-        #     big_X_inputs[select] = dataset_X
-        #     big_X_inputs[select][~dataset_not_padded] = 0.0  # Set padded values to 0
+        for dataset_name in unique_sets:
+            select = dataset_array == dataset_name
+            # Stack all sequences for this dataset
+            dataset_X = big_X_inputs[select]
+            dataset_not_padded = big_X_data_select[select]
+            dataset_to_normalize = dataset_X[dataset_not_padded]
+            # 2 is the freq sum axis
+            INACTIVE_THRESHOLD = 4.0
+            dataset_to_normalize = dataset_to_normalize.reshape(-1, dataset_X.shape[-1])
+            inactive_sel = dataset_to_normalize[..., 0] < INACTIVE_THRESHOLD 
+            mean_value = np.mean(dataset_to_normalize[inactive_sel], axis=0)
+            std_value = np.std(dataset_to_normalize[inactive_sel], axis=0)
+            dataset_X = (dataset_X - mean_value) / (
+                std_value + 1e-7
+            )
+            big_X_inputs[select] = dataset_X
+            big_X_inputs[select][~dataset_not_padded] = 0.0  # zero out padding
+            big_X_inputs[select][..., 0] = INACTIVE_THRESHOLD
 
         return big_X_inputs, big_y_inputs, big_time, dataset_array
 

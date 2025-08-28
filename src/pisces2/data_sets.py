@@ -451,7 +451,7 @@ def rescale_spectrogram(
     """
     Rescale the spectrogram
     """
-    return Sxx / 1.0 #np.maximum(Sxx.max(axis=axis, keepdims=True), epsilon)
+    return Sxx / np.maximum(Sxx.max(axis=axis, keepdims=True), epsilon)
 
 
 def find_spectrogram_peaks(
@@ -718,7 +718,7 @@ def compute_motion_rates(
         samples_overlap=samples_overlap,
     )
     print(f"NFFT: {samples_per_segment} OVERLAP: {samples_overlap} DT: {t_spec[1] - t_spec[0]}")
-    p_full = rescale_spectrogram(Sxx_full)
+    p_full = Sxx_full
 
     freq_sum = np.sum(Sxx_full, axis=0)
     freq_sum -= np.median(freq_sum)
@@ -929,10 +929,10 @@ def extract_motion(
     )
     features = np.column_stack(
         (
-            results["BR_smooth"],
-            results["HR_smooth"],
             results["freq_sum"],
+            results["BR_smooth"],
             std_dict["BR_std"],
+            results["HR_smooth"],
             std_dict["HR_std"],
         )
     )
