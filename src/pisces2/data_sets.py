@@ -451,7 +451,7 @@ def rescale_spectrogram(
     """
     Rescale the spectrogram
     """
-    return Sxx / np.maximum(Sxx.max(axis=axis, keepdims=True), epsilon)
+    return Sxx / 1.0 #np.maximum(Sxx.max(axis=axis, keepdims=True), epsilon)
 
 
 def find_spectrogram_peaks(
