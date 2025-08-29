@@ -31,7 +31,10 @@ dataset_configs = [
 walch_ignored = ["7749105", "8258170", "5383425"]
 WALCH_TOTAL = 31 - len(walch_ignored)  # 28 at time of writing
 dreamt_ignored = ["S004"]
-hf_disordered_ignored = ["AWS020", "AWS022"]
+hf_disordered_ignored = [
+    "AWS014",  # very short recording
+    "AWS020",
+    "AWS022"]
 dataset_ignore_ids = {
     "walch_et_al": walch_ignored,
     "dreamt": dreamt_ignored,
@@ -98,9 +101,9 @@ def run_standard_loo_trained_healthy_only(mc_iter: int = 1):
         mc_iter=mc_iter,  # repeats LOO this many times
         results_base_dir=RESULTS_BASE_DIR,
         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
-        tag=f"{int(time.time())}_renorm",  # provide a uniqueness tag for the run
+        tag=f"{int(time.time())}_16hz_low_mask",  # provide a uniqueness tag for the run
         roc_legend="Tr: Healthy Only",
-        run_extn="LOO-healthy-renorm-2",
+        run_extn="LOO-healthy-16Hz-low-mask",
         force_retrain=True,
     )
 

@@ -28,7 +28,7 @@ import pisces2.learning as plearn
 import pisces2.scoring as pscore
 import pisces2.plotting as plotting
 import pisces2.utils as putils
-from pisces2.constants import TIMESTAMP_COL
+from pisces2.constants import END_HZ, TIMESTAMP_COL
 
 # configuration
 KERNEL_WIDTH = 15 * 4 + 1  # 15 minutes, 0.25 minutes per step
@@ -304,7 +304,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
             channel_0_select_padded = np.pad(
                 channel_0_select,
-                ((pad_before, pad_after), (0, 0)),
+                (pad_before, pad_after),
                 mode="constant",
                 constant_values=False,
             )
@@ -338,10 +338,9 @@ class SleepClassifier(plearn.LOOClassifier):
             dataset_X = (dataset_X - mean_value) / (
                 std_value + 1e-7
             )
+            dataset_X[~dataset_not_padded] = 0.0  # zero out padding
+            dataset_X[~big_X_channel_0_select[select]] = INACTIVE_THRESHOLD
             big_X_inputs[select] = dataset_X
-            big_X_inputs[select][~dataset_not_padded] = 0.0  # zero out padding
-
-            big_X_inputs[select][~big_X_channel_0_select[select]] = INACTIVE_THRESHOLD
 
         return big_X_inputs, big_y_inputs, big_time, dataset_array
 
@@ -406,7 +405,7 @@ class SleepClassifier(plearn.LOOClassifier):
                         )
 
                     # Extract features
-                    set_freq = 32  # get_base_freq(dataset_name)
+                    set_freq = END_HZ
                     nfft = 1024
                     extraction = pds.extract_motion(
                         raw_accelerometer_data=raw_accelerometer_data,

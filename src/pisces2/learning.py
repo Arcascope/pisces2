@@ -23,7 +23,7 @@ class MaskedMetrics:
     focal_alpha: List[float] = [9.0, 1.0]
     focal_gamma: float = 2.0
     num_classes: int = 2
-    psg_dt_minues: float = 15/60
+    psg_dt_minutes: float = 15/60
 
 
     @staticmethod
@@ -182,17 +182,9 @@ class MaskedMetrics:
                                 mask_value: int = -1,
                                 ):
         """Compute total sleep time ignoring -1 labels."""
-        # Flatten inputs
-        y_wake_sleep_flat = tf.reshape(y_wake_sleep, [-1])
-        # Create mask for valid labels (not -1)
-        mask = tf.cast(tf.not_equal(y_wake_sleep_flat, mask_value), tf.float32)
+        total_sleep_indices = np.sum(y_wake_sleep == sleep_class_label)
+        return total_sleep_indices * MaskedMetrics.psg_dt_minutes  # convert to minutes
 
-        # Apply mask
-        sleep_mask = tf.cast(tf.equal(y_wake_sleep_flat, sleep_class_label), tf.float32)
-        masked_sleep = sleep_mask * mask
-        total_sleep_time = tf.reduce_sum(masked_sleep)
-        return total_sleep_time * MaskedMetrics.psg_dt_minues  # convert to minutes
-    
     @staticmethod
     # @tf.function(reduce_retracing=True) 
     def masked_tst_error(y_true: np.ndarray,
@@ -206,8 +198,12 @@ class MaskedMetrics:
         - Positive means under-estimating sleep, PREDICTED < TRUE
         """
         # Flatten inputs
-        y_true_flat = tf.reshape(y_true, [-1])
-        y_pred_flat = tf.reshape(y_pred, [-1])
+        y_true_flat = y_true.flatten()
+        y_pred_flat = y_pred.flatten()
+
+        not_masked = y_pred_flat >= 0
+        y_true_flat = y_true_flat[not_masked]
+        y_pred_flat = y_pred_flat[not_masked]
 
         true_tst = MaskedMetrics.masked_total_sleep_time(y_true_flat, sleep_class_label, mask_value)
         pred_tst = MaskedMetrics.masked_total_sleep_time(y_pred_flat, sleep_class_label, mask_value)
@@ -638,8 +634,8 @@ def evaluate_predictions(
     else:
         # Multi-class classification
         y_pred_prob = tf.nn.softmax(y_pred, axis=-1).numpy() if from_logits else y_pred
+        sleep_prob = stage_probabilities_to_sleep(y_pred_prob, wake_class=wake_class_label)
         # Use a threshold to pick out the wake, then go with most likely
-        sleep_threshold = sleep_threshold
         y_pred_class = (
             np.argmax(y_pred_prob, axis=-1)
             if sleep_threshold is None
@@ -654,7 +650,7 @@ def evaluate_predictions(
         y_pred_class_flat = y_pred_class.flatten()
 
         # Filter out masked values
-        mask = y_test_flat != -1
+        mask = y_test_flat >= 0
         y_true_filtered = y_test_flat[mask].astype(int)
         y_pred_filtered = y_pred_class_flat[mask]
 
@@ -679,19 +675,23 @@ def evaluate_predictions(
         # note we have already removed masked timestamps, 
         # so != wake_class_label is equivalent to "> 0" when wake is 0.
         sleep_mask = y_true_filtered != wake_class_label
-        # where is it truly sleep AND predicted sleep
-        sleep_pred = y_pred_filtered[sleep_mask] != wake_class_label
+        sleep_pred = (sleep_prob >= sleep_threshold).astype(int)
+        sleep_pred_filtered = sleep_pred[mask]
         tst_error, true_sleep = MaskedMetrics.masked_tst_error(
-            y_true_filtered, y_pred_filtered, sleep_class_label=sleep_class_label
+            sleep_mask, sleep_pred_filtered, sleep_class_label=sleep_class_label
         )
 
         metrics["threshold"] = float(sleep_threshold)
-        metrics["sleep_accuracy"] = np.mean(sleep_pred) if np.sum(sleep_mask) > 0 else 0.0
+        metrics["sleep_accuracy"] = np.mean(sleep_pred * sleep_mask) if np.sum(sleep_mask) > 0 else 0.0
         metrics["tst_error"] = tst_error
         metrics["true_sleep_minutes"] = true_sleep
 
     return y_pred_class, y_pred_prob, metrics
 
+def stage_probabilities_to_sleep(y_pred_proba: np.ndarray,
+                                 wake_class: int = 0) -> np.ndarray:
+    sleep_proba = 1 - y_pred_proba[..., wake_class]
+    return sleep_proba
 
 def argmax_with_wake_preference(
     y_pred_proba,
