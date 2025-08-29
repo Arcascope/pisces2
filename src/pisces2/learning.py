@@ -208,7 +208,7 @@ class MaskedMetrics:
         true_tst = MaskedMetrics.masked_total_sleep_time(y_true_flat, sleep_class_label, mask_value)
         pred_tst = MaskedMetrics.masked_total_sleep_time(y_pred_flat, sleep_class_label, mask_value)
 
-        return (true_tst - pred_tst).numpy().item(), true_tst.numpy().item()
+        return (true_tst - pred_tst), true_tst
 
 
 
@@ -675,7 +675,7 @@ def evaluate_predictions(
         # note we have already removed masked timestamps, 
         # so != wake_class_label is equivalent to "> 0" when wake is 0.
         sleep_mask = y_true_filtered != wake_class_label
-        sleep_pred = (sleep_prob >= sleep_threshold).astype(int)
+        sleep_pred = (sleep_prob >= sleep_threshold).flatten().astype(int)
         sleep_pred_filtered = sleep_pred[mask]
         tst_error, true_sleep = MaskedMetrics.masked_tst_error(
             sleep_mask, sleep_pred_filtered, sleep_class_label=sleep_class_label
