@@ -16,6 +16,10 @@ from .scoring import ThresholdFinder
 from sklearn.metrics import f1_score, confusion_matrix, accuracy_score
 from .constants import PSG_CLASS_TO_NAME, SLEEP_CLASS_LABEL, WAKE_CLASS_LABEL
 
+TST_ERROR_COL = "tst_error"
+TRUE_SLEEP_COL = "true_sleep_minutes"
+
+
 
 class MaskedMetrics:
     """Custom metrics that handle -1 (masked) labels correctly."""
@@ -674,17 +678,17 @@ def evaluate_predictions(
         # compute a sleep accuracy by bundling all non-wake together
         # note we have already removed masked timestamps, 
         # so != wake_class_label is equivalent to "> 0" when wake is 0.
-        sleep_mask = y_true_filtered != wake_class_label
+        sleep_mask = (y_true_filtered != wake_class_label).astype(int)
         sleep_pred = (sleep_prob >= sleep_threshold).flatten().astype(int)
         sleep_pred_filtered = sleep_pred[mask]
-        tst_error, true_sleep = MaskedMetrics.masked_tst_error(
-            sleep_mask, sleep_pred_filtered, sleep_class_label=sleep_class_label
-        )
+        true_sleep_time = np.sum(sleep_mask) * MaskedMetrics.psg_dt_minutes
+        pred_sleep_time = np.sum(sleep_pred_filtered) * MaskedMetrics.psg_dt_minutes
+        tst_error = true_sleep_time - pred_sleep_time
 
         metrics["threshold"] = float(sleep_threshold)
-        metrics["sleep_accuracy"] = np.mean(sleep_pred * sleep_mask) if np.sum(sleep_mask) > 0 else 0.0
-        metrics["tst_error"] = tst_error
-        metrics["true_sleep_minutes"] = true_sleep
+        metrics["sleep_accuracy"] = np.mean(sleep_pred_filtered * sleep_mask) if np.sum(sleep_mask) > 0 else 0.0
+        metrics[TST_ERROR_COL] = tst_error
+        metrics[TRUE_SLEEP_COL] = true_sleep_time
 
     return y_pred_class, y_pred_prob, metrics
 

@@ -1295,7 +1295,7 @@ class SleepClassifier(plearn.LOOClassifier):
                        save_csv: bool = True):
         if self.results is None:
             print(f"Setting up new results table. First row: {row_data}")
-            self.results = pd.DataFrame(row_data, index=[0])
+            self.results = pd.DataFrame([row_data])
         else:
             self.results.loc[len(self.results)] = row_data
         if save_csv:
@@ -1456,8 +1456,10 @@ class SleepClassifier(plearn.LOOClassifier):
             with np.load(roc_path, allow_pickle=True) as data:
                 roc_curves = data['arr_0'].item()
         
-        plot_dir = self.output_dir / "hypnograms"
-        os.makedirs(plot_dir, exist_ok=True)
+        hypno_dir = self.output_dir / "hypnograms"
+        bland_atlman_dir = self.output_dir / "bland_altman"
+        os.makedirs(hypno_dir, exist_ok=True)
+        os.makedirs(bland_atlman_dir, exist_ok=True)
         training_metrics = [plearn.MaskedMetrics.masked_accuracy]
         if NUM_CLASSES > 1:
             # Add per-class accuracy metrics for multi-class
@@ -1471,6 +1473,7 @@ class SleepClassifier(plearn.LOOClassifier):
         cv_tqdm = tqdm(total=len(big_X_inputs), desc="LOO non-MC Cross-validation")
         # MARK: LOO Split for loop
         for mc_i in range(self.config.mc_iter):
+            bland_altman_rows = []
             for i in range(len(big_X_inputs)):
                 cv_tqdm.set_postfix({"Leaving out": (dataset_array[i], subject_ids[i])})
                 if (self.cache_dir / "final" / f"model_{dataset_array[i]}_{subject_ids[i]}_mc_{mc_i+1}_of_{self.config.mc_iter}.keras").exists():
@@ -1535,6 +1538,17 @@ class SleepClassifier(plearn.LOOClassifier):
                 roc_curves[test_key_i] = roc_data
                 self.save_roc_data(roc_curves, save_npz=True, plot_curves=True)
 
+
+                # Bland-Altman TST error plots
+                bland_altman_rows.append(row_data)
+                fig, ax = plt.subplots(figsize=(15, 10))
+                plotting.plot_bland_altman_tst(
+                    cv_results=pd.DataFrame(bland_altman_rows),
+                    ax=ax,
+                )
+                fig.tight_layout()
+                fig.savefig(bland_atlman_dir / f"bland_altman_tst_mc_{mc_i+1}_of_{self.config.mc_iter}.png", dpi=300)
+
                 # Optional: print memory usage
                 if i % 2 == 0:
                     import psutil
@@ -1544,7 +1558,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
                 
                 if mc_i == 0:
-                    plot_save_path = plot_dir / f"{test_key}_results.png"
+                    plot_save_path = hypno_dir / f"{test_key}_results.png"
                     # Plot results
                     test_features = X_test
                     y_pred_prob = y_pred_prob[0] if y_pred_prob.shape[0] == 1 else y_pred_prob

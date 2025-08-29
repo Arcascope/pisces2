@@ -8,7 +8,9 @@ import seaborn as sns
 
 from scipy.interpolate import interp1d
 from pisces2.scoring import ThresholdFinder
+from pisces2.learning import TST_ERROR_COL, TRUE_SLEEP_COL
 from .constants import *
+
 import matplotlib.pyplot as plt
 from collections import defaultdict
 from .data_sets import rescale_spectrogram
@@ -16,7 +18,8 @@ from matplotlib.colors import LinearSegmentedColormap  # NEW
 
 # Set ggplot2 style and colorblind-friendly palette
 plt.style.use("ggplot")
-sns.set_palette("colorblind")
+SNS_PALETTE_NAME = "colorblind"
+sns.set_palette(SNS_PALETTE_NAME)
 
 # increase the font size for plots
 plt.rcParams.update({"font.size": 20})
@@ -27,6 +30,37 @@ def add_subplot_title(ax: plt.Axes, title: str, fontsize: int):
     Add a title to the subplot with a specific font size.
     """
     ax.set_title(title, fontsize=fontsize, fontweight="bold", loc="left", pad=20)
+
+
+def plot_bland_altman_tst(
+    cv_results: pd.DataFrame,
+    ax: plt.Axes,
+):
+    palette = sns.color_palette(SNS_PALETTE_NAME)
+    group_by_col = "roc_legend_key"
+
+    sns.scatterplot(
+        data=cv_results,
+        x=TRUE_SLEEP_COL,
+        y=TST_ERROR_COL,
+        hue=group_by_col,
+        s=100,
+        ax=ax,
+
+    )
+
+    ax.set_xlabel("True Sleep Minutes")
+    ax.set_ylabel("TST Error (min)")
+    ax.axhline(0, color="black", linestyle="--")
+    means = cv_results.groupby(by=group_by_col)[TST_ERROR_COL].mean()
+    for i, (label, mean) in enumerate(means.items()):
+        ax.axhline(mean,
+                      color=palette[i],
+                      linestyle=":",
+                      label=f"{label} Mean: {mean:.1f} min")
+    ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left', borderaxespad=0.)
+    ax.set_title("Bland-Altman Plot of TST Error by Model Type", fontsize=24)
+
 
 
 def plot_roc_curves(
