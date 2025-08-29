@@ -12,7 +12,7 @@ DREAMT_ACC_G_FACTOR = (
 )  # The factor to convert accelerometer data to g's, assuming 64Hz sampling rate
 PSG_DT = 30  # seconds
 ACC_HZ = 50  # Hz, the expected sampling frequency of the accelerometer data
-END_HZ = 16
+END_HZ = 32
 MINIMUM_ACCEL_SAMPLES_PER_PSG = END_HZ
 # FRACTION_OF_PSG = 0.75  # Fraction of PSG data to consider for accelerometer data
 # MINIMUM_ACCEL_SAMPLES_PER_PSG = (
