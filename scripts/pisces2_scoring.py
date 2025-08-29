@@ -266,6 +266,8 @@ class SleepClassifier(plearn.LOOClassifier):
         # used to be able to select the values that are actually from data, versus padded to fit a fixed-size input
         # starts out all "False" because by default we assume it's padding. When processing, we will set the True where data is present
         big_X_data_select = np.full_like(big_X_inputs, False, dtype=bool)
+        # This helps us select the padded part of channel 0 in the original big_X
+        big_X_channel_0_select = np.full_like(big_X_inputs, True, dtype=bool)
         if NUM_CLASSES == 1:
             big_y_inputs = np.full(
                 (len(all_X_sequences), max_y_len), -1, dtype=np.int32
@@ -288,6 +290,7 @@ class SleepClassifier(plearn.LOOClassifier):
             pad_before = (max_X_len - X_seq.shape[0]) // 2
             pad_after = max_X_len - X_seq.shape[0] - pad_before
             X_data_select = np.full_like(X_seq, True, dtype=bool)
+            channel_0_select = np.full_like(X_seq[:, 0], True, dtype=bool)
             X_seq_padded = np.pad(
                 X_seq, ((pad_before, pad_after), (0, 0)), mode="constant"
             )
@@ -299,8 +302,16 @@ class SleepClassifier(plearn.LOOClassifier):
                 constant_values=False,
             )
 
+            channel_0_select_padded = np.pad(
+                channel_0_select,
+                ((pad_before, pad_after), (0, 0)),
+                mode="constant",
+                constant_values=False,
+            )
+
             big_X_inputs[i] = X_seq_padded
             big_X_data_select[i] = X_data_select_padded
+            big_X_channel_0_select[i, :, 0] = channel_0_select_padded
 
             # find the same padding for y
             pad_before_y = (max_y_len - y_seq.shape[0]) // 2
@@ -329,7 +340,8 @@ class SleepClassifier(plearn.LOOClassifier):
             )
             big_X_inputs[select] = dataset_X
             big_X_inputs[select][~dataset_not_padded] = 0.0  # zero out padding
-            big_X_inputs[select][..., 0] = INACTIVE_THRESHOLD
+
+            big_X_inputs[select][~big_X_channel_0_select[select]] = INACTIVE_THRESHOLD
 
         return big_X_inputs, big_y_inputs, big_time, dataset_array
 
@@ -1877,23 +1889,23 @@ class SleepClassifier(plearn.LOOClassifier):
         )
 
         # Now mask some minutes on either side of a -1 label
-        time_dt = big_time[1] - big_time[0]
-        one_minute = int(np.round(60 / time_dt))
-        mask_kernel = np.ones((one_minute,))
-        for b_idx in range(len(big_y_trues)):
-            b_mask = big_y_trues[b_idx] < 0
-            big_y_mask = np.where(
-                b_mask,  # Mask for -1 labels
-                np.nan,
-                1.0,)
-            big_y_mask = np.convolve(big_y_mask, mask_kernel, mode="same")
-            nans = np.isnan(big_y_mask)
-            print(f"New nans: {np.sum(nans)} from {np.sum(b_mask)}")
-            big_y_trues[b_idx] = np.where(
-                np.isnan(big_y_mask), 
-                -1,
-                big_y_trues[b_idx]
-            )  # Set to -1 if within 1 minute of -1 label
+        # time_dt = big_time[1] - big_time[0]
+        # one_minute = int(np.round(60 / time_dt))
+        # mask_kernel = np.ones((one_minute,))
+        # for b_idx in range(len(big_y_trues)):
+        #     b_mask = big_y_trues[b_idx] < 0
+        #     big_y_mask = np.where(
+        #         b_mask,  # Mask for -1 labels
+        #         np.nan,
+        #         1.0,)
+        #     big_y_mask = np.convolve(big_y_mask, mask_kernel, mode="same")
+        #     nans = np.isnan(big_y_mask)
+        #     print(f"New nans: {np.sum(nans)} from {np.sum(b_mask)}")
+        #     big_y_trues[b_idx] = np.where(
+        #         np.isnan(big_y_mask), 
+        #         -1,
+        #         big_y_trues[b_idx]
+        #     )  # Set to -1 if within 1 minute of -1 label
             
         
         return (np.array(subject_ids),

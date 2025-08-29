@@ -556,7 +556,11 @@ def mask_data(
             & (accelerometer_data[timestamp_col] < psg_time + psg_dt)
         ]
         if len(accel_window) < minimum_accel_samples_per_psg:
-            psg_data.at[tidx, psg_col] = PSG_MASK
+            extra_mask_minutes = 1.5
+            extra_mask_idx = extra_mask_minutes * 60 // psg_dt
+            start = max(0, tidx - extra_mask_idx)
+            end = min(len(psg_data) - 1, tidx + extra_mask_idx)
+            psg_data.loc[start:end, psg_col] = PSG_MASK
             masks_added += 1
     print(f"Added {masks_added} masks to PSG data.")
     return psg_data
