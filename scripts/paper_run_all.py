@@ -83,6 +83,7 @@ def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1):
 
 
 def run_standard_loo_trained_healthy_only(mc_iter: int = 1):
+    run_time = int(time.time())
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
@@ -101,9 +102,9 @@ def run_standard_loo_trained_healthy_only(mc_iter: int = 1):
         mc_iter=mc_iter,  # repeats LOO this many times
         results_base_dir=RESULTS_BASE_DIR,
         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
-        tag=f"{int(time.time())}_32hz",  # provide a uniqueness tag for the run
+        tag=f"{run_time}_32hz",  # provide a uniqueness tag for the run
         roc_legend="Tr: Healthy Only",
-        run_extn="LOO-healthy-32hz",
+        run_extn=f"LOO-healthy-32hz",
         force_retrain=True,
     )
 
@@ -159,6 +160,7 @@ def run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_iter: int = 5)
         leave_k_out=lko,
         leave_k_out_mc_iter=lko_mc_iter,
         k_new=[0, 1, 2, 5, 10, 20],
+        # k_new=[-lko],
         mc_iter=same_k_mc_iter,
         roc_legend=f"Tr: Healthy + Clin. (L{lko}O)",
         run_extn=f"L{lko}O",
@@ -177,4 +179,4 @@ if __name__ == "__main__":
     timed_run_wrapper(run_standard_loo_trained_healthy_only)
     timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical)
     # timed_run_wrapper(run_standard_loo_clinical_only)
-    # timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(5, 1))
+    # timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(10, 1))

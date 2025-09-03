@@ -183,7 +183,8 @@ def plot_roc_curves(
             mean_tprs[dataset_idx] = mean_tpr
             std_tpr = np.std(interpolated_tprs, axis=0)
             mean_auc = np.trapz(mean_tpr, mean_fpr)
-            auc_arr_mean = avg_func(aucs)
+            n_auc = len(aucs)
+            ci = 1.96 * np.std(aucs) / np.sqrt(n_auc)
 
             # Plot mean curve for this dataset
             ax.plot(
@@ -191,7 +192,7 @@ def plot_roc_curves(
                 mean_tpr,
                 color=dataset_color,
                 linewidth=3,
-                label=f"{dataset} {average} ROC (N={len(curves)}, AUC = {mean_auc:.3f} ± {1.96 * np.std(aucs):.3f})",
+                label=f"{dataset} {average} ROC (N={n_auc}, AUC = {mean_auc:.3f} ± {ci:.3f})",
             )
             colors_used.append(dataset_color)
 
