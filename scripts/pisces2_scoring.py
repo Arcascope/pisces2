@@ -399,7 +399,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     raw_accelerometer_data, raw_psg_data = pds.get_subject_data(
                         dataset, subject_id
                     )
-                    if None in [raw_accelerometer_data, raw_psg_data]:
+                    if (raw_accelerometer_data is None) or (raw_psg_data is None):
                         print("Missing data for subject:", subject_id, "skipping!")
                         continue
 
