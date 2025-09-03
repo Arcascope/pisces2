@@ -300,9 +300,11 @@ def check_duplicate_timestamps(
 
 def get_subject_data(data: DataSetObject, subject_id: str):
     accelerometer_data = data.get_feature_data("accelerometer", subject_id)
-    accelerometer_data.columns = [TIMESTAMP_COL, X_COL, Y_COL, Z_COL]
+    if accelerometer_data is not None:
+        accelerometer_data.columns = [TIMESTAMP_COL, X_COL, Y_COL, Z_COL]
     psg_data = data.get_feature_data("psg", subject_id)
-    psg_data.columns = [TIMESTAMP_COL, PSG_COL]
+    if psg_data is not None:
+        psg_data.columns = [TIMESTAMP_COL, PSG_COL]
 
     return accelerometer_data, psg_data
 

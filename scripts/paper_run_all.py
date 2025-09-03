@@ -40,6 +40,7 @@ dataset_ignore_ids = {
     "walch_et_al": walch_ignored,
     "dreamt": dreamt_ignored,
     "hf_disordered": hf_disordered_ignored,
+    "hf_raw": hf_disordered_ignored,
 }
 
 
@@ -85,6 +86,8 @@ def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1):
 
 def run_standard_loo_trained_healthy_only(mc_iter: int = 1):
     run_time = int(time.time())
+    training_sets = ["walch_et_al"]
+    testing_sets = ["walch_et_al", "hf_raw"]
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
@@ -97,8 +100,8 @@ def run_standard_loo_trained_healthy_only(mc_iter: int = 1):
         filters_multiplier=2,
         adaptive_alpha_tuning=False,
         balance_weights=False,
-        training_sets=["walch_et_al"],
-        testing_sets=["walch_et_al", "hf_raw"],
+        training_sets=training_sets,
+        testing_sets=testing_sets,
         leave_k_out=None,  # default is true LOO
         mc_iter=mc_iter,  # repeats LOO this many times
         results_base_dir=RESULTS_BASE_DIR,
@@ -109,7 +112,7 @@ def run_standard_loo_trained_healthy_only(mc_iter: int = 1):
         force_retrain=True,
     )
 
-    run_with_config(classifier_config, dataset_configs[:2])
+    run_with_config(classifier_config, [d for d in dataset_configs if d[0] in training_sets + testing_sets])
 
 
 def run_standard_loo_clinical_only(mc_iter: int = 1):

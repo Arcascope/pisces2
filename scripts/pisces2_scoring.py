@@ -99,17 +99,20 @@ BASE_FREQUENCY = {
     "walch": 50.0,  # Hz
     "dreamt": 64.0,  # Hz
     "hf_disordered": 50.0,  # Hz
+    "hf_raw": 50.0,  # Hz
 }
 
 MASK = {
     "walch": True,  # Mask PSG for Walch dataset
     "hf_disordered": True,  # Mask PSG for HF Disordered dataset
+    "hf_raw": True,  # Mask PSG for HF Disordered dataset
     "dreamt": False,  # do not MASK PSG for Dreamt dataset
 }
 
 ACC_G = {
     "walch": 1.0,  # g factor for Walch dataset
     "hf_disordered": 1.0,  # g factor for HF Disordered dataset
+    "hf_raw": 1.0,  # g factor for HF Raw dataset
     "dreamt": 1 / 64,  # g factor for Dreamt dataset
 }
 
@@ -396,14 +399,18 @@ class SleepClassifier(plearn.LOOClassifier):
                     raw_accelerometer_data, raw_psg_data = pds.get_subject_data(
                         dataset, subject_id
                     )
+                    if None in [raw_accelerometer_data, raw_psg_data]:
+                        print("Missing data for subject:", subject_id, "skipping!")
+                        continue
 
                     # Handle dataset-specific preprocessing
                     if "dreamt" in dataset_name:
                         raw_psg_data = pds.map_psg_to_numeric_dreamt(raw_psg_data)
-                    if "hf_disordered" in dataset_name:
+                    if "hf" in dataset_name:
                         raw_psg_data = pds.map_psg_to_numeric_hf_disordered(
                             raw_psg_data
                         )
+                    
 
                     # Extract features
                     set_freq = END_HZ
@@ -439,6 +446,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     print(
                         f"Error processing subject {subject_id} from {dataset_name}: {e}"
                     )
+                    raise e
                     continue
 
         return all_features
