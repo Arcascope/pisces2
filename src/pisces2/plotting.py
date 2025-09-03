@@ -9,6 +9,7 @@ import seaborn as sns
 from scipy.interpolate import interp1d
 from pisces2.scoring import ThresholdFinder
 from pisces2.learning import TST_ERROR_COL, TRUE_SLEEP_COL
+from pisces2.stats import quick_ci95
 from .constants import *
 
 import matplotlib.pyplot as plt
@@ -38,6 +39,7 @@ def plot_bland_altman_tst(
 ):
     palette = sns.color_palette(SNS_PALETTE_NAME)
     group_by_col = "roc_legend_key"
+    ci_col = "tst_ci95"
 
     sns.scatterplot(
         data=cv_results,
@@ -58,6 +60,14 @@ def plot_bland_altman_tst(
                       color=palette[i],
                       linestyle=":",
                       label=f"{label} Mean: {mean:.1f} min")
+    if ci_col in cv_results.columns:
+        for i, (label, group) in enumerate(cv_results.groupby(by=group_by_col)):
+            for _, row in group.iterrows():
+                ax.plot([row[TRUE_SLEEP_COL], row[TRUE_SLEEP_COL]],
+                        [row[TST_ERROR_COL] - row[ci_col],
+                         row[TST_ERROR_COL] + row[ci_col]],
+                        color=palette[i],
+                        alpha=0.5)
     ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left', borderaxespad=0.)
     ax.set_title("Bland-Altman Plot of TST Error by Model Type", fontsize=24)
 
@@ -183,8 +193,7 @@ def plot_roc_curves(
             mean_tprs[dataset_idx] = mean_tpr
             std_tpr = np.std(interpolated_tprs, axis=0)
             mean_auc = np.trapz(mean_tpr, mean_fpr)
-            n_auc = len(aucs)
-            ci = 1.96 * np.std(aucs) / np.sqrt(n_auc)
+            ci = quick_ci95(aucs)
 
             # Plot mean curve for this dataset
             ax.plot(

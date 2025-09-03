@@ -91,6 +91,7 @@ SLEEP_CLASS_TARGET_ACCS = [0.95]
 DATA_SET_PRETTY_NAMES = {
     "walch_et_al": "Healthy",
     "hf_disordered": "Clinical",
+    "hf_raw": "Clinical",
     "dreamt": "DREAMT",
 }
 

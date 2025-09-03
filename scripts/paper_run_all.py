@@ -25,6 +25,7 @@ os.makedirs(RESULTS_BASE_DIR, exist_ok=True)
 dataset_configs = [
     ("walch_et_al", PISCES_DIR / "data/walch_et_al"),
     ("hf_disordered", PISCES_DIR / "data/hf_disordered"),
+    ("hf_raw", PISCES_DIR / "data/hf_raw"),
     # ("dreamt", PISCES_DIR / "data/dreamt"),
 ]
 # If None, all subjects will be used
@@ -67,15 +68,15 @@ def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1):
         filters_multiplier=2,
         adaptive_alpha_tuning=False,
         balance_weights=False,
-        training_sets=["walch_et_al", "hf_disordered"],
-        testing_sets=["walch_et_al", "hf_disordered"],
+        training_sets=["walch_et_al", "hf_raw"],
+        testing_sets=["walch_et_al", "hf_raw"],
         leave_k_out=None,  # default is true LOO
         mc_iter=mc_iter,  # repeats LOO this many times
         results_base_dir=RESULTS_BASE_DIR,
         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
         tag=f"{int(time.time())}_32hz",  # provide a uniqueness tag for the run
         roc_legend="Tr: Healthy + Clin.",
-        run_extn="LOO-mixed-32hz",
+        run_extn="LOO-mixed-raw",
         force_retrain=True
     )
 
@@ -97,14 +98,14 @@ def run_standard_loo_trained_healthy_only(mc_iter: int = 1):
         adaptive_alpha_tuning=False,
         balance_weights=False,
         training_sets=["walch_et_al"],
-        testing_sets=["walch_et_al", "hf_disordered"],
+        testing_sets=["walch_et_al", "hf_raw"],
         leave_k_out=None,  # default is true LOO
         mc_iter=mc_iter,  # repeats LOO this many times
         results_base_dir=RESULTS_BASE_DIR,
         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
         tag=f"{run_time}_32hz",  # provide a uniqueness tag for the run
         roc_legend="Tr: Healthy Only",
-        run_extn=f"LOO-healthy-32hz",
+        run_extn=f"LOO-healthy-raw",
         force_retrain=True,
     )
 
@@ -177,6 +178,6 @@ def timed_run_wrapper(run_fn: Callable):
 
 if __name__ == "__main__":
     timed_run_wrapper(run_standard_loo_trained_healthy_only)
-    timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical)
+    # timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical)
     # timed_run_wrapper(run_standard_loo_clinical_only)
     # timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(10, 1))
