@@ -27,7 +27,7 @@ class MaskedMetrics:
     focal_alpha: List[float] = [9.0, 1.0]
     focal_gamma: float = 2.0
     num_classes: int = 2
-    psg_dt_minutes: float = 15/60
+    psg_dt_minutes: float = 30/60
 
 
     @staticmethod
@@ -586,6 +586,7 @@ def evaluate_predictions(
 ):
     class_names = list(class_info.values())
     y_pred = y_pred[0] if y_pred.shape[0] == 1 else y_pred
+    n_subjects = y_pred.shape[0]
     if num_classes == 1:
 
         # Binary classification
@@ -615,7 +616,7 @@ def evaluate_predictions(
         wake_mask = y_true_filtered == wake_class_label
         tst_error, true_sleep = MaskedMetrics.masked_tst_error(
                 y_true_filtered, y_pred_filtered, sleep_class_label=sleep_class_label
-            ).numpy()
+            ).numpy() / n_subjects
 
         metrics: Dict[str, float | np.ndarray] = {
             "sleep_accuracy": (
@@ -682,13 +683,15 @@ def evaluate_predictions(
         sleep_mask = (y_true_filtered != wake_class_label).astype(int)
         sleep_pred = (sleep_prob >= sleep_threshold).flatten().astype(int)
         sleep_pred_filtered = sleep_pred[mask]
-        true_sleep_time = np.sum(sleep_mask) * MaskedMetrics.psg_dt_minutes
-        pred_sleep_time = np.sum(sleep_pred_filtered) * MaskedMetrics.psg_dt_minutes
+        true_sleep_time = np.sum(sleep_mask) * MaskedMetrics.psg_dt_minutes / n_subjects
+        pred_sleep_time = np.sum(sleep_pred_filtered) * MaskedMetrics.psg_dt_minutes / n_subjects
         tst_error = true_sleep_time - pred_sleep_time
 
         metrics["threshold"] = float(sleep_threshold)
-        metrics["sleep_accuracy"] = np.mean(sleep_pred_filtered * sleep_mask) if np.sum(sleep_mask) > 0 else 0.0
-        metrics["kappa"] = cohen_kappa_score(y_true_filtered, y_pred_filtered) if len(sleep_mask) > 0 else 0.0
+        metrics["sleep_accuracy"] = np.mean(sleep_pred_filtered * sleep_mask) \
+            if np.sum(sleep_mask) > 0 else 0.0
+        metrics["kappa"] = cohen_kappa_score(sleep_mask, sleep_pred_filtered) \
+            if len(sleep_mask) > 0 else 0.0
         metrics[TST_ERROR_COL] = tst_error
         metrics[TRUE_SLEEP_COL] = true_sleep_time
 
