@@ -12,6 +12,7 @@ FEATURES_EXTENSION = ".pkl"
 DATASET_NAME = "walch_et_al"
 SUBJECTS_PER_FOLD = 3   # number of subjects to hold out per fold for testing
 SUBJECTS_PER_VALIDATION = 3  # number of subjects to use for inner validation
+OPTIMIZATION_TRIALS = 100  # number of Optuna trials to run
 NUM_CLASSES = 4
 CLASS_WEIGHTS = [10.0, 0.2, 1.0, 1.0]
 CLASS_NAMES = ["Wake", "Light", "Deep", "REM"]
@@ -836,7 +837,7 @@ if __name__ == '__main__':
     try:
         study.optimize(
             objective, 
-            n_trials=20,
+            n_trials=OPTIMIZATION_TRIALS,
             gc_after_trial=True,
             catch=(Exception,)
         )
