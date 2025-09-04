@@ -13,7 +13,7 @@ from typing import List, Tuple, Dict
 from .data_sets import DataSetObject, MotionExtraction
 from .utils import get_git_commit_hash
 from .scoring import ThresholdFinder
-from sklearn.metrics import f1_score, confusion_matrix, accuracy_score
+from sklearn.metrics import cohen_kappa_score, f1_score, confusion_matrix, accuracy_score
 from .constants import PSG_CLASS_TO_NAME, SLEEP_CLASS_LABEL, WAKE_CLASS_LABEL
 
 TST_ERROR_COL = "tst_error"
@@ -630,6 +630,7 @@ def evaluate_predictions(
             ),
             "overall_accuracy": accuracy_score(y_true_filtered, y_pred_filtered),
             "f1_score": f1_score(y_true_filtered, y_pred_filtered, average="weighted"),
+            "kappa": cohen_kappa_score(y_true_filtered, y_pred_filtered),
             "threshold": float(sleep_threshold),
             "tst_error": true_sleep,
             "true_sleep_minutes": true_sleep,
@@ -687,6 +688,7 @@ def evaluate_predictions(
 
         metrics["threshold"] = float(sleep_threshold)
         metrics["sleep_accuracy"] = np.mean(sleep_pred_filtered * sleep_mask) if np.sum(sleep_mask) > 0 else 0.0
+        metrics["kappa"] = cohen_kappa_score(sleep_mask, sleep_pred_filtered) if len(sleep_mask) > 0 else 0.0
         metrics[TST_ERROR_COL] = tst_error
         metrics[TRUE_SLEEP_COL] = true_sleep_time
 

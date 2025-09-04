@@ -1125,7 +1125,7 @@ class SleepClassifier(plearn.LOOClassifier):
         ]
 
         # Train model
-        print(f"Training shape: {X_train.shape} -> {y_train.shape}")
+        print(f"\nTraining shape: {X_train.shape} -> {y_train.shape}")
         print(f"Testing shape: {X_test.shape} -> {y_test.shape}")
 
         start = time.time()
@@ -1139,9 +1139,6 @@ class SleepClassifier(plearn.LOOClassifier):
             verbose=fit_verbose,
         )
         end = time.time()
-        print(f">>>>>>> Took {end - start:.2f} seconds to train 1 split")
-        print(f">>>>>>> Took {end - start:.2f} seconds to train 1 split")
-        print(f">>>>>>> Took {end - start:.2f} seconds to train 1 split")
         print(f">>>>>>> Took {end - start:.2f} seconds to train 1 split")
 
 
