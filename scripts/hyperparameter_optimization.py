@@ -615,7 +615,7 @@ def objective(trial):
         logger.info(f"Trial {trial.number}: Starting {len(test_subjects_groups)}-fold cross-validation "
                    f"with {SUBJECTS_PER_FOLD} subjects held out per fold")
 
-        for fold_idx, test_indices in enumerate(test_subjects_groups[:1]):
+        for fold_idx, test_indices in enumerate(test_subjects_groups):
             test_subject_names = [subject_ids[idx] for idx in test_indices]
             logger.info(f"Trial {trial.number} - Fold {fold_idx+1}/{len(test_subjects_groups)}: "
                        f"Test subjects {test_subject_names}")
