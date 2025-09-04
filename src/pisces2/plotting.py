@@ -1191,8 +1191,9 @@ def plot_subject_results(
     else:
         # Multi-class: stacked probability plot
         colors = ["yellow", "lightblue", "darkblue", "red"]
+        output_times = feature_times[::len(feature_times)//len(y_pred_prob)]
         axes[4 - idx_adj].stackplot(
-            feature_times,
+            output_times,
             *[y_pred_prob[:, i] for i in range(num_classes)],
             colors=colors[:num_classes],
             labels=class_names,
@@ -1208,7 +1209,7 @@ def plot_subject_results(
             print("Unique PSG labels:", np.unique(true_psg))
 
             axes[5 - idx_adj].step(
-                feature_times,
+                output_times,
                 true_psg,
                 where="post",
                 color="black",
@@ -1221,7 +1222,7 @@ def plot_subject_results(
                 y_pred_class = (np.argmax(y_pred_prob, axis=1) \
                     if scorer is None else scorer.predict(y_pred=y_pred_prob))
             axes[5 - idx_adj].step(
-                feature_times,
+                output_times,
                 y_pred_class,
                 where="post",
                 marker="1",

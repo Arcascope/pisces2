@@ -502,12 +502,10 @@ class SleepClassifier(plearn.LOOClassifier):
         combined = layers.Concatenate()([main_branch, wide_branch])
 
         # # embedding = layers.Conv1D(256, kernel_size=1, padding="same", activation=None)(main_input)
-        # pre_output = SleepClassifier.attention_block(
-        #     combined,
-        #     num_heads=6,
-        # )
-        combined = layers.Bidirectional(layers.GRU(32, return_sequences=True))(combined)
-        pre_output = layers.Bidirectional(layers.GRU(32, return_sequences=True))(combined)
+        pre_output = SleepClassifier.attention_block(
+            combined,
+            num_heads=16,
+        )
         # pre_output = combined
         # pre_output = main_branch
         # Polish the distribution with a final 1D conv
@@ -519,6 +517,9 @@ class SleepClassifier(plearn.LOOClassifier):
             activation=None,
             kernel_regularizer=self._regularizer(),
         )(pre_output)
+
+        # add Pool with input width 2, stride 2, to halve the output time (axis 1)
+        output = layers.MaxPooling1D(pool_size=2, strides=2)(output)
 
         model = keras.Model(inputs=main_input, outputs=output, name=name)
 

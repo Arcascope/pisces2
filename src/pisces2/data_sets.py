@@ -812,11 +812,13 @@ def calculate_motion_std(
 def align_labels(
     num_class_resolved_psg: pd.DataFrame,
     t_spec: np.ndarray,
-    num_classes: int = 2,
+    num_classes: int,
 ) -> np.ndarray:
     aligned_labels = []
     psg_times = num_class_resolved_psg[TIMESTAMP_COL].to_numpy()
     mapped_labels = num_class_resolved_psg[PSG_COL].to_numpy()
+
+    return mapped_labels
 
     non_masked_labels = mapped_labels != PSG_MASK
     psg_dt = psg_times[1] - psg_times[0]
@@ -936,8 +938,9 @@ def extract_motion(
     features = np.column_stack(
         (
             results["freq_sum"],
-            results["BR_smooth"],
-            std_dict["BR_std"],
+            # Random noise for breathing rate-- propose this is irrelevant/harmful for generalization
+            np.zeros_like(results["BR_smooth"]),
+            np.zeros_like(results["BR_smooth"]),
             results["HR_smooth"],
             std_dict["HR_std"],
         )

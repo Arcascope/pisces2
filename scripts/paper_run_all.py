@@ -56,10 +56,9 @@ def run_with_config(config: plearn.LOOClassifierConfig,
         config=config,
     )
 
-def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1):
+def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1, experiment_flag: str = ""):
     training_sets = ["walch_et_al", "hf_raw"]
     testing_sets = training_sets
-    experiment_flag = "GRU"
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
@@ -88,11 +87,10 @@ def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1):
                     [d for d in dataset_configs if d[0] in training_sets + testing_sets])
 
 
-def run_standard_loo_trained_healthy_only(mc_iter: int = 1):
+def run_standard_loo_trained_healthy_only(mc_iter: int = 1, experiment_flag: str = ""):
     run_time = int(time.time())
     training_sets = ["walch_et_al"]
     testing_sets = ["walch_et_al", "hf_raw"]
-    experiment_flag = "GRU"
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
@@ -121,7 +119,7 @@ def run_standard_loo_trained_healthy_only(mc_iter: int = 1):
                     [d for d in dataset_configs if d[0] in training_sets + testing_sets])
 
 
-def run_standard_loo_clinical_only(mc_iter: int = 1):
+def run_standard_loo_clinical_only(mc_iter: int = 1, experiment_flag: str = ""):
     testing_sets = ["hf_disordered"]
     training_sets = testing_sets
     classifier_config = plearn.LOOClassifierConfig(
@@ -142,20 +140,20 @@ def run_standard_loo_clinical_only(mc_iter: int = 1):
         mc_iter=mc_iter,  # repeats LOO this many times
         results_base_dir=RESULTS_BASE_DIR,
         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
-        tag=f"{int(time.time())}_32hz",  # provide a uniqueness tag for the run
-        roc_legend="Tr: Clin.",
-        run_extn="LOO-clin-only-32hz",
+        tag=f"{int(time.time())}_{experiment_flag}",  # provide a uniqueness tag for the run
+        roc_legend="Tr: Clin. Only",
+        run_extn=f"LOO-clin-only-{experiment_flag}",
         force_retrain=True
     )
 
     run_with_config(classifier_config, 
                     [d for d in dataset_configs if d[0] in training_sets + testing_sets])
 
-def run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_iter: int = 5):
+def run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_iter: int = 5,
+                                        experiment_flag: str = ""):
     lko = 3
     training_sets = ["walch_et_al"]
     testing_sets = ["hf_raw"]
-    experiment_flag = "GRU"
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
@@ -185,15 +183,16 @@ def run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_iter: int = 5)
                     [d for d in dataset_configs if d[0] in training_sets + testing_sets])
 
 
-def timed_run_wrapper(run_fn: Callable):
+def timed_run_wrapper(run_fn: Callable, *args, **kwargs):
     start_time = time.time()
-    run_fn()
+    run_fn(*args, **kwargs)
     end_time = time.time()
     print(f"Analysis completed in {end_time - start_time:.2f} seconds.")
 
 
 if __name__ == "__main__":
-    timed_run_wrapper(run_standard_loo_trained_healthy_only)
-    # timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical)
-    # timed_run_wrapper(run_standard_loo_clinical_only)
-    # timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(10, 1))
+    experiment_flag = "ATTN_30"
+    timed_run_wrapper(run_standard_loo_trained_healthy_only, experiment_flag=experiment_flag)
+    # timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical, experiment_flag=experiment_flag)
+    # timed_run_wrapper(run_standard_loo_clinical_only, experiment_flag=experiment_flag)
+    # timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(10, 1, experiment_flag=experiment_flag))
