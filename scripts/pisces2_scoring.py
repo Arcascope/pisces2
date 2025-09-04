@@ -1459,6 +1459,9 @@ class SleepClassifier(plearn.LOOClassifier):
     
     def visualize_branch_activations(self, model, X_sample, y_sample, subject_id="unknown", save_dir=None):
         """Visualize what each branch (main, wide, attention) is learning."""
+        import matplotlib.pyplot as plt
+        from mpl_toolkits.axes_grid1 import make_axes_locatable
+        
         if not hasattr(model, 'debug_model'):
             print("Model doesn't have debug_model. Create model with visualization enabled.")
             return
@@ -1471,7 +1474,7 @@ class SleepClassifier(plearn.LOOClassifier):
         # Get intermediate outputs
         debug_outputs = model.debug_model(X_sample[None, ...])
         
-        # Create subplots for each branch + final
+        # Create subplots for each branch + final with consistent alignment
         fig, axes = plt.subplots(6, 1, figsize=(20, 24))
         
         # Plot input features
@@ -1479,7 +1482,7 @@ class SleepClassifier(plearn.LOOClassifier):
         im = ax.imshow(X_sample.T, aspect='auto', cmap='viridis', interpolation='nearest')
         ax.set_title(f'Input Features - Subject {subject_id}')
         ax.set_ylabel('Feature Channel')
-        plt.colorbar(im, ax=ax)
+        ax.set_xlim(0, len(X_sample))
         
         # Plot main branch activations (average across filters)
         ax = axes[1]
@@ -1487,6 +1490,7 @@ class SleepClassifier(plearn.LOOClassifier):
         ax.plot(main_avg, label='Main Branch (Short-term)', color='blue')
         ax.set_title('Main Branch: Short-term Temporal Features')
         ax.set_ylabel('Activation')
+        ax.set_xlim(0, len(main_avg))
         ax.legend()
         
         # Plot wide branch activations
@@ -1495,6 +1499,7 @@ class SleepClassifier(plearn.LOOClassifier):
         ax.plot(wide_avg, label='Wide Branch (Long-term)', color='red')
         ax.set_title('Wide Branch: Long-term Temporal Features (Dilated)')
         ax.set_ylabel('Activation')
+        ax.set_xlim(0, len(wide_avg))
         ax.legend()
         
         # Plot attention output
@@ -1503,6 +1508,7 @@ class SleepClassifier(plearn.LOOClassifier):
         ax.plot(attn_avg, label='Attention Output', color='green')
         ax.set_title('Attention Block: Sequence Dependencies')
         ax.set_ylabel('Activation')
+        ax.set_xlim(0, len(attn_avg))
         ax.legend()
         
         # Plot final predictions vs ground truth
@@ -1528,17 +1534,17 @@ class SleepClassifier(plearn.LOOClassifier):
         
         ax.set_title('Final Predictions vs Ground Truth')
         ax.set_ylabel('Probability / Scaled GT')
+        ax.set_xlim(0, len(y_sample))
         ax.legend()
         
         # Feature correlation heatmap
         ax = axes[5]
-        combined_features = debug_outputs['combined'][0]  # [time, features]
+        combined_features = debug_outputs['combined'][0].numpy()  # [time, features]
         corr_matrix = np.corrcoef(combined_features.T)
         im = ax.imshow(corr_matrix, cmap='coolwarm', vmin=-1, vmax=1)
         ax.set_title('Combined Feature Correlations')
         ax.set_xlabel('Feature Index')
         ax.set_ylabel('Feature Index')
-        plt.colorbar(im, ax=ax)
         
         plt.tight_layout()
         

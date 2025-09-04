@@ -59,6 +59,7 @@ def run_with_config(config: plearn.LOOClassifierConfig,
 def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1, experiment_flag: str = ""):
     training_sets = ["walch_et_al", "hf_raw"]
     testing_sets = training_sets
+    run_time = int(time.time())
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
@@ -77,9 +78,9 @@ def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1, experiment_f
         mc_iter=mc_iter,  # repeats LOO this many times
         results_base_dir=RESULTS_BASE_DIR,
         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
-        tag=f"{int(time.time())}_{experiment_flag}",  # provide a uniqueness tag for the run
+        tag=f"{run_time}_{experiment_flag}",  # provide a uniqueness tag for the run
         roc_legend=f"Tr: Healthy + Clin.: {experiment_flag}",
-        run_extn=f"LOO-mixed-{experiment_flag}",
+        run_extn=f"LOO-{experiment_flag}",
         force_retrain=True
     )
 
@@ -111,7 +112,7 @@ def run_standard_loo_trained_healthy_only(mc_iter: int = 1, experiment_flag: str
         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
         tag=f"{run_time}_{experiment_flag}",  # provide a uniqueness tag for the run
         roc_legend=f"Tr: Healthy Only {experiment_flag}",
-        run_extn=f"LOO-healthy-{experiment_flag}",
+        run_extn=f"LOO-{experiment_flag}",
         force_retrain=True,
     )
 
@@ -193,6 +194,6 @@ def timed_run_wrapper(run_fn: Callable, *args, **kwargs):
 if __name__ == "__main__":
     experiment_flag = "ATTN"
     # timed_run_wrapper(run_standard_loo_trained_healthy_only, experiment_flag=experiment_flag)
-    # timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical, experiment_flag=experiment_flag)
+    timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical, experiment_flag=experiment_flag)
     # timed_run_wrapper(run_standard_loo_clinical_only, experiment_flag=experiment_flag)
-    timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(10, 1, experiment_flag=experiment_flag))
+    # timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(10, 1, experiment_flag=experiment_flag))
