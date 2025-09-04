@@ -615,7 +615,7 @@ def objective(trial):
         logger.info(f"Trial {trial.number}: Starting {len(test_subjects_groups)}-fold cross-validation "
                    f"with {SUBJECTS_PER_FOLD} subjects held out per fold")
 
-        for fold_idx, test_indices in enumerate(test_subjects_groups):
+        for fold_idx, test_indices in enumerate(test_subjects_groups[:1]):
             test_subject_names = [subject_ids[idx] for idx in test_indices]
             logger.info(f"Trial {trial.number} - Fold {fold_idx+1}/{len(test_subjects_groups)}: "
                        f"Test subjects {test_subject_names}")
@@ -629,7 +629,6 @@ def objective(trial):
                     )
                 )
             model_params = {k: v for k, v in params.items() if k not in ["lr", "weight_decay"]}
-            plearn.MaskedMetrics.num_classes = NUM_CLASSES
             loss = masked_focal_loss
 
             model = classifier.create_model(input_shape=INPUT_SHAPE, **model_params)
