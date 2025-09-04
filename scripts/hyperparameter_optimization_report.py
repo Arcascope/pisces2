@@ -7,7 +7,7 @@ from optuna.visualization import (
 )
 
 # Define output directory
-OUTPUT_DIR = "/workspaces/arcascope/pisces2/paper_results"
+OUTPUT_DIR = "/workspaces/arcascope/pisces2/paper_results/HPO"
 STORAGE = f"sqlite:///{OUTPUT_DIR}/sleep_hpo.db"
 
 def main():

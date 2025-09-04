@@ -7,6 +7,11 @@ os.environ["TF_ENABLE_ONEDNN_OPTS"] = "0"
 os.environ["TF_DISABLE_MKL"] = "1"
 
 OUTPUT_DIR = "/workspaces/arcascope/pisces2/paper_results/HPO"
+FEATURE_CACHE_DIR = "/workspaces/arcascope/pisces2/paper_results/feature_cache"
+FEATURES_EXTENSION = ".pkl"
+DATASET_NAME = "walch_et_al"
+SUBJECTS_PER_FOLD = 3   # number of subjects to hold out per fold for testing
+SUBJECTS_PER_VALIDATION = 3  # number of subjects to use for inner validation
 NUM_CLASSES = 4
 CLASS_WEIGHTS = [10.0, 0.2, 1.0, 1.0]
 CLASS_NAMES = ["Wake", "Light", "Deep", "REM"]
@@ -23,11 +28,6 @@ if gpus:
     try:
         for gpu in gpus:
             tf.config.experimental.set_memory_growth(gpu, True)
-            # Optional: Set a hard memory limit to prevent OOM
-            # tf.config.experimental.set_virtual_device_configuration(
-            #     gpu,
-            #     [tf.config.experimental.VirtualDeviceConfiguration(memory_limit=6144)]  # 6GB limit
-            # )
     except RuntimeError as e:
         print(f"GPU configuration error: {e}")
 
@@ -345,27 +345,11 @@ class HPOClassifier:
         return x
 
 
-def get_fake_data():
-    n_subjects = 10
-    T, F = 2048, 5
-    X_list, y_list = [], []
-    for _ in range(n_subjects):
-        X_list.append(np.random.rand(T, F).astype(np.float32))
-        y_list.append(np.random.randint(0, 4, size=(T,), dtype=np.int32))
-
-    # Force dense arrays with consistent dtype (not object)
-    big_X_inputs = np.stack(X_list, axis=0)   # (S,earT, F)
-    big_y_inputs = np.stack(y_list, axis=0)   # (S, T)
-    subject_ids = np.arange(n_subjects)
-
-    return big_X_inputs, big_y_inputs, subject_ids
-
-
 def get_data(
-        data_dir: str = "/workspaces/arcascope/pisces2/paper_results/feature_cache",
-        dataset_name: str = "walch_et_al",
-        extension: str = ".pkl",
-        max_input_len: int = 2048,
+        data_dir: str = FEATURE_CACHE_DIR,
+        dataset_name: str = DATASET_NAME,
+        extension: str = FEATURES_EXTENSION,
+        max_input_len: int = TIME_STEPS,
     ):
     files = [file for file in os.listdir(data_dir) if file.startswith(dataset_name) and file.endswith(extension)]
     subject_ids = [file.split("_")[3] for file in files]
@@ -549,47 +533,38 @@ def objective(trial):
         trial.set_user_attr("epochs", EPOCHS)
         trial.set_user_attr("batch_size", BATCH_SIZE)
 
-        # Step 1: Suggest base_filters (no restrictions)
+        # Suggest ALL parameters first (before validation)
         base_filters = trial.suggest_categorical("base_filters", [2, 4, 6])
+        filters_multiplier = trial.suggest_categorical("filters_multiplier", [1, 2, 4])
+        num_heads = trial.suggest_categorical("num_heads", [1, 2, 4, 6])
+        kernel_width = trial.suggest_categorical("kernel_width", [31, 61, 91])
+        base_dilation = trial.suggest_categorical("base_dilation", [1, 2, 4])
+        dilation_multiplier = trial.suggest_categorical("dilation_multiplier", [1, 2, 4])
+        l1reg = trial.suggest_float("l1reg", 1e-6, 1e-2, log=True)
+        lr = trial.suggest_float("lr", 1e-5, 1e-2, log=True)
+        weight_decay = trial.suggest_float("weight_decay", 1e-6, 1e-2, log=True)
         
-        # Step 2: Determine valid filters_multiplier based on base_filters
-        valid_mult_for_base = {}
-        for bf in [2, 4, 6]:
-            valid_mult = []
-            for fm in [1, 2, 4]:
-                main_final = bf * (fm ** 2)
-                wide_final = bf
-                total_features = main_final + wide_final
-                # Check if at least one num_heads works for this combination
-                for nh in [1, 2, 4, 6]:
-                    if (total_features >= nh and 
-                        total_features % nh == 0 and 
-                        (total_features // nh) >= 4):
-                        valid_mult.append(fm)
-                        break  # No need to check more num_heads for this fm
-            valid_mult_for_base[bf] = list(set(valid_mult))  # Remove duplicates
-        
-        filters_multiplier = trial.suggest_categorical(
-            "filters_multiplier", 
-            valid_mult_for_base[base_filters]
-        )
-        
-        # Step 3: Determine valid num_heads based on base_filters and filters_multiplier
+        # Calculate and validate the combination
         main_final = base_filters * (filters_multiplier ** 2)
         wide_final = base_filters
         total_features = main_final + wide_final
-        
-        valid_heads = []
-        for nh in [1, 2, 4, 6]:
-            if (total_features >= nh and 
-                total_features % nh == 0 and 
-                (total_features // nh) >= 4):
-                valid_heads.append(nh)
-        
-        num_heads = trial.suggest_categorical("num_heads", valid_heads)
-        
-        # At this point, the combination is guaranteed to be valid
         key_dim = total_features // num_heads
+        
+        # Check if combination is valid
+        is_valid = (
+            total_features >= num_heads and 
+            total_features % num_heads == 0 and 
+            key_dim >= 4
+        )
+        
+        if not is_valid:
+            logger.warning(f"Trial {trial.number}: Invalid combination - "
+                          f"base_filters={base_filters}, filters_multiplier={filters_multiplier}, "
+                          f"num_heads={num_heads}, total_features={total_features}, key_dim={key_dim}")
+            # Return poor score for invalid combinations (doesn't crash Optuna)
+            return 0.0
+        
+        # At this point, the combination is valid
         combo_info = {
             'base_filters': base_filters,
             'filters_multiplier': filters_multiplier,
@@ -599,17 +574,17 @@ def objective(trial):
         }
         trial.set_user_attr("combo_info", combo_info)
         
-        # Define all parameters including the attention ones
+        # Create params dict for logging and model creation
         params = {
-            "kernel_width": trial.suggest_categorical("kernel_width", [31, 61, 91]),
+            "kernel_width": kernel_width,
             "base_filters": base_filters,
-            "base_dilation": trial.suggest_categorical("base_dilation", [1, 2, 4]),
-            "dilation_multiplier": trial.suggest_categorical("dilation_multiplier", [1, 2, 4]),
+            "base_dilation": base_dilation,
+            "dilation_multiplier": dilation_multiplier,
             "filters_multiplier": filters_multiplier,
             "num_heads": num_heads,
-            "l1reg": trial.suggest_float("l1reg", 1e-6, 1e-2, log=True),
-            "lr": trial.suggest_float("lr", 1e-5, 1e-2, log=True),
-            "weight_decay": trial.suggest_float("weight_decay", 1e-6, 1e-2, log=True),
+            "l1reg": l1reg,
+            "lr": lr,
+            "weight_decay": weight_decay,
         }
         
         logger.info(f"Trial {trial.number} parameters: {params}")
@@ -622,13 +597,28 @@ def objective(trial):
         big_X_inputs, big_y_inputs, subject_ids = get_data()
         logger.info(f"Trial {trial.number}: Data loaded. Shape: {big_X_inputs.shape}")
 
-        # LOO CV
+        # CV with SUBJECTS_PER_FOLD held out per fold
         rng = np.random.RandomState(seed)
-        test_subjects = rng.choice(len(subject_ids), size=15, replace=False)
-        logger.info(f"Trial {trial.number}: Starting {len(test_subjects)}-fold cross-validation")
-        
-        for fold_idx, test_idx in enumerate(test_subjects):
-            logger.info(f"Trial {trial.number} - Fold {fold_idx+1}/{len(test_subjects)}: Subject {subject_ids[test_idx]}")
+        n_subjects = len(subject_ids)
+
+        # Create folds by holding out SUBJECTS_PER_FOLD subjects per fold
+        # Shuffle subjects first for randomization
+        shuffled_indices = rng.permutation(n_subjects)
+
+        # Create test subject groups for each fold
+        test_subjects_groups = []
+        for i in range(0, n_subjects, SUBJECTS_PER_FOLD):
+            fold_test_indices = shuffled_indices[i:i + SUBJECTS_PER_FOLD]
+            test_subjects_groups.append(fold_test_indices)
+
+        # If the last fold has fewer subjects, that's fine
+        logger.info(f"Trial {trial.number}: Starting {len(test_subjects_groups)}-fold cross-validation "
+                   f"with {SUBJECTS_PER_FOLD} subjects held out per fold")
+
+        for fold_idx, test_indices in enumerate(test_subjects_groups):
+            test_subject_names = [subject_ids[idx] for idx in test_indices]
+            logger.info(f"Trial {trial.number} - Fold {fold_idx+1}/{len(test_subjects_groups)}: "
+                       f"Test subjects {test_subject_names}")
             # ---- (re)build model for this fold
             classifier = HPOClassifier()
             training_metrics = [plearn.MaskedMetrics.masked_accuracy]
@@ -657,13 +647,13 @@ def objective(trial):
             log_gpu_memory(trial.number, f"fold {fold_idx+1} - after model creation")
 
             # ---- data split
-            X_test = big_X_inputs[test_idx][None, ...]
-            y_test = big_y_inputs[test_idx][None, ...]
+            X_test = big_X_inputs[test_indices]
+            y_test = big_y_inputs[test_indices]
 
             all_idxs = np.arange(len(subject_ids))
-            train_pool = all_idxs[all_idxs != test_idx]
+            train_pool = all_idxs[~np.isin(all_idxs, test_indices)]
 
-            inner_val_idx = rng.choice(train_pool, size=1, replace=False)[0]
+            inner_val_idx = rng.choice(train_pool, size=SUBJECTS_PER_VALIDATION, replace=False)[0]
             train_idxs = train_pool[train_pool != inner_val_idx]
 
             X_val = big_X_inputs[inner_val_idx][None, ...]
@@ -689,12 +679,6 @@ def objective(trial):
                     verbose=0,
                     mode=metric_mode,
                 ),
-                # This callback allows Optuna to stop unpromising trials early
-                # optuna.integration.KerasPruningCallback(trial, 
-                #                                         "val_masked_accuracy", 
-                #                                         interval=10),
-                # Custom progress logging (optional - uncomment if you want some progress info)
-                # CustomProgressCallback(trial.number, fold_idx, log_every_n_epochs=10)
             ]
             history = model.fit(
                 X_train,
@@ -706,14 +690,13 @@ def objective(trial):
                 verbose=0,
             )
 
-            # Log memory after training
             log_gpu_memory(trial.number, f"fold {fold_idx+1} - after training")
 
             # Evaluate on the held-out subject
             eval_names = model.metrics_names
             val_score = dict(zip(eval_names, model.evaluate(X_test, y_test, verbose=0)))
             val_scores.append(float(val_score.get("masked_accuracy", list(val_score.values())[1])))
-            logger.info(f"Trial {trial.number} - Fold {fold_idx+1}/{len(test_subjects)}: Val accuracy: {val_scores[-1]:.4f}")
+            logger.info(f"Trial {trial.number} - Fold {fold_idx+1}/{len(test_subjects_groups)}: Val accuracy: {val_scores[-1]:.4f}")
 
             metrics = {
                 "fold": fold_idx,
@@ -726,11 +709,6 @@ def objective(trial):
             fold_metrics.append(metrics)
             # report intermediate value so the dashboard shows progress
             trial.report(metrics["masked_accuracy"], step=fold_idx)
-            # if trial.should_prune():
-            #     # store what we got so far even if pruned
-            #     trial.set_user_attr("fold_metrics", fold_metrics)
-            #     logger.info(f"Trial {trial.number} pruned at fold {fold_idx+1}")
-            #     raise optuna.TrialPruned()
 
             # ---- cleanup
             # Clear callbacks first (before clearing session)
@@ -816,10 +794,10 @@ if __name__ == '__main__':
     logger.info(f"Log file: {log_filename}")
     logger.info(f"Output directory: {OUTPUT_DIR}")
     
-    # Log conditional suggestion approach
-    logger.info("Using conditional parameter suggestions for attention parameters")
-    logger.info("Parameters will be suggested in order: base_filters -> filters_multiplier -> num_heads")
-    logger.info("This ensures only valid combinations are tried while maintaining individual parameter analysis")
+    # Log fixed choice sets approach
+    logger.info("Using fixed choice sets for attention parameters with post-validation")
+    logger.info("Invalid combinations return 0.0 score while maintaining individual parameter analysis")
+    logger.info("This ensures Optuna compatibility while penalizing invalid parameter combinations")
     
     # delete any existing study with this name
     db_path = os.path.join(OUTPUT_DIR, "sleep_hpo.db")
@@ -892,41 +870,7 @@ if __name__ == '__main__':
         logger.warning("No best trial found - all trials may have failed")
     
     logger.info(f"=== Hyperparameter Optimization Complete at {datetime.now()} ===")
-    logger.info(f"Full log saved to: {log_filename}")
-    
-    # Generate and save visualizations
-    logger.info("Generating visualizations...")
-    try:
-        # Parameter importance plot
-        fig = plot_param_importances(study)
-        fig.write_html(os.path.join(OUTPUT_DIR, "viz_param_importance.html"))
-        logger.info("Saved parameter importance plot")
-        
-        # Slice plot
-        fig = plot_slice(study)
-        fig.write_html(os.path.join(OUTPUT_DIR, "viz_slice.html"))
-        logger.info("Saved slice plot")
-        
-        # Parallel coordinate plot
-        fig = plot_parallel_coordinate(study)
-        fig.write_html(os.path.join(OUTPUT_DIR, "viz_parallel.html"))
-        logger.info("Saved parallel coordinate plot")
-        
-        # Contour plot
-        fig = plot_contour(study)
-        fig.write_html(os.path.join(OUTPUT_DIR, "viz_contour.html"))
-        logger.info("Saved contour plot")
-        
-        # Optimization history
-        fig = plot_optimization_history(study)
-        fig.write_html(os.path.join(OUTPUT_DIR, "viz_history.html"))
-        logger.info("Saved optimization history plot")
-        
-        logger.info("All visualizations saved successfully")
-    except Exception as e:
-        logger.error(f"Error generating visualizations: {e}")
     
     logger.info("=== All Results Saved ===")
     logger.info(f"Database: {db_path}")
     logger.info(f"Log file: {log_filename}")
-    logger.info(f"Visualizations: {OUTPUT_DIR}/viz_*.html")
