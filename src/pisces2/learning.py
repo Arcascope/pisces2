@@ -688,7 +688,7 @@ def evaluate_predictions(
 
         metrics["threshold"] = float(sleep_threshold)
         metrics["sleep_accuracy"] = np.mean(sleep_pred_filtered * sleep_mask) if np.sum(sleep_mask) > 0 else 0.0
-        metrics["kappa"] = cohen_kappa_score(sleep_mask, sleep_pred_filtered) if len(sleep_mask) > 0 else 0.0
+        metrics["kappa"] = cohen_kappa_score(y_true_filtered, y_pred_filtered) if len(sleep_mask) > 0 else 0.0
         metrics[TST_ERROR_COL] = tst_error
         metrics[TRUE_SLEEP_COL] = true_sleep_time
 

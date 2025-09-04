@@ -939,8 +939,8 @@ def extract_motion(
         (
             results["freq_sum"],
             # Random noise for breathing rate-- propose this is irrelevant/harmful for generalization
-            np.zeros_like(results["BR_smooth"]),
-            np.zeros_like(results["BR_smooth"]),
+            np.random.normal(size=results["BR_smooth"].shape),
+            np.random.normal(size=results["BR_smooth"].shape),
             results["HR_smooth"],
             std_dict["HR_std"],
         )

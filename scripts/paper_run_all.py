@@ -191,7 +191,7 @@ def timed_run_wrapper(run_fn: Callable, *args, **kwargs):
 
 
 if __name__ == "__main__":
-    experiment_flag = "ATTN_30"
+    experiment_flag = "12_head_ATTN_30s_PSG_MAXPOOL"
     timed_run_wrapper(run_standard_loo_trained_healthy_only, experiment_flag=experiment_flag)
     # timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical, experiment_flag=experiment_flag)
     # timed_run_wrapper(run_standard_loo_clinical_only, experiment_flag=experiment_flag)

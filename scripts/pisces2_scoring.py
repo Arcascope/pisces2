@@ -10,6 +10,7 @@ import pickle
 from typing import Callable, Dict, List, Tuple
 
 import scipy
+import seaborn as sns
 import tensorflow as tf
 tf.data.experimental.enable_debug_mode()
 tf.config.run_functions_eagerly(True)  # Disable ALL tf.function compilation
@@ -504,7 +505,7 @@ class SleepClassifier(plearn.LOOClassifier):
         # # embedding = layers.Conv1D(256, kernel_size=1, padding="same", activation=None)(main_input)
         pre_output = SleepClassifier.attention_block(
             combined,
-            num_heads=16,
+            num_heads=12,
         )
         # pre_output = combined
         # pre_output = main_branch
@@ -1547,6 +1548,34 @@ class SleepClassifier(plearn.LOOClassifier):
                 roc_curves[test_key_i] = roc_data
                 self.save_roc_data(roc_curves, save_npz=True, plot_curves=True)
 
+                # Violin plots of training results so far
+                fig, (wake, kappa) = plt.subplots(nrows=2, figsize=(15,5), sharex=True)
+                loo = self.results #pd.read_csv(self.csv_path)
+                sns.violinplot(loo, 
+                            x="roc_legend_key", 
+                            y="wake_accuracy",
+                            hue="roc_legend_key",
+                            cut=0,
+                            fill=False,
+                            ax=wake)
+                wake.set_xlabel("Training set")
+                wake.set_xticklabels(wake.get_xticklabels(), rotation=45)
+                wake.set_ylabel("Wake accuracy")
+                fig.tight_layout()
+                fig.savefig(self.output_dir / f"violin_plot.png", dpi=300)
+
+                sns.violinplot(loo,
+                            x="roc_legend_key",
+                            y="kappa",
+                            hue="roc_legend_key",
+                            cut=0,
+                            fill=False,
+                            ax=kappa)
+                kappa.set_xlabel("Training set")
+                kappa.set_xticklabels(kappa.get_xticklabels(), rotation=45)
+                kappa.set_ylabel("Kappa agreement")
+                fig.suptitle("Leave One Out")
+                fig.tight_layout()
 
                 # Bland-Altman TST error plots
                 bland_altman_rows.append(row_data)
