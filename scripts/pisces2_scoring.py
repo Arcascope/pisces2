@@ -32,9 +32,10 @@ import pisces2.utils as putils
 from pisces2.constants import END_HZ, TIMESTAMP_COL
 
 # configuration
-KERNEL_WIDTH = 15 * 4 + 1  # 15 minutes, 0.25 minutes per step
-BASE_FILTERS = 4  # Base number of filters for Conv1D layers
-BASE_DILATION = 2  # Base dilation rate for Conv1D layers
+# KERNEL_WIDTH = 15 * 4 + 1  # 15 minutes, 0.25 minutes per step
+KERNEL_WIDTH = 76
+BASE_FILTERS = 8  # Base number of filters for Conv1D layers
+BASE_DILATION = 3  # Base dilation rate for Conv1D layers
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
 ALPHA_TUNING = False
@@ -504,7 +505,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         pre_output = SleepClassifier.attention_block(
             combined,
-            num_heads=6,
+            num_heads=1,
         )
         # pre_output = combined
         # pre_output = main_branch
@@ -932,7 +933,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 else:
                     X_train_from_test_set = X_train
                     y_train_from_test_set = y_train
-                y_train_pred_logits = model.predict(X_train_from_test_set, verbose=0)
+                y_train_pred_logits = model(X_train_from_test_set, training=False)
                 outputs_1d = y_train_pred_logits.shape[-1] == 1
                 if outputs_1d:
                     y_train_pred_logits = y_train_pred_logits[
@@ -981,7 +982,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
                 # Evaluate on test set
                 print("Evaluating model on test data...")
-                y_test_logits = model.predict(X_test, verbose=0)
+                y_test_logits = model(X_test, training=False)
                 if outputs_1d:
                     y_test_logits = y_test_logits[..., -1]  # Get logits for the sleep class
                     y_test_proba = 1 / (1 + np.exp(-y_test_logits))
@@ -1115,7 +1116,9 @@ class SleepClassifier(plearn.LOOClassifier):
         model = self.create_model(input_shape=X_train[0].shape)
 
         # Compile
-        optimizer = keras.optimizers.AdamW(learning_rate=initial_lr)
+        optimizer = keras.optimizers.AdamW(learning_rate=initial_lr,
+                                           weight_decay=0.003363247584682586,
+                                           clipnorm=1.0)
         model.compile(
             optimizer=optimizer,
             loss=loss,
@@ -1253,7 +1256,7 @@ class SleepClassifier(plearn.LOOClassifier):
         # Evaluate on test set
         print("Evaluating model on test data...")
         X_eval = X_test[None, ...] if X_test.ndim < X_train.ndim else X_test
-        y_test_logits = model.predict(X_eval, verbose=0)
+        y_test_logits = model(X_eval, training=False)
         if outputs_1d:
             y_test_logits = y_test_logits[..., -1]  # Get logits for the sleep class
             y_test_proba = 1 / (1 + np.exp(-y_test_logits))
@@ -2150,7 +2153,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 for epoch in range(adaptive_alpha_epochs):
                     print(f"Epoch {epoch + 1}/{adaptive_alpha_epochs}")
                     # Reset the penalty matrix at the start of each epoch
-                    y_train_pred = model.predict(X_train, verbose=0)
+                    y_train_pred = model(X_train, training=False)
                     trainer.initialize_penalty_matrix(
                         y_true=y_train, y_pred_logits=y_train_pred
                     )

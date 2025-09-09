@@ -880,7 +880,7 @@ def main_pipeline(
             all_features,
             epochs=500,
             batch=8,
-            initial_lr=5e-3,
+            initial_lr=0.004165752398434256,
         )
         try:
             config_path = classifier.output_dir / "config.json"
