@@ -15,3 +15,5 @@ launch_experiment.sh
 **/feature_cache/*
 **.npz
 **/config.json
+.venv
+.venv_ssh
