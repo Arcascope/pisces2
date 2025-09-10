@@ -30,12 +30,19 @@ dataset_configs = [
 ]
 # If None, all subjects will be used
 walch_ignored = ["7749105", "8258170", "5383425"]
-WALCH_TOTAL = 31 - len(walch_ignored)  # 28 at time of writing
 dreamt_ignored = ["S004"]
 hf_disordered_ignored = [
+    "AWS001",  # healthy
+    "AWS002",  # narcolepsy
+    "AWS003",  # narcolepsy
+    "AWS005",  # narcolepsy
     "AWS014",  # very short recording
     "AWS020",
-    "AWS022"]
+    "AWS022",
+    "AWS026",  # healthy
+    "AWS031",  # healthy
+    "AWS033",  # healthy 
+    ]
 dataset_ignore_ids = {
     "walch_et_al": walch_ignored,
     "dreamt": dreamt_ignored,
@@ -179,7 +186,7 @@ def run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_iter: int = 5,
         tag=f"{int(time.time())}",  # provide a uniqueness tag for the run
         leave_k_out=lko,
         leave_k_out_mc_iter=lko_mc_iter,
-        k_new=[0, 1, 2, 5, 10, 20],
+        k_new=[0, 1, 2, 5, 10, 20, -lko],
         # k_new=[-lko],
         mc_iter=same_k_mc_iter,
         roc_legend=f"Tr: Healthy + Clin. (L{lko}O) {experiment_flag}",
