@@ -12,10 +12,12 @@ DREAMT_ACC_G_FACTOR = (
 )  # The factor to convert accelerometer data to g's, assuming 64Hz sampling rate
 PSG_DT = 30  # seconds
 ACC_HZ = 50  # Hz, the expected sampling frequency of the accelerometer data
-FRACTION_OF_PSG = 0.75  # Fraction of PSG data to consider for accelerometer data
-MINIMUM_ACCEL_SAMPLES_PER_PSG = (
-    ACC_HZ * PSG_DT * FRACTION_OF_PSG
-)  # Minimum number of accelerometer samples per PSG file
+END_HZ = 32
+MINIMUM_ACCEL_SAMPLES_PER_PSG = END_HZ
+# FRACTION_OF_PSG = 0.75  # Fraction of PSG data to consider for accelerometer data
+# MINIMUM_ACCEL_SAMPLES_PER_PSG = (
+#     ACC_HZ * PSG_DT * FRACTION_OF_PSG
+# )  # Minimum number of accelerometer samples per PSG file
 PSG_MASK = -1  # Mask value for PSG data, used to indicate missing or invalid data
 PSG_COL = "PSG"  # The name of the PSG column in the data files
 PSG_MAPPING_DREAMT = {
@@ -33,6 +35,18 @@ PSG_STAGING_LEGEND = {
     "Light": 1,
     "Deep": 2,
     "REM": 3,
+}
+
+# Use this to normalize the labels to the "old" format
+# Wake-N1-N2-N3-(N4)-REM
+# N4 is no longer scored, so some newer PSG has class 4 as REM.
+PSG_MAPPING_NO_N4 = {
+    PSG_MASK: PSG_MASK,
+    0: 0,  # Wake
+    1: 1,  # Light
+    2: 2,  # Light
+    3: 3,  # Deep
+    4: 5,  # REM
 }
 
 PSG_CLASS_TO_NAME = {
@@ -72,5 +86,5 @@ PSG_MAPPING_WNR = {
     4: 1,  # N4 => Non-rem
     5: 2,  # REM
 }
-SLEEP_CLASS_LABEL = 0  # The class label for sleep in the dataset
-WAKE_CLASS_LABEL = 1  # The class label for wake in the dataset
+SLEEP_CLASS_LABEL = 1  # The class label for sleep in the dataset
+WAKE_CLASS_LABEL = 0  # The class label for wake in the dataset

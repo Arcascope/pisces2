@@ -1,12 +1,295 @@
 import os
+from pathlib import Path
 import sys
+from typing import Dict, Optional
 import numpy as np
 import pandas as pd
 import seaborn as sns
+
+import scipy
+from scipy.interpolate import interp1d
+from pisces2.scoring import ThresholdFinder
+from pisces2.learning import TST_ERROR_COL, TRUE_SLEEP_COL
+from pisces2.stats import quick_ci95
 from .constants import *
+
 import matplotlib.pyplot as plt
 from collections import defaultdict
 from .data_sets import rescale_spectrogram
+from matplotlib.colors import LinearSegmentedColormap  # NEW
+
+# Set ggplot2 style and colorblind-friendly palette
+plt.style.use("ggplot")
+SNS_PALETTE_NAME = "colorblind"
+sns.set_palette(SNS_PALETTE_NAME)
+
+# increase the font size for plots
+plt.rcParams.update({"font.size": 20})
+
+
+def add_subplot_title(ax: plt.Axes, title: str, fontsize: int):
+    """
+    Add a title to the subplot with a specific font size.
+    """
+    ax.set_title(title, fontsize=fontsize, fontweight="bold", loc="left", pad=20)
+
+
+def plot_bland_altman_tst(
+    cv_results: pd.DataFrame,
+    ax: plt.Axes,
+):
+    palette = sns.color_palette(SNS_PALETTE_NAME)
+    group_by_col = "roc_legend_key"
+    ci_col = "tst_ci95"
+
+    sns.scatterplot(
+        data=cv_results,
+        x=TRUE_SLEEP_COL,
+        y=TST_ERROR_COL,
+        hue=group_by_col,
+        s=100,
+        ax=ax,
+
+    )
+
+    ax.set_xlabel("True Sleep Minutes")
+    ax.set_ylabel("TST Error (min)")
+    ax.axhline(0, color="black", linestyle="--")
+    means = cv_results.groupby(by=group_by_col)[TST_ERROR_COL].mean()
+    for i, (label, mean) in enumerate(means.items()):
+        ax.axhline(mean,
+                      color=palette[i],
+                      linestyle=":",
+                      label=f"{label} Mean: {mean:.1f} min")
+    if ci_col in cv_results.columns:
+        for i, (label, group) in enumerate(cv_results.groupby(by=group_by_col)):
+            for _, row in group.iterrows():
+                ax.plot([row[TRUE_SLEEP_COL], row[TRUE_SLEEP_COL]],
+                        [row[TST_ERROR_COL] - row[ci_col],
+                         row[TST_ERROR_COL] + row[ci_col]],
+                        color=palette[i],
+                        alpha=0.5)
+    ax.legend(bbox_to_anchor=(0.5, -0.25), loc='upper center', borderaxespad=0., ncol=2)
+    ax.set_title("Bland-Altman Plot of TST Error by Model Type", fontsize=24)
+
+
+
+def plot_roc_curves(
+    roc_curves,
+    figsize=(10, 8),
+    title="Sleep vs Wake ROC Curves",
+    axis: plt.Axes = None,
+    title_size: int = 24,
+    axis_label_size: int = 20,
+    legend_size: int = 20,
+    dataset_pretty_names: Optional[Dict[str, str]] = None,
+    mean_curves_only: bool = False,
+    add_ci_shading: bool = True,
+    gradient_start_color: str = "#003c67",  # NEW: start color
+    gradient_end_color: str = "#ffb300",    # NEW: end color
+    average: str = "mean",
+):
+    """
+    Plot ROC curves for multiple test splits with average curve per dataset.
+
+    Parameters:
+    -----------
+    roc_curves : dict
+        Dictionary with test keys as keys and dict with 'fpr', 'tpr', 'thresholds', 'test_dataset' as values. Test data set is used to group the ROC curves together, so is like a legend key. All ROC curves with the same 'test_dataset' will be plotted together, in the same color, and the mean curve for that set will be computed/displayed.
+    figsize : tuple
+        Figure size (width, height)
+    title : str
+        Plot title
+
+    Returns:
+    --------
+    fig, ax : matplotlib figure and axis objects
+    """
+
+    if axis is not None:
+        fig, ax = axis.figure, axis
+    else:
+        fig, ax = plt.subplots(figsize=figsize)
+
+    # Group curves by dataset
+    dataset_curves = {}
+    for test_key, roc_data in roc_curves.items():
+        if "test_dataset" in roc_data:
+            # old format
+            roc_data["legend_key"] = roc_data["test_dataset"]
+        dataset = roc_data.get("legend_key", "unknown")
+        if dataset_pretty_names and dataset in dataset_pretty_names:
+            dataset = dataset_pretty_names[dataset]
+        if dataset not in dataset_curves:
+            dataset_curves[dataset] = {}
+        dataset_curves[dataset][test_key] = roc_data
+
+    # Build a gradient color map from user-specified endpoints
+    n_sets = len(dataset_curves)
+    cmap = LinearSegmentedColormap.from_list(
+        "roc_gradient", [gradient_start_color, gradient_end_color]
+    )
+    if n_sets <= 1:
+        dataset_colors = [cmap(0.5)]
+    else:
+        dataset_colors = [cmap(x) for x in np.linspace(0.0, 1.0, n_sets)]
+
+    dataset_color_map = {
+        dataset: color
+        for dataset, color in zip(dataset_curves.keys(), dataset_colors)
+    }
+
+    # Common threshold points for interpolation (for averaging)
+    common_fpr = np.linspace(0, 1, 1001)
+    mean_tprs = np.zeros((len(dataset_curves), common_fpr.shape[0]))
+    colors_used = []
+
+    # Process each dataset
+    for dataset_idx, (dataset, curves) in enumerate(dataset_curves.items()):
+        dataset_color = dataset_color_map[dataset]
+        interpolated_tprs = []
+        interpolated_fprs = []
+        aucs = []
+
+        # Plot individual curves for this dataset
+        for i, (test_key, roc_data) in enumerate(curves.items()):
+            fpr = roc_data["fpr"]
+            tpr = roc_data["tpr"]
+            thresholds = roc_data["thresholds"]
+
+            # Calculate AUC
+            auc = np.trapz(tpr, fpr)
+            aucs.append(auc)
+
+            # # Interpolate TPR at common FPR points for averaging
+            # # Handle edge case where TPR might not start at 0 or end at 1
+            # fpr[0] = 0.0
+            # tpr[0] = 0.0
+            # fpr[-1] = 1
+            # tpr[-1] = 1
+
+            # Create interpolation function
+            interpolated_tpr = np.interp(common_fpr, fpr, tpr)
+            interpolated_tpr[0] = 0
+            interpolated_tprs.append(interpolated_tpr)
+            # Plot individual curve with lighter version of dataset color
+            if not mean_curves_only:
+                ax.plot(
+                    fpr,
+                    tpr,
+                    color=dataset_color,
+                    alpha=0.3,
+                    linewidth=1,
+                    label=None,
+                )
+
+
+        # Calculate and plot average ROC curve for this dataset
+        mean_tpr: np.ndarray
+        mean_fpr: np.ndarray
+        if len(interpolated_tprs) > 1:
+            avg_func = np.mean if average == "mean" else np.median
+            mean_tpr = avg_func(interpolated_tprs, axis=0)
+            mean_fpr = common_fpr
+            mean_tprs[dataset_idx] = mean_tpr
+            std_tpr = np.std(interpolated_tprs, axis=0)
+            mean_auc = scipy.integrate.trapz(mean_tpr, mean_fpr)
+            ci = quick_ci95(aucs)
+
+            # Plot mean curve for this dataset
+            ax.plot(
+                mean_fpr,
+                mean_tpr,
+                color=dataset_color,
+                linewidth=3,
+                label=f"{dataset} {average} ROC (N={len(curves)}, AUC = {mean_auc:.3f} ± {ci:.3f})",
+            )
+            colors_used.append(dataset_color)
+
+            # Add confidence interval for this dataset
+            if add_ci_shading:
+                ax.fill_between(
+                    mean_fpr,
+                    np.clip(mean_tpr - std_tpr, 0, 1),
+                    np.clip(mean_tpr + std_tpr, 0, 1),
+                    alpha=0.15,
+                    color=dataset_color,
+                )
+        elif len(interpolated_tprs) == 1:
+            # Single curve for this dataset
+            mean_tpr = interpolated_tprs[0]
+            mean_fpr = common_fpr
+            mean_auc = aucs[0]
+            ax.plot(
+                mean_fpr,
+                mean_tpr,
+                color=dataset_color,
+                linewidth=3,
+                alpha=0.9,
+                label=f"{dataset} (AUC = {mean_auc:.2f})",
+            )
+        ax.axvline(x=0.05)
+        fpr_idx = np.searchsorted(mean_fpr, 0.05)
+        tpr_at_fpr_05 = mean_tpr[fpr_idx]
+        ax.axhline(
+            y=tpr_at_fpr_05, xmin=0.0, xmax=0.05,
+            color=dataset_color,
+            label=f"{dataset} @ FPR=0.05: TPR={tpr_at_fpr_05:.2f}"
+        )
+
+    # Add diagonal line for random classifier
+    ax.plot(
+        [0, 1], [0, 1], "k--", alpha=0.5, linewidth=1, label="Random Classifier"
+    )
+
+    # Formatting
+    ax.set_xlabel(
+        "Wake scored as NREM or REM (False Positive Rate)", fontsize=axis_label_size
+    )
+    ax.set_ylabel(
+        "Sleep scored as Sleep (True Positive Rate)", fontsize=axis_label_size
+    )
+    ax.set_title(title, fontsize=title_size, fontweight="bold")
+    ax.legend(loc="lower right", fontsize=legend_size)
+    ax.grid(True, alpha=0.3)
+    ax.set_xlim([0, 1])
+    ax.set_ylim([0, 1])
+
+    plt.tight_layout()
+    
+    fig2, ax2 = plt.subplots(figsize=(10, 8))
+    auc_diffs = np.diff(mean_tprs, axis=0)
+    auc_deltas = np.trapz(auc_diffs, common_fpr, axis=1)  # Calculate AUC delta
+    print(auc_deltas)
+    curve_keys = list(map(lambda s: s.split(' ')[0], dataset_curves.keys()))
+    for i in range(auc_diffs.shape[0]):
+        dataset_color = dataset_colors[(i+1) % len(dataset_colors)]
+        auc_diffs_pos = np.clip(auc_diffs[i], 0, None)
+        auc_area_pos = np.trapz(auc_diffs_pos, common_fpr)
+        auc_diffs_neg = np.clip(auc_diffs[i], None, 0)
+        auc_area_neg = -np.trapz(auc_diffs_neg, common_fpr)
+        ax2.fill_between(
+            common_fpr,
+            auc_diffs_pos,
+            color='green',
+            alpha=0.15,
+        )
+        ax2.fill_between(
+            common_fpr,
+            auc_diffs_neg,
+            color='red',
+            alpha=0.15,
+        )
+        ax2.plot(common_fpr,
+                 auc_diffs[i],
+                 c=dataset_color,
+                 alpha=0.7,
+                 label=f"{curve_keys[i]}->{curve_keys[i+1]}: {auc_deltas[i]:.4f} = ({auc_area_pos:.4f} - {auc_area_neg:.4f})")
+        ax2.legend()
+        # ax2.plot(common_fpr, auc_diffs.T, c=dataset_color, alpha=0.5)
+        fig2.show()
+
+    return fig, ax
 
 
 def plot_accelerometer_data_summary(
@@ -465,6 +748,59 @@ def plot_accelerometer_data_summary(
 
     plt.close(fig)
 
+def plot_hypnogram(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    y_proba: np.ndarray | None = None,
+    threshold: float | None = None,
+    time_axis: np.ndarray | None = None,
+    class_labels: list[str] = [WAKE_CLASS_LABEL, SLEEP_CLASS_LABEL],
+    title: str | None = None,
+    ax: plt.Axes | None = None,
+    proba_ax: plt.Axes | None = None,
+    saveto: str | Path | None = None,
+):
+    has_proba = y_proba is not None
+    if has_proba and proba_ax is None:
+        fig, (ax, proba_ax) = plt.subplots(2, 1, figsize=(15, 6), sharex=True)
+    elif ax is None:
+        fig, ax = plt.subplots(1, 1, figsize=(15, 4))
+    else:
+        fig = ax.figure
+    time_axis = (time_axis if time_axis is not None else np.arange(len(y_true)))
+    ax.step(time_axis, y_true, where="post", label="True", linewidth=2)
+    ax.step(time_axis, y_pred, where="post", label="Predicted", linewidth=2)
+    ax.set_yticks(np.arange(len(class_labels)))
+    ax.set_yticklabels(class_labels)
+    ax.set_ylim(-0.5, len(class_labels) + 0.5)
+
+    ax.set_xlabel("Time (epochs)")
+    ax.set_ylabel("Sleep Stage")
+
+    if has_proba:
+        proba_ax.plot(time_axis, y_proba, label="Predicted Probability", color="C2")
+        if threshold is not None:
+            proba_ax.axhline(
+                y=threshold, color="r", linestyle="--", label="Decision Threshold"
+            )
+        proba_ax.set_ylim(-0.05, 1.05)
+        proba_ax.set_ylabel("Sleep Probability")
+        proba_ax.set_xlabel("Time (epochs)")
+        proba_ax.legend()
+    ax.legend()
+    if title is not None:
+        fig.suptitle(title, fontsize=16, fontweight="bold")
+    plt.tight_layout()
+    if saveto is not None:
+        fig.savefig(saveto, bbox_inches="tight", dpi=300)
+        print(f"Figure saved as {saveto}")
+    else:
+        plt.show()
+    plt.close(fig)
+
+    return fig, ax, proba_ax if has_proba else None
+    
+
 
 def plot_smoothing_effects(
     resampled_accelerometer_data_no_smoothing,
@@ -713,14 +1049,16 @@ def plot_smoothing_effects(
 
 def plot_subject_results(
     subject_id,
-    accel_df: pd.DataFrame,
-    features: np.ndarray,
+    accel_df: pd.DataFrame | None,
+    features: np.ndarray | None,
     feature_times: np.ndarray,
-    y_pred_prob: np.ndarray,
-    true_psg: np.ndarray,
+    y_pred_prob: np.ndarray | None,
+    true_psg: np.ndarray | None,
     num_classes: int,
     class_names: list,
+    y_pred_class: np.ndarray = None,
     optimal_threshold=None,
+    scorer: ThresholdFinder = None,
     save_path=None,
     dataset_name=None,
 ):
@@ -728,12 +1066,32 @@ def plot_subject_results(
     current_dir = os.path.dirname(os.path.abspath(__file__))
     if current_dir not in sys.path:
         sys.path.insert(0, current_dir)
+    
+    has_accel_df = accel_df is not None and not accel_df.empty
+    has_features = features is not None and features.size > 0
+    has_y_pred_prob = y_pred_prob is not None and len(y_pred_prob) > 0
+    has_true_psg = true_psg is not None and len(true_psg) > 0
+    has_y_pred_class = y_pred_class is not None
+    has_threshold = optimal_threshold is not None
 
-    n_plots = 6 if num_classes > 2 else 5
+    named_plots = []
+    if has_accel_df:
+        named_plots.append("accel_df")
+    if has_features:
+        named_plots += ["breathing_rate", "heart_rate", "frequency_sum"]
+
+    n_plots = 5
+    if accel_df is not None:
+        n_plots += 1 # Accelerometer data plot
     fig, axes = plt.subplots(n_plots, 1, figsize=(15, 2.5 * n_plots), sharex=True)
+    # fig, axes = plt.subplot_mosaic(
+    #     mosaic=[]
+    # )
 
+    # we can subtract 1 from each index when no accelerometer, to shift all the plots up
+    idx_adj = 0 if accel_df is not None else 1
     # 1. Accelerometer data (x, y, z)
-    try:
+    if accel_df is not None:
         t, x, y, z = (
             accel_df[TIMESTAMP_COL].values,
             accel_df[X_COL].values,
@@ -754,34 +1112,31 @@ def plot_subject_results(
         )
         axes[0].legend(loc="upper right")
         axes[0].set_title("Accelerometer data")
-    except Exception as e:
-        print(f"Error plotting accelerometer data for subject {subject_id}: {e}")
-        axes[0].set_title("Accelerometer data not available")
-    axes[0].grid(True, alpha=0.3)
-    axes[0].set_ylabel("Acceleration", fontsize=10)
+        axes[0].grid(True, alpha=0.3)
+        axes[0].set_ylabel("Acceleration", fontsize=10)
 
     # 2. Heart rate
-    hr_series = features[:, 1]
-    axes[1].plot(feature_times, hr_series, "r-", linewidth=1.5)
-    axes[1].set_ylabel("Heart Rate\n(bpm)", fontsize=10)
-    axes[1].grid(True, alpha=0.3)
+    hr_series = features[:, 3]
+    axes[1 - idx_adj].plot(feature_times, hr_series, "r-", linewidth=1.5)
+    axes[1 - idx_adj].set_ylabel("Heart Rate\n(bpm)", fontsize=10)
+    axes[1 - idx_adj].grid(True, alpha=0.3)
 
     # 3. Breathing rate
-    br_series = features[:, 0]
-    axes[2].plot(feature_times, br_series, "c-", linewidth=1.5)
-    axes[2].set_ylabel("Breathing Rate\n(breaths/min)", fontsize=10)
-    axes[2].grid(True, alpha=0.3)
+    br_series = features[:, 1]
+    axes[2 - idx_adj].plot(feature_times, br_series, "c-", linewidth=1.5)
+    axes[2 - idx_adj].set_ylabel("Breathing Rate\n(breaths/min)", fontsize=10)
+    axes[2 - idx_adj].grid(True, alpha=0.3)
 
     # 4. Frequency sum
-    freq_sum_series = features[:, 2]
-    axes[3].plot(feature_times, freq_sum_series, "m-", linewidth=1.5)
-    axes[3].set_ylabel("Frequency Sum\n(normalized)", fontsize=10)
-    axes[3].grid(True, alpha=0.3)
+    freq_sum_series = features[:, 0]
+    axes[3 - idx_adj].plot(feature_times, freq_sum_series, "m-", linewidth=1.5)
+    axes[3 - idx_adj].set_ylabel("Frequency Sum\n(normalized)", fontsize=10)
+    axes[3 - idx_adj].grid(True, alpha=0.3)
 
     if features.shape[1] > 3:
         # 5. Breathing rate standard deviation as a blue bar, like an error bar
         br_std_series = features[:, 3]
-        axes[2].fill_between(
+        axes[2 - idx_adj].fill_between(
             feature_times,
             br_series - br_std_series,
             br_series + br_std_series,
@@ -792,7 +1147,7 @@ def plot_subject_results(
 
         # 6. Heart rate standard deviation
         hr_std_series = features[:, 4]
-        axes[1].fill_between(
+        axes[1 - idx_adj].fill_between(
             feature_times,
             hr_series - hr_std_series,
             hr_series + hr_std_series,
@@ -801,16 +1156,16 @@ def plot_subject_results(
             label="HR Std",
         )
 
-    if num_classes == 2:
+    if num_classes <= 2:
         # Binary: probability of sleep
-        axes[4].plot(feature_times, y_pred_prob, "k-", linewidth=1.5)
-        axes[4].set_ylabel("P(Sleep)", fontsize=10)
-        axes[4].set_ylim(-0.05, 1.05)
-        axes[4].grid(True, alpha=0.3)
+        axes[4 - idx_adj].plot(feature_times, y_pred_prob, "k-", linewidth=1.5)
+        axes[4 - idx_adj].set_ylabel("P(Sleep)", fontsize=10)
+        axes[4 - idx_adj].set_ylim(-0.05, 1.05)
+        axes[4 - idx_adj].grid(True, alpha=0.3)
 
         # PSG ground truth
         if true_psg is not None:
-            axes[4].step(
+            axes[4 - idx_adj].step(
                 feature_times,
                 true_psg,
                 where="post",
@@ -818,39 +1173,43 @@ def plot_subject_results(
                 linewidth=1.5,
                 label="PSG Label",
             )
-            axes[4].legend(loc="upper right")
+            axes[4 - idx_adj].legend(loc="upper right")
+        if scorer is not None:
+            optimal_threshold = scorer.thresholds[0]
         if optimal_threshold is not None:
-            axes[4].axhline(optimal_threshold,
+            axes[4 - idx_adj].axhline(optimal_threshold,
                             color='tab:orange',
                             linestyle='--',
                             linewidth=1.5,
                             label='Training set best threshold')
-            axes[4].step(feature_times,
-                         y_pred_prob > optimal_threshold,
+            y_pred_class = y_pred_class or y_pred_prob > optimal_threshold
+            axes[4 - idx_adj].step(feature_times,
+                         y_pred_class,
                          where='post',
                          color='orange', linewidth=1.5, label='Prediction')
-            axes[4].legend(loc='upper right')
+            axes[4 - idx_adj].legend(loc='upper right')
     else:
         # Multi-class: stacked probability plot
         colors = ["yellow", "lightblue", "darkblue", "red"]
-        axes[4].stackplot(
-            feature_times,
+        output_times = feature_times[::len(feature_times)//len(y_pred_prob)]
+        axes[4 - idx_adj].stackplot(
+            output_times,
             *[y_pred_prob[:, i] for i in range(num_classes)],
             colors=colors[:num_classes],
             labels=class_names,
             alpha=0.8,
         )
-        axes[4].set_ylabel("Class Probabilities", fontsize=10)
-        axes[4].set_ylim(0, 1)
-        axes[4].legend(loc="upper right", ncol=num_classes)
-        axes[4].grid(True, alpha=0.3)
+        axes[4 - idx_adj].set_ylabel("Class Probabilities", fontsize=10)
+        axes[4 - idx_adj].set_ylim(0, 1)
+        axes[4 - idx_adj].legend(loc="upper right", ncol=num_classes)
+        axes[4 - idx_adj].grid(True, alpha=0.3)
 
         # PSG ground truth and predictions
         if true_psg is not None:
             print("Unique PSG labels:", np.unique(true_psg))
 
-            axes[5].step(
-                feature_times,
+            axes[5 - idx_adj].step(
+                output_times,
                 true_psg,
                 where="post",
                 color="black",
@@ -859,9 +1218,11 @@ def plot_subject_results(
                 alpha=0.7,
             )
 
-            y_pred_class = np.argmax(y_pred_prob, axis=1)
-            axes[5].step(
-                feature_times,
+            if y_pred_class is None:
+                y_pred_class = (np.argmax(y_pred_prob, axis=1) \
+                    if scorer is None else scorer.predict(y_pred=y_pred_prob))
+            axes[5 - idx_adj].step(
+                output_times,
                 y_pred_class,
                 where="post",
                 marker="1",
@@ -871,12 +1232,12 @@ def plot_subject_results(
                 alpha=0.9,
             )
 
-            axes[5].set_ylabel("Sleep Stage", fontsize=10)
-            axes[5].set_ylim(-0.5, num_classes - 0.5)
-            axes[5].set_yticks(list(range(num_classes)))
-            axes[5].set_yticklabels(class_names)
-            axes[5].legend(loc="upper right")
-            axes[5].grid(True, alpha=0.3)
+            axes[5 - idx_adj].set_ylabel("Sleep Stage", fontsize=10)
+            axes[5 - idx_adj].set_ylim(-0.5, num_classes - 0.5)
+            axes[5 - idx_adj].set_yticks(list(range(num_classes)))
+            axes[5 - idx_adj].set_yticklabels(class_names)
+            axes[5 - idx_adj].legend(loc="upper right")
+            axes[5 - idx_adj].grid(True, alpha=0.3)
 
     axes[-1].set_xlabel("Time (s)", fontsize=10)
     title = f"Sleep Analysis - Subject {subject_id}"
@@ -891,8 +1252,144 @@ def plot_subject_results(
     else:
         plt.show()
 
+def add_subplot_title(ax: plt.Axes, title: str, fontsize: int):
+    """
+    Add a title to the subplot with a specific font size.
+    """
+    ax.set_title(title, fontsize=fontsize, fontweight="bold", loc="left", pad=20)
 
-def plot_performance_histograms(all_metrics, num_classes, class_names, save_path=None):
+def plot_sleep_wake_performance(cv_results: pd.DataFrame,
+                                dataset_pretty_names: dict | None = None,
+                                save_path=None):
+    """Create box plots of sleep/wake performance metrics across all cross-validation folds."""
+    # Group metrics by dataset
+    train_datasets = cv_results["train_dataset"].unique()
+    fig, axes = plt.subplots(nrows=2, 
+                             ncols=len(train_datasets),
+                             figsize=(15, 10),
+                             sharex=True,
+                             sharey=True)
+    # if just 1 set, make the code below work by reshaping the (numpy array) axes
+    if len(train_datasets) == 1:
+        axes = axes[None, :]
+
+    row_labels = ["A", "B"][:len(train_datasets)]
+    subplot_title_size = 24
+    axes[0, 0].set_xlim(0, 1)
+
+    for i, train_dataset in enumerate(train_datasets):
+        # Filter data for current train dataset
+        train_data = cv_results[cv_results["train_dataset"] == train_dataset]
+
+        pretty_set_names = [
+            dataset_pretty_names.get(name, name) for name in train_dataset.split("+")
+        ]
+        pretty_train_name = "+".join(pretty_set_names)
+
+        # Create pretty names for test datasets
+        train_data_copy = train_data.copy()
+        train_data_copy["test_dataset_pretty"] = train_data_copy["test_dataset"].map(
+            dataset_pretty_names
+        )
+
+        # Wake accuracy histogram
+        sns.histplot(
+            data=train_data_copy,
+            x="wake_accuracy",
+            hue="test_dataset_pretty",
+            bins=20,
+            ax=axes[i, 0],
+            alpha=0.7,
+            kde=True,
+        )
+        add_subplot_title(
+            axes[i, 0], title=f"{row_labels[i]}1", fontsize=subplot_title_size
+        )
+        axes[i, 0].set_xlabel("Wake Accuracy"
+                              if i == (len(train_datasets) - 1)
+                              else None)
+        # Remove legend title if legend exists
+        # legend = axes[i, 0].get_legend()
+        # if legend:
+        #     legend.set_title("")
+
+        # Add mean lines for wake accuracy
+        means = []
+        stds = []
+        for j, test_dataset in enumerate(train_data_copy["test_dataset_pretty"].unique()):
+            subset = train_data_copy[train_data_copy["test_dataset_pretty"] == test_dataset]
+            mean_val = subset["wake_accuracy"].mean()
+            means.append(mean_val)
+            std_val = subset["wake_accuracy"].std()
+            stds.append(std_val)
+            color = sns.color_palette("colorblind")[j]
+            axes[i, 0].axvline(
+                mean_val,
+                color=color,
+                linestyle="--",
+                alpha=0.8,
+                linewidth=2,
+            )
+        axes[i, 0].legend(
+            [
+                f"{test_dataset} ({mean:.2f} ± {std:.2f})"
+                for test_dataset, mean, std in zip(
+                    train_data_copy["test_dataset_pretty"].unique(), means, stds
+                )
+            ]
+        )
+
+        # Sleep accuracy histogram
+        sns.histplot(
+            data=train_data_copy,
+            x="sleep_accuracy",
+            hue="test_dataset_pretty",
+            bins=20,
+            ax=axes[i, 1],
+            alpha=0.7,
+            kde=True,
+        )
+        add_subplot_title(
+            axes[i, 1], title=f"{row_labels[i]}2", fontsize=subplot_title_size
+        )
+        axes[i, 1].set_xlabel("Sleep Accuracy" if i == 1 else None)
+        axes[i, 1].set_ylabel(None)
+        # Remove legend title if legend exists
+        # legend = axes[i, 1].get_legend()
+        # if legend:
+        #     legend.set_title("")
+
+        # Add mean lines for sleep accuracy
+        sleep_means = []
+        sleep_stds = []
+        for j, test_dataset in enumerate(train_data_copy["test_dataset_pretty"].unique()):
+            subset = train_data_copy[train_data_copy["test_dataset_pretty"] == test_dataset]
+            mean_val = subset["sleep_accuracy"].mean()
+            sleep_means.append(mean_val)
+            std_val = subset["sleep_accuracy"].std()
+            sleep_stds.append(std_val)
+            color = sns.color_palette("colorblind")[j]
+            axes[i, 1].axvline(
+                mean_val,
+                color=color,
+                linestyle="--",
+                alpha=0.8,
+                linewidth=2,
+                label=f"{test_dataset} mean {mean_val:.2f}",
+            )
+        axes[i, 1].legend(
+            [
+                f"{test_dataset} ({mean:.2f} ± {std:.2f})"
+                for test_dataset, mean, std in zip(
+                    train_data_copy["test_dataset_pretty"].unique(), sleep_means, sleep_stds
+                )
+            ]
+        )
+
+    fig.tight_layout(pad=0.5)
+    plt.savefig(save_path, dpi=300, bbox_inches="tight") if save_path else plt.show()
+
+def plot_performance_histograms_complete(all_metrics, num_classes, class_names, save_path=None):
     """Create histograms of performance metrics across all cross-validation folds."""
     # Group metrics by dataset
     metrics_by_dataset = defaultdict(list)
@@ -908,16 +1405,14 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
         for dataset, color in zip(metrics_by_dataset.keys(), dataset_colors)
     }
 
+    bins_to_use = np.arange(0, 1.01, 0.05)
     if num_classes == 2:
         # Binary classification histograms
         fig, axes = plt.subplots(2, 2, figsize=(12, 10))
 
-        bins_to_use = np.linspace(0, 1, 15)
-
         for dataset_name, metrics in metrics_by_dataset.items():
             sleep_acc = [m["sleep_accuracy"] for m in metrics]
             wake_acc = [m["wake_accuracy"] for m in metrics]
-            f1_scores = [m["f1_score"] for m in metrics]
             overall_acc = [m["overall_accuracy"] for m in metrics]
             color = dataset_color_map[dataset_name]
 
@@ -929,6 +1424,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
                 color=color,
                 edgecolor="black",
                 label=dataset_label,
+                density=True
             )
             axes[0, 1].hist(
                 wake_acc,
@@ -937,14 +1433,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
                 color=color,
                 edgecolor="black",
                 label=dataset_label,
-            )
-            axes[1, 0].hist(
-                f1_scores,
-                bins=bins_to_use,
-                alpha=0.5,
-                color=color,
-                edgecolor="black",
-                label=dataset_label,
+                density=True
             )
             axes[1, 1].hist(
                 overall_acc,
@@ -953,6 +1442,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
                 color=color,
                 edgecolor="black",
                 label=dataset_label,
+                density=True
             )
 
             # plot the mean as a vertical dashed line at 60% opacity
@@ -964,16 +1454,12 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
             axes[0, 1].axvline(
                 np.mean(wake_acc), color=color, linestyle=linestyle, alpha=alpha
             )
-            axes[1, 0].axvline(
-                np.mean(f1_scores), color=color, linestyle=linestyle, alpha=alpha
-            )
             axes[1, 1].axvline(
                 np.mean(overall_acc), color=color, linestyle=linestyle, alpha=alpha
             )
 
         sleep_acc = np.array([m["sleep_accuracy"] for m in all_metrics])
         wake_acc = np.array([m["wake_accuracy"] for m in all_metrics])
-        f1_scores = np.array([m["f1_score"] for m in all_metrics])
         overall_acc = np.array([m["overall_accuracy"] for m in all_metrics])
 
         axes[0, 0].set_xlabel("Sleep Accuracy")
@@ -990,15 +1476,9 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
         )
         axes[0, 1].grid(True, alpha=0.3)
 
-        axes[1, 0].set_xlabel("F1 Score")
-        axes[1, 0].set_ylabel("Count")
-        axes[1, 0].set_title(
-            f"F1 Score Distribution\nMean: {np.mean(f1_scores):.3f} ± {np.std(f1_scores):.3f}"
-        )
-        axes[1, 0].grid(True, alpha=0.3)
 
         axes[1, 1].hist(
-            overall_acc, bins=bins_to_use, alpha=0.7, color="red", edgecolor="black"
+            overall_acc, bins=bins_to_use, alpha=0.7, color="red", edgecolor="black", density=True
         )
         axes[1, 1].set_xlabel("Overall Accuracy")
         axes[1, 1].set_ylabel("Count")
@@ -1011,14 +1491,13 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
             ax.legend(loc="upper right")
     else:
         # Multi-class histograms
-        n_metrics = 1 + len(class_names)
+        n_metrics = 2 + len(class_names)
         n_cols = 2
         n_rows = (n_metrics + n_cols - 1) // n_cols
 
         fig, axes = plt.subplots(n_rows, n_cols, figsize=(12, 4 * n_rows))
         axes = axes.flatten()
 
-        bins_to_use = np.linspace(0, 1, 15)
 
         # Overall accuracy
         for dataset_name, metrics in metrics_by_dataset.items():
@@ -1032,6 +1511,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
                 color=color,
                 edgecolor="black",
                 label=dataset_label,
+                density=True
             )
             axes[0].axvline(
                 np.mean(overall_acc), color=color, linestyle="--", alpha=0.6
@@ -1046,9 +1526,12 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
         axes[0].grid(True, alpha=0.3)
 
         # Per-class accuracies
+        class_names = [*class_names, "sleep"]
         for i, class_name in enumerate(class_names):
             metric_key = f"{class_name.lower()}_accuracy"
             for dataset_name, metrics in metrics_by_dataset.items():
+                if metric_key not in metrics[0]:
+                    continue
                 class_acc = [m[metric_key] for m in metrics]
                 color = dataset_color_map[dataset_name]
                 dataset_label = f"{dataset_name} mean {np.mean(class_acc):.2f} ± {np.std(class_acc):.2f}"
@@ -1059,6 +1542,7 @@ def plot_performance_histograms(all_metrics, num_classes, class_names, save_path
                     color=color,
                     edgecolor="black",
                     label=dataset_label,
+                    density=True
                 )
 
             axes[i + 1].set_xlabel(f"{class_name} Accuracy")
