@@ -298,11 +298,13 @@ def check_duplicate_timestamps(
     return df[df[timestamp_col].duplicated()]
 
 
-def get_subject_data(data, subject_id):
+def get_subject_data(data: DataSetObject, subject_id: str):
     accelerometer_data = data.get_feature_data("accelerometer", subject_id)
-    accelerometer_data.columns = [TIMESTAMP_COL, X_COL, Y_COL, Z_COL]
+    if accelerometer_data is not None:
+        accelerometer_data.columns = [TIMESTAMP_COL, X_COL, Y_COL, Z_COL]
     psg_data = data.get_feature_data("psg", subject_id)
-    psg_data.columns = [TIMESTAMP_COL, PSG_COL]
+    if psg_data is not None:
+        psg_data.columns = [TIMESTAMP_COL, PSG_COL]
 
     return accelerometer_data, psg_data
 
@@ -556,7 +558,11 @@ def mask_data(
             & (accelerometer_data[timestamp_col] < psg_time + psg_dt)
         ]
         if len(accel_window) < minimum_accel_samples_per_psg:
-            psg_data.at[tidx, psg_col] = PSG_MASK
+            extra_mask_minutes = 1.5
+            extra_mask_idx = extra_mask_minutes * 60 // psg_dt
+            start = max(0, tidx - extra_mask_idx)
+            end = min(len(psg_data) - 1, tidx + extra_mask_idx)
+            psg_data.loc[start:end, psg_col] = PSG_MASK
             masks_added += 1
     print(f"Added {masks_added} masks to PSG data.")
     return psg_data
@@ -638,12 +644,13 @@ def psg_to_sleep_wake(
     Assumes that PSG data has been masked.
     """
     # any value larger or equal than 1 is sleep, if 0 is wake, if psg_mask then value stays
-    psg_data[psg_col] = np.where(
+    psg_data_copy = psg_data.copy()
+    psg_data_copy[psg_col] = np.where(
         psg_data[psg_col] >= 1,
         sleep_class_label,
         np.where(psg_data[psg_col] == 0, wake_class_label, psg_mask),
     )
-    return psg_data
+    return psg_data_copy
 
 
 def map_psg_to_numeric_dreamt(
@@ -662,11 +669,30 @@ def map_psg_to_numeric_dreamt(
         psg_mask=psg_mask,
     )
 
+def map_psg_to_numeric_hf_disordered(
+    psg_raw: pd.DataFrame,
+    psg_col: str = PSG_COL,
+    psg_mask: int = PSG_MASK,
+    mapping_dict: Dict[str, int] = PSG_MAPPING_NO_N4,
+) -> pd.DataFrame:
+    """
+    Map the PSG data to numeric values.
+    """
+    return psg_map(
+        psg_raw,
+        mapping_dict=mapping_dict,
+        psg_col=psg_col,
+        psg_mask=psg_mask,
+    )
+
 
 def compute_motion_rates(
     accelerometer_data: pd.DataFrame,
     data_sampling_frequency: float,
-    time_resolution: int,
+    nfft: int = None,
+    noverlap: int = None,
+    seconds_per_fft_window: float = 30.0,
+    seconds_per_overlap: float = 15.0,
     freq_sum_smoothing: float = 1.0,
     spectrogram_smoothing: list[float, float] = (1.0, 2.0),
     breathing_range=(9 / 60, 25 / 60),  # Hz
@@ -686,8 +712,10 @@ def compute_motion_rates(
         z_col=z_col,
     )
 
-    samples_per_segment = int(time_resolution * data_sampling_frequency)
-    samples_overlap: int = int(0.5 * time_resolution * data_sampling_frequency)
+    samples_per_segment = nfft if nfft is not None else int(seconds_per_fft_window * data_sampling_frequency)
+    samples_overlap: int = noverlap if noverlap is not None else int(seconds_per_overlap * data_sampling_frequency)
+
+    time_resolution = nfft / data_sampling_frequency if nfft is not None else seconds_per_fft_window
 
     f_full, t_spec, Sxx_full = calculate_spectrogram(
         jerk,
@@ -695,7 +723,8 @@ def compute_motion_rates(
         samples_per_segment=samples_per_segment,
         samples_overlap=samples_overlap,
     )
-    p_full = rescale_spectrogram(Sxx_full)
+    print(f"NFFT: {samples_per_segment} OVERLAP: {samples_overlap} DT: {t_spec[1] - t_spec[0]}")
+    p_full = Sxx_full
 
     freq_sum = np.sum(Sxx_full, axis=0)
     freq_sum -= np.median(freq_sum)
@@ -783,11 +812,13 @@ def calculate_motion_std(
 def align_labels(
     num_class_resolved_psg: pd.DataFrame,
     t_spec: np.ndarray,
-    num_classes: int = 2,
+    num_classes: int,
 ) -> np.ndarray:
     aligned_labels = []
     psg_times = num_class_resolved_psg[TIMESTAMP_COL].to_numpy()
     mapped_labels = num_class_resolved_psg[PSG_COL].to_numpy()
+
+    return mapped_labels
 
     non_masked_labels = mapped_labels != PSG_MASK
     psg_dt = psg_times[1] - psg_times[0]
@@ -809,7 +840,7 @@ def align_labels(
                 mask = (psg_times >= ft) & (psg_times < next_ft)
                 if np.any(mask):
                     # If there are any labels, take the most common one
-                    label_counts = np.bincount(mapped_labels[mask & non_masked_labels], minlength=NUM_CLASSES)
+                    label_counts = np.bincount(mapped_labels[mask & non_masked_labels], minlength=num_classes)
                     aligned_labels[idx] = np.argmax(label_counts)
                 elif (insert_time := np.searchsorted(psg_times, ft, side='right')) < len(psg_times):
                     # If no labels, take the label at the next time point
@@ -819,7 +850,7 @@ def align_labels(
                 # For the last feature time, take the tail
                 mask = (psg_times >= ft)
                 if np.any(mask):
-                    label_counts = np.bincount(mapped_labels[mask & non_masked_labels], minlength=NUM_CLASSES)
+                    label_counts = np.bincount(mapped_labels[mask & non_masked_labels], minlength=num_classes)
                     aligned_labels[idx] = np.argmax(label_counts)
                 elif (insert_time := np.searchsorted(psg_times, ft, side='right')) < len(psg_times):
                     next_label = mapped_labels[insert_time]
@@ -843,6 +874,8 @@ def extract_motion(
     mask_psg: bool = True,
     resampling_frequency: float = 50.0,
     seconds_per_window: float = 30,
+    nfft: Optional[int] = None,
+    noverlap: Optional[int] = None,
     sleep_class_label: int = SLEEP_CLASS_LABEL,
     num_classes: int = 2,
 ) -> MotionExtraction:
@@ -876,6 +909,7 @@ def extract_motion(
 
     num_class_resolved_psg: np.ndarray
     if num_classes == 2:
+        # repeat the cast here, since we un-mask pre and post sleep wake above
         num_class_resolved_psg = psg_to_sleep_wake(
             masked_psg_data,
             sleep_class_label=sleep_class,
@@ -891,25 +925,11 @@ def extract_motion(
             "Supported values are 2 (Sleep/Wake), 3 (Wake/Non-REM/REM), and 4 (Wake/Light/Deep/REM)."
         )
 
-    scored_psg = np.sum(num_class_resolved_psg[PSG_COL] >= 0)
-    klasses, counts = np.unique_counts(num_class_resolved_psg[PSG_COL])
-
-    for klass, count in zip(klasses, counts):
-        if klass == PSG_MASK:
-            continue
-        if klass >= num_classes:
-            raise ValueError(
-                f"PSG label {klass} exceeds NUM_CLASSES {num_classes}. "
-                f"Please adjust the NUM_CLASSES constant."
-            )
-        print(
-            f"PSG label {klass} count: {count} / {scored_psg} ({count/scored_psg:.2%})"
-        )
-
     results = compute_motion_rates(
         resampled_accelerometer_data,
         data_sampling_frequency=resampling_frequency,
-        time_resolution=seconds_per_window,
+        nfft=nfft,
+        noverlap=noverlap,
     )
     std_dict = calculate_motion_std(
         results["HR_smooth"],
@@ -917,10 +937,11 @@ def extract_motion(
     )
     features = np.column_stack(
         (
-            results["BR_smooth"],
-            results["HR_smooth"],
             results["freq_sum"],
-            std_dict["BR_std"],
+            # Random noise for breathing rate-- propose this is irrelevant/harmful for generalization
+            np.random.normal(size=results["BR_smooth"].shape),
+            np.random.normal(size=results["BR_smooth"].shape),
+            results["HR_smooth"],
             std_dict["HR_std"],
         )
     )
