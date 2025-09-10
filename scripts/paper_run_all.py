@@ -201,6 +201,7 @@ def old_params_run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_ite
     training_sets = ["walch_et_al"]
     testing_sets = ["hf_raw"]
     p2s.NUM_HEADS = 6
+    run_time = int(time.time())
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
@@ -217,7 +218,7 @@ def old_params_run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_ite
         testing_sets=testing_sets,
         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
         results_base_dir=RESULTS_BASE_DIR,
-        tag=f"{int(time.time())}",  # provide a uniqueness tag for the run
+        tag=f"{run_time}",  # provide a uniqueness tag for the run
         leave_k_out=lko,
         leave_k_out_mc_iter=lko_mc_iter,
         k_new=[0, 1, 2, 5, 10, 20, -lko],
@@ -243,4 +244,4 @@ if __name__ == "__main__":
     # timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical, experiment_flag=experiment_flag)
     # timed_run_wrapper(run_standard_loo_clinical_only, experiment_flag=experiment_flag)
     # timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(10, 1, experiment_flag=experiment_flag))
-    timed_run_wrapper(lambda : old_params_run_random_l3o_healthy_and_clinical(10, 1, experiment_flag=experiment_flag))
+    timed_run_wrapper(lambda : old_params_run_random_l3o_healthy_and_clinical(4, 2, experiment_flag=experiment_flag))
