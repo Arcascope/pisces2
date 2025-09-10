@@ -18,6 +18,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 
+import pisces2.plotting as plotting
 pisces_root = Path(__file__).parent.parent
 results_dir = pisces_root / "paper_results"
 clinical_data_dir = pisces_root / "data" / "hf_raw" 
@@ -67,7 +68,7 @@ def make_figure_1():
     fig, ax = plt.subplot_mosaic(
         mosaic=[
             [loo_wake, loo_diagnosis],
-            [loo_sleep, l3o_wake]
+            [l3o_wake, loo_sleep]
         ],
         sharex=False,
         sharey=True,
@@ -123,6 +124,9 @@ def make_figure_1():
     fig.tight_layout()
     for k in ax:
         ax[k].grid(True)
+    ax[loo_wake].set_ylabel("Wake Accuracy")
+    ax[loo_sleep].set_ylabel("Sleep Accuracy")
+    ax[l3o_wake].set_ylabel("Wake Accuracy")
 
     fig.savefig(results_dir / "figure_1.png", dpi=300)
 
