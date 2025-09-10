@@ -32,10 +32,12 @@ import pisces2.utils as putils
 from pisces2.constants import END_HZ, TIMESTAMP_COL
 
 # configuration
-# KERNEL_WIDTH = 15 * 4 + 1  # 15 minutes, 0.25 minutes per step
-KERNEL_WIDTH = 76
+KERNEL_WIDTH = 15 * 4 + 1  # 15 minutes, 0.25 minutes per step
 BASE_FILTERS = 8  # Base number of filters for Conv1D layers
 BASE_DILATION = 3  # Base dilation rate for Conv1D layers
+NUM_HEADS = 6  # number of attention heads
+DILATION_MULTIPLIER = 2
+FILTERS_MULTIPLIER = 2
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
 ALPHA_TUNING = False
@@ -505,7 +507,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         pre_output = SleepClassifier.attention_block(
             combined,
-            num_heads=1,
+            num_heads=NUM_HEADS,
         )
         # pre_output = combined
         # pre_output = main_branch
@@ -1490,7 +1492,7 @@ class SleepClassifier(plearn.LOOClassifier):
         # Plot main branch activations (average across filters)
         ax = axes[1]
         main_avg = np.mean(debug_outputs['main_branch'][0], axis=-1)
-        ax.plot(main_avg, label='Main Branch (Short-term)', color='blue')
+        ax.imshow(debug_outputs['main_branch'][0].numpy().T, label='Main Branch (Short-term)', aspect="auto", cmap="spring")
         ax.set_title('Main Branch: Short-term Temporal Features')
         ax.set_ylabel('Activation')
         ax.set_xlim(0, len(main_avg))
@@ -1499,7 +1501,8 @@ class SleepClassifier(plearn.LOOClassifier):
         # Plot wide branch activations
         ax = axes[2] 
         wide_avg = np.mean(debug_outputs['wide_branch'][0], axis=-1)
-        ax.plot(wide_avg, label='Wide Branch (Long-term)', color='red')
+        ax.imshow(debug_outputs['wide_branch'][0].numpy().T, label='Wide Branch (Long-term)', aspect="auto", cmap='summer')
+        # ax.plot(wide_avg, label='Wide Branch (Long-term)', color='red')
         ax.set_title('Wide Branch: Long-term Temporal Features (Dilated)')
         ax.set_ylabel('Activation')
         ax.set_xlim(0, len(wide_avg))
@@ -1508,7 +1511,8 @@ class SleepClassifier(plearn.LOOClassifier):
         # Plot attention output
         ax = axes[3]
         attn_avg = np.mean(debug_outputs['attention_output'][0], axis=-1)
-        ax.plot(attn_avg, label='Attention Output', color='green')
+        ax.imshow(debug_outputs['attention_output'][0].numpy().T, label='Attention Output', aspect="auto", cmap='cool')
+        # ax.plot(attn_avg, label='Attention Output', color='green')
         ax.set_title('Attention Block: Sequence Dependencies')
         ax.set_ylabel('Activation')
         ax.set_xlim(0, len(attn_avg))
@@ -1573,7 +1577,7 @@ class SleepClassifier(plearn.LOOClassifier):
     
     def make_violin_plot(self):
                 # Violin plots of training results so far
-                fig, (wake, kappa) = plt.subplots(nrows=2, figsize=(25,10))
+                fig, (wake, kappa) = plt.subplots(nrows=2, figsize=(25,10), sharey=True)
                 loo = self.results #pd.read_csv(self.csv_path)
                 sns.violinplot(loo, 
                             x="roc_legend_key", 
@@ -1595,8 +1599,10 @@ class SleepClassifier(plearn.LOOClassifier):
                             fill=False,
                             ax=kappa)
                 kappa.set_xlabel("Training set")
-                kappa.set_xticklabels(kappa.get_xticklabels(), rotation=15)
+                kappa.set_xticks(np.arange(kappa.get_xticklabels()))
+                kappa.set_xticklabels(list(map(lambda st: st[-5:], kappa.get_xticklabels())), rotation=75)
                 kappa.set_ylabel("Kappa agreement")
+                kappa.set_ylim(0, 1)
                 fig.suptitle("Leave One Out")
                 fig.tight_layout()
                 fig.savefig(self.output_dir / f"violin_plot.png", dpi=300)

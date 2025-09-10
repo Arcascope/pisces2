@@ -195,6 +195,40 @@ def run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_iter: int = 5,
     run_with_config(classifier_config, 
                     [d for d in dataset_configs if d[0] in training_sets + testing_sets])
 
+def old_params_run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_iter: int = 5,
+                                        experiment_flag: str = ""):
+    lko = 3
+    training_sets = ["walch_et_al"]
+    testing_sets = ["hf_raw"]
+    p2s.NUM_HEADS = 6
+    classifier_config = plearn.LOOClassifierConfig(
+        num_classes=4,
+        epochs=50,
+        focal_alpha=p2s.CLASS_WEIGHTS,
+        sleep_class_label=p2s.SLEEP_CLASS,
+        kernel_width=p2s.KERNEL_WIDTH,
+        base_filters=p2s.BASE_FILTERS,
+        base_dilation=p2s.BASE_DILATION,
+        dilation_multiplier=p2s.DILATION_MULTIPLIER,
+        filters_multiplier=p2s.FILTERS_MULTIPLIER,
+        adaptive_alpha_tuning=False,
+        balance_weights=False,
+        training_sets=training_sets,
+        testing_sets=testing_sets,
+        feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
+        results_base_dir=RESULTS_BASE_DIR,
+        tag=f"{int(time.time())}",  # provide a uniqueness tag for the run
+        leave_k_out=lko,
+        leave_k_out_mc_iter=lko_mc_iter,
+        k_new=[0, 1, 2, 5, 10, 20, -lko],
+        # k_new=[-lko],
+        mc_iter=same_k_mc_iter,
+        roc_legend=f"Tr: Healthy + Clin. (L{lko}O) {experiment_flag}",
+        run_extn=f"L{lko}O-{experiment_flag}",
+    )
+    run_with_config(classifier_config, 
+                    [d for d in dataset_configs if d[0] in training_sets + testing_sets])
+
 
 def timed_run_wrapper(run_fn: Callable, *args, **kwargs):
     start_time = time.time()
@@ -204,8 +238,9 @@ def timed_run_wrapper(run_fn: Callable, *args, **kwargs):
 
 
 if __name__ == "__main__":
-    experiment_flag = "ATTN-opt"
+    experiment_flag = "ATTN-NOT-opt-2"
     # timed_run_wrapper(run_standard_loo_trained_healthy_only, experiment_flag=experiment_flag)
     # timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical, experiment_flag=experiment_flag)
     # timed_run_wrapper(run_standard_loo_clinical_only, experiment_flag=experiment_flag)
-    timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(10, 1, experiment_flag=experiment_flag))
+    # timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(10, 1, experiment_flag=experiment_flag))
+    timed_run_wrapper(lambda : old_params_run_random_l3o_healthy_and_clinical(10, 1, experiment_flag=experiment_flag))
