@@ -325,19 +325,6 @@ def calculate_binary_activity(
     return binary_activity
 
 
-def calculate_overlap_activity_wake(
-    binary_activity: np.ndarray,
-    binary_wake: np.ndarray,
-) -> np.ndarray:
-    """
-    Calculate the overlap between binary activity and binary wake signals.
-    The function assumes that high activity and wake are encoded as 1.
-    """
-    intersection = np.sum(binary_activity * binary_wake)
-    normalization = np.min([np.sum(binary_activity), np.sum(binary_wake)])
-    return intersection / normalization if normalization > 0 else 0
-
-
 def resample_accelerometer_data(
     acc_raw: pd.DataFrame,
     every_ms: int,

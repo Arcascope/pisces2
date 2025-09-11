@@ -54,14 +54,12 @@ if __name__ == "__main__":
 
         binary_activity = pds.calculate_binary_activity(raw_accelerometer_data)
         binary_wake = (raw_psg_data[PSG_COL] == WAKE_LABEL).astype(int).values
-        original_overlap = pds.calculate_overlap_activity_wake(binary_activity, binary_wake)
 
         # Zero-out binary_activity for preparation stages
         prep_indices = raw_psg_data[PSG_COL] == PREPARATION_LABEL
         activity_for_overlap = binary_activity.copy()
         activity_for_overlap[prep_indices] = 0
 
-        # Calculate overlap for each shift
         # Precompute constants
         sum_act = np.sum(activity_for_overlap)
         sum_wake = np.sum(binary_wake)
@@ -69,6 +67,8 @@ if __name__ == "__main__":
         # Compute cross-correlation (mode='full' for all lags)
         corr = signal.correlate(activity_for_overlap.astype(float), binary_wake.astype(float), mode='full')
         N = len(activity_for_overlap)
+        intersection = corr[N - 1]  # Zero lag
+        original_overlap = intersection / den if den > 0 else 0.0
         # Calculate overlaps
         overlaps = []
         for shift in time_shift_samples:
