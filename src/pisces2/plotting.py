@@ -15,8 +15,10 @@ from .constants import *
 
 import matplotlib.pyplot as plt
 from collections import defaultdict
+from typing import List
+from matplotlib.patches import Patch
 from .data_sets import rescale_spectrogram
-from matplotlib.colors import LinearSegmentedColormap  # NEW
+from matplotlib.colors import LinearSegmentedColormap
 
 # Set ggplot2 style and colorblind-friendly palette
 plt.style.use("ggplot")
@@ -1565,3 +1567,92 @@ def plot_performance_histograms_complete(all_metrics, num_classes, class_names, 
         plt.close()
     else:
         plt.show()
+
+
+def plot_data_alignment(
+    subject_id: str,
+    accelerometer_data: pd.DataFrame,
+    psg_data: pd.DataFrame,
+    binary_activity: List[int],
+    original_overlap: float,
+    best_shift_seconds: float,
+    time_shift_seconds: List[float],
+    overlaps: List[float],
+    best_overlap: float,
+    fig_save_dir: str,
+    n_plots=5,
+):
+    unique_psg = psg_data[PSG_COL].unique()
+    mapping = {label: idx for idx, label in enumerate(unique_psg)}
+    psg_data[f'{PSG_COL}_numeric'] = psg_data[PSG_COL].apply(lambda x: mapping[x] if x in mapping else np.nan)
+
+    plt.style.use("default")
+    fig, axs = plt.subplots(n_plots, 1, figsize=(25, n_plots * 3), sharex=False)
+    # make all tick and label sizes larger
+    for ax in axs:
+        ax.tick_params(axis='both', which='major', labelsize=16)
+        ax.tick_params(axis='both', which='minor', labelsize=14)
+        ax.xaxis.label.set_size(18)
+        ax.yaxis.label.set_size(18)
+        ax.title.set_size(18)
+
+
+    axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[X_COL], label='X')
+    axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[Y_COL], label='Y')
+    axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[Z_COL], label='Z')
+    axs[0].set_title(f'Accelerometer Data for Subject {subject_id}', fontsize=18)
+    axs[0].set_ylabel('Acceleration')
+    # axs[0].set_xlim(min_x, max_x)
+    axs[0].legend()
+    axs[0].grid()
+
+    # Wake periods
+    wake_mask = psg_data[PSG_COL] == 'W'
+    wake_starts = psg_data[TIMESTAMP_COL][wake_mask & (~wake_mask.shift(1, fill_value=False))]
+    wake_ends = psg_data[TIMESTAMP_COL][wake_mask & (~wake_mask.shift(-1, fill_value=False))]
+    for i in [0, 2, 4]:
+        for start, end in zip(wake_starts, wake_ends):
+            axs[i].axvspan(start, end, color='grey', alpha=0.3)
+        wake_patch = Patch(color='grey', alpha=0.3, label='Wake Periods')
+        axs[i].legend(handles=[wake_patch] + axs[i].get_legend_handles_labels()[0], loc='upper right')
+
+    axs[1].plot(psg_data[TIMESTAMP_COL], psg_data[f'{PSG_COL}_numeric'], color='orange')
+    axs[1].set_title(f'PSG Data for Subject {subject_id}', fontsize=18)
+    axs[1].set_ylabel('PSG Stage')
+    axs[1].set_xlabel('Time')
+    axs[1].set_ylim(-0.5, len(unique_psg) - 0.5)
+    axs[1].set_yticks(range(len(unique_psg)))
+    axs[1].set_yticklabels(unique_psg)
+    # axs[1].set_xlim(min_x, max_x)
+    axs[1].grid()
+
+    # Activity proxy
+    axs[2].plot(accelerometer_data[TIMESTAMP_COL], binary_activity, color='green')
+    axs[2].set_title(f'Activity for Subject {subject_id} - Overlap with Wake: {original_overlap:.2f}',
+                     fontsize=18)
+    axs[2].set_ylabel('Activity')
+    axs[2].set_xlabel('Time')
+    # axs[2].set_xlim(min_x, max_x)
+    axs[2].grid()
+
+    axs[3].plot(time_shift_seconds, overlaps, marker='o')
+    axs[3].set_title(f'Overlap between Activity and Wake vs. Time Shift for Subject {subject_id}',
+                     fontsize=18)
+    axs[3].set_xlabel('Activity time shift (seconds)')
+    axs[3].set_ylabel('Overlap')
+    axs[3].axvline(best_shift_seconds, color='red', linestyle='--', label='Selected Shift')
+    axs[3].legend()
+    axs[3].grid()
+
+    axs[4].plot(accelerometer_data[TIMESTAMP_COL] - best_shift_seconds, binary_activity, color='purple', label='Shifted Activity')
+    axs[4].set_title(f'Best Alignment for Subject {subject_id} - Shift: {best_shift_seconds} seconds - Overlap: {best_overlap:.2f}',
+                     fontsize=18)
+    axs[4].set_ylabel('Binary Indicator')
+    axs[4].set_xlabel('Time')
+    axs[4].legend()
+    # axs[4].set_xlim(min_x, max_x)
+    axs[4].grid()
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(fig_save_dir, f'{subject_id}_accel_psg.png'))
+    plt.close()
