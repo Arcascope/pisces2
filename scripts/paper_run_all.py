@@ -61,7 +61,7 @@ BEST_DICT = {
     "base_dilation": 3,
     "dilation_multiplier": 2,
     "l1reg": 9.351844834782761e-05,
-    "lr": 0.0055460279963057595,
+    "initial_lr": 0.0055460279963057595,
     "weight_decay": 0.008377428348159266
     },
 }

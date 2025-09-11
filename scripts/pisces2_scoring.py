@@ -533,9 +533,8 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return model
     
-    @classmethod
     def create_wide_path(
-        cls,
+        self,
         main_input: layers.Input,
         kernel_width: int,
         n_layers: int = 3,
@@ -550,7 +549,7 @@ class SleepClassifier(plearn.LOOClassifier):
         # Wide/dilated branch for long-term temporal context
         wide_branch = main_input
         for i in range(n_layers):
-            wide_branch = cls.conv1d_block(
+            wide_branch = self.conv1d_block(
                 x=wide_branch,
                 filters=int(filters),
                 kernel_size=kernel_width,
@@ -561,9 +560,8 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return wide_branch
 
-    @classmethod
     def create_main_path(
-        cls,
+        self,
         main_input: layers.Input,
         kernel_width: int,
         n_layers: int = 2,
@@ -575,7 +573,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         main_branch = main_input
         for i in range(n_layers):
-            main_branch = cls.conv1d_block(
+            main_branch = self.conv1d_block(
                 x=main_branch,
                 filters=int(filters),
                 kernel_size=kernel_width,
@@ -585,9 +583,8 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return main_branch
 
-    @classmethod
     def conv1d_block(
-        cls, x, filters: int, kernel_size: int, dilation_rate: int = 1, name: str = None
+        self, x, filters: int, kernel_size: int, dilation_rate: int = 1, name: str = None
     ):
         y = layers.Conv1D(
             filters,
@@ -595,7 +592,7 @@ class SleepClassifier(plearn.LOOClassifier):
             dilation_rate=dilation_rate,
             padding="same",
             activation=None,
-            kernel_regularizer=cls._regularizer(),
+            kernel_regularizer=self._regularizer(),
             name=f"conv_{name}",
         )(x)
         y = layers.BatchNormalization(name=f"bn_{name}")(y)
