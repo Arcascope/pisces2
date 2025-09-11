@@ -623,7 +623,7 @@ class SleepClassifier(plearn.LOOClassifier):
             kernel_size=ff_kernel_size,
             padding="same",
             activation="gelu",  # Better for sequence modeling
-            kernel_regularizer=SleepClassifier._regularizer(),
+            kernel_regularizer=self._regularizer(),
             name=f"attn_c1_{block_idx}",
         )(x)
         ff = layers.Dropout(0.1, name=f"attn_dropout_{block_idx}")(ff)
@@ -631,7 +631,7 @@ class SleepClassifier(plearn.LOOClassifier):
             x.shape[-1], 
             kernel_size=ff_kernel_size, 
             padding="same",
-            kernel_regularizer=SleepClassifier._regularizer(),
+            kernel_regularizer=self._regularizer(),
             name=f"attn_c2_{block_idx}"
         )(ff)
         x = layers.Add(name=f"attn_add_1_{block_idx}")([x, ff])
