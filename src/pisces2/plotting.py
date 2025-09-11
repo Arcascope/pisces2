@@ -177,10 +177,10 @@ def plot_roc_curves(
             # Create interpolation function
             interpolated_tpr = np.interp(common_fpr, fpr, tpr)
             interpolated_tpr[0] = 0
-            interpolated_tprs.append(interpolated_tpr)
+            interpolated_tprs[i] = interpolated_tpr
 
             interpolated_threshold = np.interp(common_fpr, fpr, thresholds)
-            interpolated_thresholds.append(interpolated_threshold)
+            interpolated_thresholds[i] = interpolated_threshold
 
             # Plot individual curve with lighter version of dataset color
             if not mean_curves_only:
