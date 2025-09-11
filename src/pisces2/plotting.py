@@ -1585,6 +1585,8 @@ def plot_data_alignment(
     unique_psg = psg_data[PSG_COL].unique()
     mapping = {label: idx for idx, label in enumerate(unique_psg)}
     psg_data[f'{PSG_COL}_numeric'] = psg_data[PSG_COL].apply(lambda x: mapping[x] if x in mapping else np.nan)
+    min_x = best_shift_seconds - 500
+    max_x = accelerometer_data[TIMESTAMP_COL].max() + best_shift_seconds + 500
 
     plt.style.use("default")
     fig, axs = plt.subplots(n_plots, 1, figsize=(25, n_plots * 3), sharex=False)
@@ -1602,7 +1604,7 @@ def plot_data_alignment(
     axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[Z_COL], label='Z')
     axs[0].set_title(f'Accelerometer Data for Subject {subject_id}', fontsize=18)
     axs[0].set_ylabel('Acceleration')
-    # axs[0].set_xlim(min_x, max_x)
+    axs[0].set_xlim(min_x, max_x)
     axs[0].legend()
     axs[0].grid()
 
@@ -1623,7 +1625,7 @@ def plot_data_alignment(
     axs[1].set_ylim(-0.5, len(unique_psg) - 0.5)
     axs[1].set_yticks(range(len(unique_psg)))
     axs[1].set_yticklabels(unique_psg)
-    # axs[1].set_xlim(min_x, max_x)
+    axs[1].set_xlim(min_x, max_x)
     axs[1].grid()
 
     # Activity proxy
@@ -1632,7 +1634,7 @@ def plot_data_alignment(
                      fontsize=18)
     axs[2].set_ylabel('Activity')
     axs[2].set_xlabel('Time')
-    # axs[2].set_xlim(min_x, max_x)
+    axs[2].set_xlim(min_x, max_x)
     axs[2].grid()
 
     axs[3].plot(time_shift_seconds, overlaps, marker='o')
@@ -1644,13 +1646,13 @@ def plot_data_alignment(
     axs[3].legend()
     axs[3].grid()
 
-    axs[4].plot(accelerometer_data[TIMESTAMP_COL] - best_shift_seconds, binary_activity, color='purple', label='Shifted Activity')
+    axs[4].plot(accelerometer_data[TIMESTAMP_COL] + best_shift_seconds, binary_activity, color='purple', label='Shifted Activity')
     axs[4].set_title(f'Best Alignment for Subject {subject_id} - Shift: {best_shift_seconds} seconds - Overlap: {best_overlap:.2f}',
                      fontsize=18)
     axs[4].set_ylabel('Binary Indicator')
     axs[4].set_xlabel('Time')
     axs[4].legend()
-    # axs[4].set_xlim(min_x, max_x)
+    axs[4].set_xlim(min_x, max_x)
     axs[4].grid()
 
     plt.tight_layout()
