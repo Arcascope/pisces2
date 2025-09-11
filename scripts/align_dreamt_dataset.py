@@ -2,8 +2,9 @@ import os
 import numpy as np
 import pandas as pd
 from pathlib import Path
-import pisces2.data_sets as pds
+import scipy.signal as signal
 import pisces2.plotting as ppl
+import pisces2.data_sets as pds
 from pisces2.constants import PSG_COL, MINUTES_TO_SECONDS
 
 DATASET_LOCATION = str(Path(__file__).parent.parent / "data" / "dreamt")
@@ -17,13 +18,14 @@ MAX_TIME_SHIFT_MIN = 20
 SHIFTS_TO_TEST = 50
 OVERLAP_IMPROVEMENT_THRESHOLD = 0.1  # Minimum improvement in overlap to consider a shift worthwhile
 WAKE_LABEL = "W"
+PREPARATION_LABEL = "P"
 
 DATASET_NAME = "dreamt"
 ID_TEMPLATES = "<<ID>>_whole_df.csv"
 CLEANED_ACCELEROMETER_FOLDER = "cleaned_accelerometer"
 CLEANED_PSG_FOLDER = "cleaned_psg"
 
-MAKE_ALIGNMENT_PLOTS = False
+MAKE_ALIGNMENT_PLOTS = True
 FIG_SAVE_DIR = os.path.join(ALIGNED_DATASET_OUTPUT_DIR, "figures")
 if MAKE_ALIGNMENT_PLOTS and not os.path.exists(FIG_SAVE_DIR):
     os.makedirs(FIG_SAVE_DIR)
@@ -47,22 +49,29 @@ for subject_id in data.ids:
     binary_wake = (raw_psg_data[PSG_COL] == WAKE_LABEL).astype(int).values
     original_overlap = pds.calculate_overlap_activity_wake(binary_activity, binary_wake)
 
-    # TODO: Do I need to remove the preparation time?
+    # Zero-out binary_activity for preparation stages
+    prep_indices = raw_psg_data[PSG_COL] == PREPARATION_LABEL
+    activity_for_overlap = binary_activity.copy()
+    activity_for_overlap[prep_indices] = 0
 
     # Calculate overlap for each shift
+    # Precompute constants
+    sum_act = np.sum(activity_for_overlap)
+    sum_wake = np.sum(binary_wake)
+    den = min(sum_act, sum_wake)
+    # Compute cross-correlation (mode='full' for all lags)
+    corr = signal.correlate(activity_for_overlap.astype(float), binary_wake.astype(float), mode='full')
+    N = len(activity_for_overlap)
+    # Calculate overlaps
     overlaps = []
     for shift in time_shift_samples:
-        if shift < 0:
-            # To shift backwards, we pad the end of activity with zeros and the beginning of wake with zeros
-            shifted_activity = np.concatenate((binary_activity, np.zeros(-shift))).astype(int)
-            shifted_wake = np.concatenate((np.zeros(-shift), binary_wake)).astype(int)
-        elif shift > 0:
-            # To shift forwards, we pad the beginning of activity with zeros and the end of wake with zeros
-            shifted_activity = np.concatenate((np.zeros(shift), binary_activity)).astype(int)
-            shifted_wake = np.concatenate((binary_wake, np.zeros(shift))).astype(int)
-
-        new_overlap = pds.calculate_overlap_activity_wake(shifted_activity, shifted_wake)
-        overlaps.append(new_overlap)
+        idx = N - 1 - shift
+        if 0 <= idx < len(corr):
+            intersection = corr[idx]
+            overlap = intersection / den if den > 0 else 0.0
+            overlaps.append(overlap)
+        else:
+            overlaps.append(0.0)
 
     # Find the best shift
     best_overlap = overlaps[np.argmax(overlaps)]
@@ -71,7 +80,7 @@ for subject_id in data.ids:
         best_shift_samples = 0  # No significant improvement
         best_overlap = original_overlap
     else:
-        best_shift = time_shift_samples[np.argmax(overlaps)]
+        best_shift_samples = time_shift_samples[np.argmax(overlaps)]
 
     print(f"Original overlap: {original_overlap:.3f}, Overlap difference: {overlap_difference:.3f}, Best overlap: {best_overlap:.3f} with shift {best_shift_samples} samples ({best_shift_samples / ORIGINAL_SAMPLING_FREQ_HZ:.2f} seconds)"  )
 
