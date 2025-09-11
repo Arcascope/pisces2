@@ -72,11 +72,11 @@ def plot_bland_altman_tst(
     ax.legend(bbox_to_anchor=(0.5, -0.25), loc='upper center', borderaxespad=0., ncol=2)
     ax.set_title("Bland-Altman Plot of TST Error by Model Type", fontsize=24)
 
-
-
 def plot_roc_curves(
     roc_curves,
-    figsize=(10, 8),
+    mark_thresholds: bool=False,
+    fpr_to_mark: float=None,
+    figsize=(20, 8),  # Changed: doubled width from (10, 8) to (20, 8)
     title="Sleep vs Wake ROC Curves",
     axis: plt.Axes = None,
     title_size: int = 24,
@@ -95,7 +95,8 @@ def plot_roc_curves(
     Parameters:
     -----------
     roc_curves : dict
-        Dictionary with test keys as keys and dict with 'fpr', 'tpr', 'thresholds', 'test_dataset' as values. Test data set is used to group the ROC curves together, so is like a legend key. All ROC curves with the same 'test_dataset' will be plotted together, in the same color, and the mean curve for that set will be computed/displayed.
+        Dictionary with test keys as keys and dict with 'fpr', 'tpr', 'thresholds', 'legend_key' as values. Older code may produce a "test_dataset" key that acted like a legend key. 
+        Legend key is used to group the ROC curves together. All ROC curves with the same 'legend_key' will be plotted together, in the same color, and the mean curve for that set will be computed/displayed.
     figsize : tuple
         Figure size (width, height)
     title : str
@@ -146,9 +147,11 @@ def plot_roc_curves(
 
     # Process each dataset
     for dataset_idx, (dataset, curves) in enumerate(dataset_curves.items()):
+        n_curves = len(curves)
         dataset_color = dataset_color_map[dataset]
-        interpolated_tprs = []
-        interpolated_fprs = []
+        interpolated_tprs = np.zeros((n_curves, common_fpr.shape[0]))
+        interpolated_thresholds = np.zeros((n_curves, common_fpr.shape[0]))
+        training_thresholds = np.full(n_curves, np.nan)
         aucs = []
 
         # Plot individual curves for this dataset
@@ -156,6 +159,9 @@ def plot_roc_curves(
             fpr = roc_data["fpr"]
             tpr = roc_data["tpr"]
             thresholds = roc_data["thresholds"]
+            if "training_threshold" in roc_data:
+                training_thresholds[i] = roc_data["training_threshold"]
+
 
             # Calculate AUC
             auc = np.trapz(tpr, fpr)
@@ -172,6 +178,10 @@ def plot_roc_curves(
             interpolated_tpr = np.interp(common_fpr, fpr, tpr)
             interpolated_tpr[0] = 0
             interpolated_tprs.append(interpolated_tpr)
+
+            interpolated_threshold = np.interp(common_fpr, fpr, thresholds)
+            interpolated_thresholds.append(interpolated_threshold)
+
             # Plot individual curve with lighter version of dataset color
             if not mean_curves_only:
                 ax.plot(
@@ -229,13 +239,29 @@ def plot_roc_curves(
                 label=f"{dataset} (AUC = {mean_auc:.2f})",
             )
         ax.axvline(x=0.05)
-        fpr_idx = np.searchsorted(mean_fpr, 0.05)
-        tpr_at_fpr_05 = mean_tpr[fpr_idx]
-        ax.axhline(
-            y=tpr_at_fpr_05, xmin=0.0, xmax=0.05,
-            color=dataset_color,
-            label=f"{dataset} @ FPR=0.05: TPR={tpr_at_fpr_05:.2f}"
-        )
+
+        #MARK: WASA95 / threshold
+        if fpr_to_mark is not None:
+            fpr_idx = np.searchsorted(mean_fpr, fpr_to_mark)
+            tpr_at_fpr_05 = mean_tpr[fpr_idx]
+            ax.axhline(
+                y=tpr_at_fpr_05, xmin=0.0, xmax=fpr_to_mark,
+                color=dataset_color,
+                label=f"{dataset} @ FPR={fpr_to_mark:.2f}: TPR={tpr_at_fpr_05:.2f}"
+            )
+        non_nan_thresholds = ~np.isnan(training_thresholds)
+        # if mark_thresholds and np.sum(non_nan_thresholds) > 0:
+        #     # Find closest threshold in the mean thresholds
+        #     mean_thresholds = np.searchsorted(interpolated_thresholds[non_nan_thresholds],
+        #                                       training_thresholds[non_nan_thresholds])
+        #     thresh_idx = np.argmin(np.abs(mean_thresholds - thresholds_to_mark))
+        #     fpr_at_thresh = mean_fpr[thresh_idx]
+        #     tpr_at_thresh = mean_tpr[thresh_idx]
+        #     ax.plot(
+        #         fpr_at_thresh, tpr_at_thresh, "o", color=dataset_color, markersize=10,
+        #         label=f"{dataset} @ Thr={thresholds_to_mark:.2f}: (FPR={fpr_at_thresh:.2f}, TPR={tpr_at_thresh:.2f})"
+        #     )
+
 
     # Add diagonal line for random classifier
     ax.plot(
@@ -250,12 +276,17 @@ def plot_roc_curves(
         "Sleep scored as Sleep (True Positive Rate)", fontsize=axis_label_size
     )
     ax.set_title(title, fontsize=title_size, fontweight="bold")
-    ax.legend(loc="lower right", fontsize=legend_size)
+    
+    # Changed: Position legend outside the plot on the right side
+    ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left', fontsize=legend_size)
+    
     ax.grid(True, alpha=0.3)
     ax.set_xlim([0, 1])
     ax.set_ylim([0, 1])
 
-    plt.tight_layout()
+    # Changed: Use subplots_adjust to control layout - ensure plot gets 60% of horizontal space
+    plt.subplots_adjust(right=0.75)  # Plot area ends at 75% of figure width, leaving 25% for legend
+    plt.tight_layout(rect=[0, 0, 0.75, 1])  # Tight layout only applies to the plot area (left 75%)
     
     fig2, ax2 = plt.subplots(figsize=(10, 8))
     auc_diffs = np.diff(mean_tprs, axis=0)
@@ -290,7 +321,6 @@ def plot_roc_curves(
         fig2.show()
 
     return fig, ax
-
 
 def plot_accelerometer_data_summary(
     raw_accelerometer_data=None,

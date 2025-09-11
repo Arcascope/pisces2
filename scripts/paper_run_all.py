@@ -33,12 +33,12 @@ walch_ignored = ["7749105", "8258170", "5383425"]
 dreamt_ignored = ["S004"]
 hf_disordered_ignored = [
     "AWS001",  # healthy
-    "AWS002",  # narcolepsy
-    "AWS003",  # narcolepsy
-    "AWS005",  # narcolepsy
+    # "AWS002",  # narcolepsy
+    # "AWS003",  # narcolepsy
+    # "AWS005",  # narcolepsy
     "AWS014",  # very short recording
-    "AWS020",
-    "AWS022",
+    # "AWS020",
+    # "AWS022",
     "AWS026",  # healthy
     "AWS031",  # healthy
     "AWS033",  # healthy 
@@ -50,11 +50,29 @@ dataset_ignore_ids = {
     "hf_raw": hf_disordered_ignored,
 }
 
-KERNEL_WIDTH=76
-BASE_FILTERS=8
-BASE_DILATION=3
-DILATION_MULTIPLIER=4
-FILTERS_MULTIPLIER=3
+BEST_DICT = {
+    "state": "1",
+    "value": 0.8716844561151657,
+    "params": {
+    "base_filters": 8,
+    "filters_multiplier": 2,
+    "num_heads": 2,
+    "kernel_width": 76,
+    "base_dilation": 3,
+    "dilation_multiplier": 2,
+    "l1reg": 9.351844834782761e-05,
+    "lr": 0.0055460279963057595,
+    "weight_decay": 0.008377428348159266
+    },
+}
+
+# KERNEL_WIDTH=76
+# BASE_FILTERS=8
+# BASE_DILATION=3
+# DILATION_MULTIPLIER=2
+# FILTERS_MULTIPLIER=2
+# NUM_HEADS = 2
+
 
 def run_with_config(config: plearn.LOOClassifierConfig,
                     dataset_roots: List[Tuple[str, Path]]):
@@ -77,11 +95,7 @@ def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1, experiment_f
         epochs=50,
         focal_alpha=p2s.CLASS_WEIGHTS,
         sleep_class_label=p2s.SLEEP_CLASS,
-        kernel_width=KERNEL_WIDTH,
-        base_filters=BASE_FILTERS,
-        base_dilation=BASE_DILATION,
-        dilation_multiplier=DILATION_MULTIPLIER,
-        filters_multiplier=FILTERS_MULTIPLIER,
+        **BEST_DICT["params"],
         adaptive_alpha_tuning=False,
         balance_weights=False,
         training_sets=training_sets,
@@ -109,11 +123,7 @@ def run_standard_loo_trained_healthy_only(mc_iter: int = 1, experiment_flag: str
         epochs=50,
         focal_alpha=p2s.CLASS_WEIGHTS,
         sleep_class_label=p2s.SLEEP_CLASS,
-        kernel_width=KERNEL_WIDTH,
-        base_filters=BASE_FILTERS,
-        base_dilation=BASE_DILATION,
-        dilation_multiplier=DILATION_MULTIPLIER,
-        filters_multiplier=FILTERS_MULTIPLIER,
+        **BEST_DICT["params"],
         adaptive_alpha_tuning=False,
         balance_weights=False,
         training_sets=training_sets,
@@ -140,11 +150,7 @@ def run_standard_loo_clinical_only(mc_iter: int = 1, experiment_flag: str = ""):
         epochs=50,
         focal_alpha=p2s.CLASS_WEIGHTS,
         sleep_class_label=p2s.SLEEP_CLASS,
-        kernel_width=KERNEL_WIDTH,
-        base_filters=BASE_FILTERS,
-        base_dilation=BASE_DILATION,
-        dilation_multiplier=DILATION_MULTIPLIER,
-        filters_multiplier=FILTERS_MULTIPLIER,
+        **BEST_DICT["params"],
         adaptive_alpha_tuning=False,
         balance_weights=False,
         training_sets=training_sets,
@@ -172,11 +178,7 @@ def run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_iter: int = 5,
         epochs=50,
         focal_alpha=p2s.CLASS_WEIGHTS,
         sleep_class_label=p2s.SLEEP_CLASS,
-        kernel_width=KERNEL_WIDTH,
-        base_filters=BASE_FILTERS,
-        base_dilation=BASE_DILATION,
-        dilation_multiplier=DILATION_MULTIPLIER,
-        filters_multiplier=FILTERS_MULTIPLIER,
+        **BEST_DICT['params'],
         adaptive_alpha_tuning=False,
         balance_weights=False,
         training_sets=training_sets,
@@ -200,18 +202,18 @@ def old_params_run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_ite
     lko = 3
     training_sets = ["walch_et_al"]
     testing_sets = ["hf_raw"]
-    p2s.NUM_HEADS = 6
     run_time = int(time.time())
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
         focal_alpha=p2s.CLASS_WEIGHTS,
         sleep_class_label=p2s.SLEEP_CLASS,
-        kernel_width=p2s.KERNEL_WIDTH,
-        base_filters=p2s.BASE_FILTERS,
-        base_dilation=p2s.BASE_DILATION,
-        dilation_multiplier=p2s.DILATION_MULTIPLIER,
-        filters_multiplier=p2s.FILTERS_MULTIPLIER,
+        kernel_width=61,
+        base_filters=4,
+        base_dilation=2,
+        dilation_multiplier=2,
+        filters_multiplier=2,
+        num_heads=6,
         adaptive_alpha_tuning=False,
         balance_weights=False,
         training_sets=training_sets,
@@ -239,9 +241,9 @@ def timed_run_wrapper(run_fn: Callable, *args, **kwargs):
 
 
 if __name__ == "__main__":
-    experiment_flag = "ATTN-NOT-opt-2"
-    # timed_run_wrapper(run_standard_loo_trained_healthy_only, experiment_flag=experiment_flag)
-    # timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical, experiment_flag=experiment_flag)
+    experiment_flag = "-wasa-opt"
+    timed_run_wrapper(run_standard_loo_trained_healthy_only, experiment_flag=experiment_flag)
+    timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical, experiment_flag=experiment_flag)
     # timed_run_wrapper(run_standard_loo_clinical_only, experiment_flag=experiment_flag)
     # timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(10, 1, experiment_flag=experiment_flag))
-    timed_run_wrapper(lambda : old_params_run_random_l3o_healthy_and_clinical(4, 2, experiment_flag=experiment_flag))
+    # timed_run_wrapper(lambda : old_params_run_random_l3o_healthy_and_clinical(4, 2, experiment_flag=experiment_flag))

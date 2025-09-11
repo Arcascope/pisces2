@@ -733,6 +733,10 @@ class LOOClassifierConfig:
     base_dilation: int = 2  # Base dilation factor
     dilation_multiplier: int = 2  # Dilation multiplier for each layer
     filters_multiplier: int = 2  # Filters multiplier for each layer
+    num_heads: int = 2 # Number of heads in the MultiHeadedAttention
+    l1reg: float = 9.351844834782761e-05  # regularization strength
+    initial_lr: float = 0.0056
+    weight_decay: float = 0.008377428348159266
     adaptive_alpha_tuning: bool = False  # Whether to use adaptive alpha tuning
     balance_weights: bool = True  # Whether to balance class weights
     # these control which datasets to use for training/testing,
@@ -830,9 +834,7 @@ class LOOClassifier:
     
     def perform_cross_validation(self,
                                  all_features: Dict[str, MotionExtraction],
-                                 epochs: int = 500,
-                                 batch: int = 8,
-                                 initial_lr: float = 5e-4,):
+                                 ):
         """Perform cross-validation on the extracted features."""
         raise NotImplementedError("Subclasses should implement this method.")
 
@@ -878,9 +880,6 @@ def main_pipeline(
     try:
         cv_results = classifier.perform_cross_validation(
             all_features,
-            epochs=500,
-            batch=8,
-            initial_lr=0.004165752398434256,
         )
         try:
             config_path = classifier.output_dir / "config.json"

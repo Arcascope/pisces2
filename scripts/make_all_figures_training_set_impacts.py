@@ -12,7 +12,7 @@ The format is violin plots, for showing quartiles and distribution without multi
 """
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Tuple
+from typing import Dict, Tuple
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -22,6 +22,7 @@ import pisces2.plotting as plotting
 pisces_root = Path(__file__).parent.parent
 results_dir = pisces_root / "paper_results"
 clinical_data_dir = pisces_root / "data" / "hf_raw" 
+loo_outputs_dir = results_dir / "LOO-ATTN-opt"
 
 
 @dataclass
@@ -30,6 +31,20 @@ class CSVBundle:
     l3o: pd.DataFrame
     clinical_diagnoses: pd.DataFrame
 
+
+@dataclass
+class ROCBundle:
+    curve: dict
+
+
+def load_rocs() -> Dict[str, ROCBundle]:
+    roc_csv = loo_outputs_dir / "roc_curves.npz"
+    # dict 
+    roc_data = np.load(roc_csv, allow_pickle=True)['arr_0'].item()
+    return {
+        k: ROCBundle(curve=roc_data[k])
+        for k in roc_data
+    }
 
 def load_csvs() -> CSVBundle:
     loo_csv = results_dir / "cv_results_4_stages.csv"
@@ -63,12 +78,14 @@ def enrich_csvs(bundle: CSVBundle) -> CSVBundle:
 def make_figure_1():
     loo_wake = 'loo-wake' 
     loo_sleep = 'loo-sleep'
+    loo_roc = 'loo-roc'
     l3o_wake = 'l3o-wake'
     loo_diagnosis = 'loo-diagnosis'
     fig, ax = plt.subplot_mosaic(
         mosaic=[
-            [loo_wake, loo_diagnosis],
-            [l3o_wake, loo_sleep]
+            [loo_wake, loo_sleep]
+            [loo_diagnosis, loo_roc],
+            [l3o_wake, l3o_wake]
         ],
         sharex=False,
         sharey=True,
@@ -78,6 +95,7 @@ def make_figure_1():
     df_bundle = load_csvs()
     df_bundle = enrich_csvs(df_bundle)
 
+    #MARK: loo wake
     sns.violinplot(
         data=df_bundle.loo,
         x="train_dataset",
@@ -88,6 +106,7 @@ def make_figure_1():
         fill=False
     ) 
 
+    #MARK: loo sleep
     sns.violinplot(
         data=df_bundle.loo,
         x="train_dataset",
@@ -99,6 +118,7 @@ def make_figure_1():
     )
     ax[loo_sleep].axhline(y=0.95, ls=":", c="black")
 
+    #MARK: l3o wake
     sns.violinplot(
         data=df_bundle.l3o,
         x="N added",
@@ -108,6 +128,7 @@ def make_figure_1():
         fill=False
     )
 
+    #MARK: loo vs diagnosis
     just_clinicals = df_bundle.loo[df_bundle.loo['test_dataset'] == "hf_raw"]
     ndiag_str = "No Diagnosis"
     sns.violinplot(
@@ -119,6 +140,16 @@ def make_figure_1():
         cut=0,
         fill=False,
         order=[ndiag_str, "mildosa", "modosa", "sevosa"],
+    )
+
+    #MARK: LOO ROC
+    sns.lineplot(
+        data=df_bundle.loo,
+        x="false_positive_rate",
+        y="true_positive_rate",
+        hue="test_dataset",
+        ax=ax[loo_roc],
+        palette="tab10"
     )
 
     fig.tight_layout()

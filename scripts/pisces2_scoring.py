@@ -455,21 +455,17 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return all_features
 
-    @classmethod
-    def _regularizer(cls):
+    def _regularizer(self):
         """Return a regularizer for Conv1D layers."""
-        return cls._l1reg()
-        # return cls._l1l2reg()
+        return self._l1reg()
 
-    @classmethod
-    def _l1reg(cls):
+    def _l1reg(self):
         """Return a L1 regularizer for Conv1D layers."""
-        return keras.regularizers.L1(1e-5)
+        return keras.regularizers.L1(self.config.l1reg)
 
-    @classmethod
-    def _l1l2reg(cls):
+    def _l1l2reg(self):
         """Return a L1L2 regularizer for Conv1D layers."""
-        return keras.regularizers.L1L2(l1=1e-5, l2=1e-4)
+        return keras.regularizers.L1L2(l1=self.config.l1reg, l2=1e-4)
 
     def create_model(
         self,
@@ -482,13 +478,11 @@ class SleepClassifier(plearn.LOOClassifier):
         # Main branch - existing architecture
         main_input = layers.Input(shape=input_shape)
 
-        main_filters = self.base_filters
-        dilation = self.base_dilation
         # Main processing path
         main_branch = self.create_main_path(
             main_input,
             n_layers=2,
-            base_filters=main_filters,
+            base_filters=self.base_filters,
             filters_multiplier=self.filters_multiplier,
             kernel_width=self.kernel_width,
         )
@@ -498,16 +492,16 @@ class SleepClassifier(plearn.LOOClassifier):
             n_layers=2,
             base_filters=self.base_filters,
             kernel_width=self.kernel_width,
-            base_dilation=dilation,
+            base_dilation=self.base_dilation,
             dilation_multiplier=self.dilation_multiplier,
         )
 
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
 
-        pre_output = SleepClassifier.attention_block(
+        pre_output = self.attention_block(
             combined,
-            num_heads=NUM_HEADS,
+            num_heads=self.config.num_heads,
         )
         # pre_output = combined
         # pre_output = main_branch
@@ -609,8 +603,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return y
 
-    @staticmethod
-    def attention_block(x, num_heads=4, ff_filters=None, ff_kernel_size=3, block_idx: int = 0):
+    def attention_block(self, x, num_heads=4, ff_filters=None, ff_kernel_size=3, block_idx: int = 0):
         if ff_filters is None:
             ff_filters = x.shape[-1] * 2
 
@@ -652,38 +645,35 @@ class SleepClassifier(plearn.LOOClassifier):
     def perform_cross_validation(
         self,
         all_features: Dict[str, pds.MotionExtraction],
-        epochs=50,
-        batch=8,
-        initial_lr=1e-3,
     ):
         if self.config.k_new is not None:
             if self.config.leave_k_out is not None:
                 return self.add_new_leave_k_out_fixed_mc(
                     all_features,
-                    epochs=epochs,
-                    batch=batch,
-                    initial_lr=initial_lr,
+                    epochs=self.config.epochs,
+                    batch=self.config.batch,
+                    initial_lr=self.config.initial_lr,
                 )
             else:
                 return self.add_k_new_mc_cv(
                     all_features,
-                    epochs=epochs,
-                    batch=batch,
-                    initial_lr=initial_lr,
+                    epochs=self.config.epochs,
+                    batch=self.config.batch,
+                    initial_lr=self.config.initial_lr,
                 )
         elif self.config.leave_k_out is not None:
             return self.leave_k_out_mc(
                 all_features,
-                epochs=epochs,
-                batch=batch,
-                initial_lr=initial_lr,
+                epochs=self.config.epochs,
+                batch=self.config.batch,
+                initial_lr=self.config.initial_lr,
             )
         else:
             return self.leave_one_out_cv(
                 all_features,
-                epochs=epochs,
-                batch=batch,
-                initial_lr=initial_lr,
+                epochs=self.config.epochs,
+                batch=self.config.batch,
+                initial_lr=self.config.initial_lr,
             )
         
 
@@ -1118,8 +1108,8 @@ class SleepClassifier(plearn.LOOClassifier):
         model = self.create_model(input_shape=X_train[0].shape)
 
         # Compile
-        optimizer = keras.optimizers.AdamW(learning_rate=initial_lr,
-                                           weight_decay=0.003363247584682586,
+        optimizer = keras.optimizers.AdamW(learning_rate=self.config.initial_lr,
+                                           weight_decay=self.config.weight_decay,
                                            clipnorm=1.0)
         model.compile(
             optimizer=optimizer,
@@ -1577,12 +1567,25 @@ class SleepClassifier(plearn.LOOClassifier):
     
     def make_violin_plot(self):
                 # Violin plots of training results so far
-                fig, (wake, kappa) = plt.subplots(nrows=2, figsize=(25,10), sharey=True)
+                fig, (wake, kappa) = plt.subplots(nrows=2, figsize=(25,20), sharey=True)
                 loo = self.results #pd.read_csv(self.csv_path)
+                non_hpo_col = 'With HPO'
+                n_added_col = 'N Added To Training'
+
+
+
+
+                loo[non_hpo_col] = ~loo['roc_legend_key'].str.contains("-NOT-")
+                loo[n_added_col] = loo['roc_legend_key'].str.split(" ").map(lambda e: e[-1])
+
+
+                x_col = n_added_col 
+                y_col = "wake_accuracy"
+                hue_col = non_hpo_col 
                 sns.violinplot(loo, 
-                            x="roc_legend_key", 
-                            y="wake_accuracy",
-                            hue="roc_legend_key",
+                            x=x_col, 
+                            y=y_col,
+                            hue=hue_col,
                             cut=0,
                             fill=False,
                             ax=wake)
@@ -1592,18 +1595,24 @@ class SleepClassifier(plearn.LOOClassifier):
                 wake.set_ylabel("Wake accuracy")
 
                 sns.violinplot(loo,
-                            x="roc_legend_key",
+                            x=x_col,
                             y="kappa",
-                            hue="roc_legend_key",
+                            hue=hue_col,
                             cut=0,
                             fill=False,
                             ax=kappa)
-                kappa.set_xlabel("Training set")
-                kappa.set_xticks(np.arange(kappa.get_xticklabels()))
-                kappa.set_xticklabels(list(map(lambda st: st[-5:], kappa.get_xticklabels())), rotation=75)
+                kappa.set_xlabel("N added")
+                x_groups = kappa.get_xticklabels()
+                x_ticks = np.arange(len(x_groups))
+                kappa.set_xticks(x_ticks)
+                x_tick_labels = [
+                    f"...{group.get_text()[-15:]}"
+                    for group in x_groups
+                ]
+                kappa.set_xticklabels(x_tick_labels)
                 kappa.set_ylabel("Kappa agreement")
                 kappa.set_ylim(0, 1)
-                fig.suptitle("Leave One Out")
+                # fig.suptitle("Clinical validation")
                 fig.tight_layout()
                 fig.savefig(self.output_dir / f"violin_plot.png", dpi=300)
 
