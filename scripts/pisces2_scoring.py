@@ -1549,23 +1549,14 @@ class SleepClassifier(plearn.LOOClassifier):
         except Exception as e:
             print(f"Could not extract attention weights: {e}")
     
-    def make_violin_plot(self):
+    def make_violin_plot(self,
+                         x_col="train_dataset",
+                         y_col="wake_accuracy",
+                         hue_col="test_dataset"):
                 # Violin plots of training results so far
                 fig, (wake, kappa) = plt.subplots(nrows=2, figsize=(25,20), sharey=True)
-                loo = self.results #pd.read_csv(self.csv_path)
-                non_hpo_col = 'With HPO'
-                n_added_col = 'N Added To Training'
+                loo = self.results
 
-
-
-
-                # loo[non_hpo_col] = ~loo['roc_legend_key'].str.contains("-NOT-")
-                # loo[n_added_col] = loo['roc_legend_key'].str.split(" ").map(lambda e: e[-1])
-
-
-                x_col = "train_dataset" 
-                y_col = "wake_accuracy"
-                hue_col = "test_dataset"
                 sns.violinplot(loo, 
                             x=x_col, 
                             y=y_col,
@@ -1730,7 +1721,11 @@ class SleepClassifier(plearn.LOOClassifier):
                                    save_npz=True,
                                    plot_curves=True)
 
-                self.make_violin_plot()
+                self.make_violin_plot(
+                    x_col="train_dataset",
+                    y_col="wake_accuracy",
+                    hue_col="test_dataset"
+                )
 
                 # Bland-Altman TST error plots
                 bland_altman_rows.append(row_data)
@@ -2014,6 +2009,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
                         test_key_i = f"{make_test_key(k=k, k_mc_i=k_mc_i, add_mc_i=mc_i, added=add_n)}"
 
+                        roc_legend_key = f"{self.config.roc_legend} add {add_n}"
                         row_data, roc_data, *_ = self._run_single_iteration(
                             X_train=X_train,
                             y_train=y_train,
@@ -2026,14 +2022,18 @@ class SleepClassifier(plearn.LOOClassifier):
                             sets_train=sets_train,
                             initial_lr=self.config.initial_lr,
                             test_key=test_key_i,
-                            roc_legend_key=f"{self.config.roc_legend} add {add_n}",
+                            roc_legend_key=roc_legend_key,
                             training_sets=training_sets,
                             testing_sets=testing_sets,
                             epochs=self.config.epochs,
                             batch=self.config.batch,
                             fit_verbose=0)
                         self.add_result_row(row_data)
-                        self.make_violin_plot()
+                        self.make_violin_plot(
+                            x_col="roc_legend_key",
+                            y_col="wake_accuracy",
+                            hue_col=None
+                        )
                         print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
                         # print(f"Head of ROC curve:")
                         # print(f"fpr: {roc_data['fpr'][:7]}"
