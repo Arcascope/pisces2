@@ -586,7 +586,7 @@ def evaluate_predictions(
 ):
     class_names = list(class_info.values())
     y_pred = y_pred[0] if y_pred.shape[0] == 1 else y_pred
-    n_subjects = y_pred.shape[0]
+    n_subjects = y_pred.shape[0] if y_pred.ndim > 1 else 1
     if num_classes == 1:
 
         # Binary classification

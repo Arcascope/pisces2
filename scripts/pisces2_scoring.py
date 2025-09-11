@@ -647,39 +647,24 @@ class SleepClassifier(plearn.LOOClassifier):
             if self.config.leave_k_out is not None:
                 return self.add_new_leave_k_out_fixed_mc(
                     all_features,
-                    epochs=self.config.epochs,
-                    batch=self.config.batch,
-                    initial_lr=self.config.initial_lr,
                 )
             else:
                 return self.add_k_new_mc_cv(
                     all_features,
-                    epochs=self.config.epochs,
-                    batch=self.config.batch,
-                    initial_lr=self.config.initial_lr,
                 )
         elif self.config.leave_k_out is not None:
             return self.leave_k_out_mc(
                 all_features,
-                epochs=self.config.epochs,
-                batch=self.config.batch,
-                initial_lr=self.config.initial_lr,
             )
         else:
             return self.leave_one_out_cv(
                 all_features,
-                epochs=self.config.epochs,
-                batch=self.config.batch,
-                initial_lr=self.config.initial_lr,
             )
         
 
     def add_k_new_mc_cv(
         self,
         all_features: Dict[str, pds.MotionExtraction],
-        epochs=50,
-        batch=8,
-        initial_lr=1e-3,
     ):
         """Runs an experiment where we add k subjects from the testing set to the training set.
 
@@ -856,7 +841,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 # model.build(input_shape=[None, X_train.shape[1], X_train.shape[2]])
 
                 # Compile (loss is handled internally now)
-                optimizer = keras.optimizers.AdamW(learning_rate=initial_lr)
+                optimizer = keras.optimizers.AdamW(learning_rate=self.config.initial_lr)
                 model.compile(
                     optimizer=optimizer,
                     loss=plearn.MaskedMetrics.masked_focal_loss,
@@ -900,8 +885,8 @@ class SleepClassifier(plearn.LOOClassifier):
                 history = model.fit(
                     X_train,
                     y_train,
-                    batch_size=batch,
-                    epochs=epochs,
+                    batch_size=self.config.batch,
+                    epochs=self.config.epochs,
                     validation_split=0.2,
                     callbacks=callbacks,
                     verbose=0,
@@ -1353,6 +1338,7 @@ class SleepClassifier(plearn.LOOClassifier):
     
     def save_roc_data(self,
                      roc_curves: Dict[str, np.ndarray | float],
+                     fpr_to_mark: float | Dict[str, float] = None,
                      title: str | None = None,
                      save_npz: bool = True,
                      plot_curves: bool = True) -> Dict[str, np.ndarray | float]:
@@ -1375,6 +1361,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 figsize=(20, 10),
                 title=title or "ROC Curves",
                 dataset_pretty_names=DATA_SET_PRETTY_NAMES,
+                fpr_to_mark=fpr_to_mark,
                 mean_curves_only=True,
                 add_ci_shading=False
             )
@@ -1483,7 +1470,6 @@ class SleepClassifier(plearn.LOOClassifier):
         ax.set_title('Main Branch: Short-term Temporal Features')
         ax.set_ylabel('Activation')
         ax.set_xlim(0, len(main_avg))
-        ax.legend()
         
         # Plot wide branch activations
         ax = axes[2] 
@@ -1493,7 +1479,6 @@ class SleepClassifier(plearn.LOOClassifier):
         ax.set_title('Wide Branch: Long-term Temporal Features (Dilated)')
         ax.set_ylabel('Activation')
         ax.set_xlim(0, len(wide_avg))
-        ax.legend()
         
         # Plot attention output
         ax = axes[3]
@@ -1503,7 +1488,6 @@ class SleepClassifier(plearn.LOOClassifier):
         ax.set_title('Attention Block: Sequence Dependencies')
         ax.set_ylabel('Activation')
         ax.set_xlim(0, len(attn_avg))
-        ax.legend()
         
         # Plot final predictions vs ground truth
         ax = axes[4]
@@ -1515,8 +1499,11 @@ class SleepClassifier(plearn.LOOClassifier):
         else:
             # Multi-class case  
             probs = tf.nn.softmax(final_logits, axis=-1).numpy()
-            for i, class_name in enumerate(CLASS_NAMES):
-                ax.plot(probs[:, i], label=f'{class_name} Prob', alpha=0.8)
+            ax.stackplot(
+                np.arange(final_logits.shape[0]),
+                *[probs[:, i] for i, class_name in enumerate(CLASS_NAMES)],
+                labels=CLASS_NAMES,
+                )
         
         # Plot ground truth
         valid_mask = y_sample >= 0
@@ -1572,13 +1559,13 @@ class SleepClassifier(plearn.LOOClassifier):
 
 
 
-                loo[non_hpo_col] = ~loo['roc_legend_key'].str.contains("-NOT-")
-                loo[n_added_col] = loo['roc_legend_key'].str.split(" ").map(lambda e: e[-1])
+                # loo[non_hpo_col] = ~loo['roc_legend_key'].str.contains("-NOT-")
+                # loo[n_added_col] = loo['roc_legend_key'].str.split(" ").map(lambda e: e[-1])
 
 
-                x_col = n_added_col 
+                x_col = "train_dataset" 
                 y_col = "wake_accuracy"
-                hue_col = non_hpo_col 
+                hue_col = "test_dataset"
                 sns.violinplot(loo, 
                             x=x_col, 
                             y=y_col,
@@ -1598,7 +1585,7 @@ class SleepClassifier(plearn.LOOClassifier):
                             cut=0,
                             fill=False,
                             ax=kappa)
-                kappa.set_xlabel("N added")
+                kappa.set_xlabel("Training data set")
                 x_groups = kappa.get_xticklabels()
                 x_ticks = np.arange(len(x_groups))
                 kappa.set_xticks(x_ticks)
@@ -1617,9 +1604,6 @@ class SleepClassifier(plearn.LOOClassifier):
     def leave_one_out_cv(
         self,
         all_features: Dict[str, pds.MotionExtraction],
-        epochs=50,
-        batch=8,
-        initial_lr=1e-3,
     ):
         """Perform leave-one-out cross-validation over union of all subjects."""
         unique_keys = list(all_features.keys())
@@ -1663,17 +1647,34 @@ class SleepClassifier(plearn.LOOClassifier):
         # MARK: LOO Split for loop
         for mc_i in range(self.config.mc_iter):
             bland_altman_rows = []
+            per_test_set_cumul_fpr = defaultdict(float)
+            per_test_set_avg_fpr = defaultdict(float)
+            per_test_set_count = defaultdict(int)
+
+            def update_thresholds(roc_legend_key, row_data):
+                per_test_set_cumul_fpr[roc_legend_key] += 1 - row_data['wake_accuracy']
+                per_test_set_count[roc_legend_key] += 1
+
+                per_test_set_avg_fpr[roc_legend_key] = per_test_set_cumul_fpr[roc_legend_key] / per_test_set_count[roc_legend_key] 
+
             for i in range(len(big_X_inputs)):
-                cv_tqdm.set_postfix({"Leaving out": (dataset_array[i], subject_ids[i])})
-                if (self.cache_dir / "final" / f"model_{dataset_array[i]}_{subject_ids[i]}_mc_{mc_i+1}_of_{self.config.mc_iter}.keras").exists():
-                    print(f"Skipping {dataset_array[i]}_{subject_ids[i]} MC {mc_i+1} of {self.config.mc_iter} as it's already been computed.")
+                test_subject = subject_ids[i]
+                test_dataset = dataset_array[i]
+                test_key = f"{test_dataset}_{test_subject}"
+                pretty_test_set = DATA_SET_PRETTY_NAMES.get(test_dataset, test_dataset)
+                roc_legend_key = f"{self.config.roc_legend} (Test: {pretty_test_set})"
+                cv_tqdm.set_postfix({"Leaving out": (pretty_test_set, test_subject)})
+                final_model_id = f"model_{test_dataset}_{test_subject}_mc_{mc_i+1}_of_{self.config.mc_iter}.keras"
+                test_key_i = f"{test_key}_LOO_mc_{mc_i+1}_of_{self.config.mc_iter}_{self.config.tag}"
+                if (self.cache_dir / "final" / final_model_id).exists():
+                    print(f"Skipping {test_dataset}_{test_subject} MC {mc_i+1} of {self.config.mc_iter} as it's already been computed.")
+                    model_row = self.results[self.results['unique_key'] == test_key_i].to_dict()
+                    update_thresholds(roc_legend_key, model_row)
                     continue
                 # Prepare train/test split
                 # Get test data
-                test_subject = subject_ids[i]
                 X_test: np.ndarray = big_X_inputs[i]
                 y_test: np.ndarray = big_y_inputs[i]
-                test_dataset: np.ndarray = dataset_array[i]
                 if testing_sets and not any([ts in test_dataset for ts in testing_sets]):
                     print(
                         f"Skipping subject {test_subject} from dataset {test_dataset} as it's not in testing sets."
@@ -1689,15 +1690,12 @@ class SleepClassifier(plearn.LOOClassifier):
                 y_train: np.ndarray = big_y_inputs[train_indices]
                 sets_train: np.ndarray = dataset_array[train_indices]
 
-                test_key = f"{test_dataset}_{test_subject}"
 
 
                 # MARK: Random iteration for loop
-                test_key_i = f"{test_key}_LOO_mc_{mc_i+1}_of_{self.config.mc_iter}_{self.config.tag}"
                 if test_key_i in roc_curves:
                     print(f"Skipping {test_key_i} as it's already been computed.")
                     continue
-                pretty_test_set = DATA_SET_PRETTY_NAMES.get(test_dataset, test_dataset)
                 row_data, roc_data, y_pred_prob, y_pred_class, model = self._run_single_iteration(
                     X_train=X_train,
                     y_train=y_train,
@@ -1708,9 +1706,9 @@ class SleepClassifier(plearn.LOOClassifier):
                     ids_test=np.array([test_subject]),
                     ids_train=subject_ids[train_indices],
                     sets_train=sets_train,
-                    initial_lr=initial_lr,
+                    initial_lr=self.config.initial_lr,
                     test_key=test_key_i,
-                    roc_legend_key=f"{self.config.roc_legend} (Test: {pretty_test_set})",
+                    roc_legend_key=roc_legend_key,
                     training_sets=training_sets,
                     testing_sets=[test_dataset],
                     epochs=self.config.epochs,
@@ -1723,9 +1721,14 @@ class SleepClassifier(plearn.LOOClassifier):
                     "subject_id": test_subject,
                 }
 
+                update_thresholds(roc_legend_key=roc_legend_key,
+                                  row_data=row_data)
                 self.add_result_row(row_data)
                 roc_curves[test_key_i] = roc_data
-                self.save_roc_data(roc_curves, save_npz=True, plot_curves=True)
+                self.save_roc_data(roc_curves,
+                                   fpr_to_mark=per_test_set_avg_fpr,
+                                   save_npz=True,
+                                   plot_curves=True)
 
                 self.make_violin_plot()
 
@@ -1807,9 +1810,6 @@ class SleepClassifier(plearn.LOOClassifier):
     
     def leave_k_out_mc(self,
         all_features: Dict[str, pds.MotionExtraction],
-        epochs=50,
-        batch=8,
-        initial_lr=1e-3,
     ):
         """Perform leave-k-out cross-validation over union of all subjects."""
         banner = "*" * 50
@@ -1895,7 +1895,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     ids_test=test_subject,
                     ids_train=subject_ids[k_train],
                     sets_train=sets_train,
-                    initial_lr=initial_lr,
+                    initial_lr=self.config.initial_lr,
                     test_key=test_key_i,
                     roc_legend_key=test_dataset,
                     training_sets=training_sets,
@@ -1915,9 +1915,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
     def add_new_leave_k_out_fixed_mc(self,
                                      all_features: Dict[str, pds.MotionExtraction],
-                                     epochs=50,
-                                     batch=8,
-                                     initial_lr=1e-3): 
+                                     ): 
         """Perform leave-k-out cross-validation over union of all subjects."""
         banner = "*" * 50
         print(banner)
@@ -2026,7 +2024,7 @@ class SleepClassifier(plearn.LOOClassifier):
                             ids_test=test_subject,
                             ids_train=ids_train,
                             sets_train=sets_train,
-                            initial_lr=initial_lr,
+                            initial_lr=self.config.initial_lr,
                             test_key=test_key_i,
                             roc_legend_key=f"{self.config.roc_legend} add {add_n}",
                             training_sets=training_sets,

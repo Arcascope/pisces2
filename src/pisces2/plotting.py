@@ -75,7 +75,7 @@ def plot_bland_altman_tst(
 def plot_roc_curves(
     roc_curves,
     mark_thresholds: bool=False,
-    fpr_to_mark: float=None,
+    fpr_to_mark: float | Dict[str, float]=None,
     figsize=(20, 8),  # Changed: doubled width from (10, 8) to (20, 8)
     title="Sleep vs Wake ROC Curves",
     axis: plt.Axes = None,
@@ -212,7 +212,7 @@ def plot_roc_curves(
                 mean_tpr,
                 color=dataset_color,
                 linewidth=3,
-                label=f"{dataset} {average} ROC (N={len(curves)}, AUC = {mean_auc:.3f} ± {ci:.3f})",
+                label=f"{dataset}, N={len(curves)} AUC CI: ({mean_auc-ci:3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
             )
             colors_used.append(dataset_color)
 
@@ -238,16 +238,20 @@ def plot_roc_curves(
                 alpha=0.9,
                 label=f"{dataset} (AUC = {mean_auc:.2f})",
             )
-        ax.axvline(x=0.05)
 
         #MARK: WASA95 / threshold
         if fpr_to_mark is not None:
-            fpr_idx = np.searchsorted(mean_fpr, fpr_to_mark)
+            # assume the keys will match the legend key
+            dataset_fpr_to_mark = fpr_to_mark[dataset] \
+                if isinstance(fpr_to_mark, dict) \
+                else fpr_to_mark
+            ax.axvline(x=dataset_fpr_to_mark,)
+            fpr_idx = np.searchsorted(mean_fpr, dataset_fpr_to_mark)
             tpr_at_fpr_05 = mean_tpr[fpr_idx]
             ax.axhline(
-                y=tpr_at_fpr_05, xmin=0.0, xmax=fpr_to_mark,
+                y=tpr_at_fpr_05, xmin=0.0, xmax=dataset_fpr_to_mark,
                 color=dataset_color,
-                label=f"{dataset} @ FPR={fpr_to_mark:.2f}: TPR={tpr_at_fpr_05:.2f}"
+                label=f"{dataset} @ FPR={dataset_fpr_to_mark:.2f}: TPR={tpr_at_fpr_05:.2f}"
             )
         non_nan_thresholds = ~np.isnan(training_thresholds)
         # if mark_thresholds and np.sum(non_nan_thresholds) > 0:
@@ -278,7 +282,7 @@ def plot_roc_curves(
     ax.set_title(title, fontsize=title_size, fontweight="bold")
     
     # Changed: Position legend outside the plot on the right side
-    ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left', fontsize=legend_size)
+    ax.legend(bbox_to_anchor=(0., 1.02, 1, .102), loc='lower left', fontsize=legend_size, mode='expand')
     
     ax.grid(True, alpha=0.3)
     ax.set_xlim([0, 1])
