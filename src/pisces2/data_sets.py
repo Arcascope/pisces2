@@ -309,6 +309,35 @@ def get_subject_data(data: DataSetObject, subject_id: str):
     return accelerometer_data, psg_data
 
 
+def calculate_binary_activity(
+        accelerometer_data: pd.DataFrame,
+        threshold: float = 50.0,
+) -> pd.DataFrame:
+    """
+    Calculate binary activity from accelerometer data using a threshold on the norm of the accelerometer.
+    """
+    norm = np.sqrt(accelerometer_data[X_COL]**2 + 
+                   accelerometer_data[Y_COL]**2 + 
+                   accelerometer_data[Z_COL]**2)
+    norm = (norm - norm.mean()) / norm.std()
+    norm = norm ** 2
+    binary_activity = np.where(norm > threshold, 1, 0)
+    return binary_activity
+
+
+def calculate_overlap_activity_wake(
+    binary_activity: np.ndarray,
+    binary_wake: np.ndarray,
+) -> np.ndarray:
+    """
+    Calculate the overlap between binary activity and binary wake signals.
+    The function assumes that high activity and wake are encoded as 1.
+    """
+    intersection = np.sum(binary_activity * binary_wake)
+    normalization = np.min([np.sum(binary_activity), np.sum(binary_wake)])
+    return intersection / normalization if normalization > 0 else 0
+
+
 def resample_accelerometer_data(
     acc_raw: pd.DataFrame,
     every_ms: int,
