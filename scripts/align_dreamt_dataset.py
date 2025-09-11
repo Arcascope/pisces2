@@ -7,11 +7,13 @@ import pisces2.plotting as ppl
 import pisces2.data_sets as pds
 from pisces2.constants import PSG_COL, TIMESTAMP_COL, MINUTES_TO_SECONDS
 
-DATASET_LOCATION = str(Path(__file__).parent.parent / "data" / "dreamt")
+DATASET_NAME = "dreamt"
+ID_TEMPLATES = "<<ID>>_whole_df.csv"
+DATASET_LOCATION = str(Path(__file__).parent.parent / "data" / DATASET_NAME)
 SAVE_ALIGNED_DATASET = True
-ALIGNED_DATASET_OUTPUT_DIR = str(Path(__file__).parent.parent / "data" / "dreamt_aligned")
-if SAVE_ALIGNED_DATASET and not os.path.exists(ALIGNED_DATASET_OUTPUT_DIR):
-    os.makedirs(ALIGNED_DATASET_OUTPUT_DIR)
+ALIGNED_DATASET_OUTPUT_DIR = str(Path(__file__).parent.parent / "data" / f"{DATASET_NAME}_aligned")
+if SAVE_ALIGNED_DATASET:
+    new_dataset = pds.DataSetObject(ALIGNED_DATASET_OUTPUT_DIR, f"{DATASET_NAME}_aligned")
 
 ORIGINAL_SAMPLING_FREQ_HZ = 64
 MIN_TIME_SHIFT_MIN = -20
@@ -21,8 +23,6 @@ OVERLAP_IMPROVEMENT_THRESHOLD = 0.1  # Minimum improvement in overlap to conside
 WAKE_LABEL = "W"
 PREPARATION_LABEL = "P"
 
-DATASET_NAME = "dreamt"
-ID_TEMPLATES = "<<ID>>_whole_df.csv"
 CLEANED_ACCELEROMETER_FOLDER = "cleaned_accelerometer"
 ACC_SAVE_PATH = os.path.join(ALIGNED_DATASET_OUTPUT_DIR, CLEANED_ACCELEROMETER_FOLDER)
 if SAVE_ALIGNED_DATASET and not os.path.exists(ACC_SAVE_PATH):
