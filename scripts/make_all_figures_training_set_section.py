@@ -25,12 +25,13 @@ import matplotlib.font_manager as fm
 from cycler import cycler
 import numpy as np
 
-import pisces2.plotting as plotting
 from pisces2.stats import quick_ci95
 pisces_root = Path(__file__).parent.parent
-results_dir = pisces_root / "paper_results"
+results_base_dir = pisces_root / "paper_results"
+results_dir = results_base_dir 
+loo_results_dir = results_dir/ "LOO-&"
+l3o_results_dir = results_dir / "L3O-&"
 clinical_data_dir = pisces_root / "data" / "hf_raw" 
-loo_outputs_dir = results_dir / "LOO-wasa-opt"
 
 
 @dataclass
@@ -261,20 +262,22 @@ def plot_roc_curves(
 
 
 def load_rocs() -> dict:
-    roc_csv = loo_outputs_dir / "roc_curves.npz"
+    roc_csv = loo_results_dir / "roc_curves.npz"
     # dict 
     roc_data = np.load(roc_csv, allow_pickle=True)['arr_0'].item()
     return roc_data
 
 def load_csvs() -> CSVBundle:
-    loo_csv = results_dir / "cv_results_4_stages.csv"
-    l3o_csv = results_dir / "lko_add_n_results_4_stages.csv"
+    loo_csv = loo_results_dir / "cv_results_4_stages.csv"
+    l3o_csv = l3o_results_dir / "lko_add_n_results_4_stages.csv"
     diagnosis_csv = clinical_data_dir / "HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
 
-    loo_df = pd.read_csv(loo_csv)
-    l3o_df = pd.read_csv(l3o_csv)
-    diagnosis = pd.read_csv(diagnosis_csv)
-    diagnosis['Subject'] = diagnosis['Subject'].str.replace("AWS", "AWS0")
+    loo_df = pd.read_csv(loo_csv) if loo_csv.exists() else None
+    l3o_df = pd.read_csv(l3o_csv) if l3o_csv.exists() else None
+    diagnosis = pd.read_csv(diagnosis_csv) if diagnosis_csv.exists() else None
+    if diagnosis is not None:
+        # Standardize subject IDs to match those in the LOO results
+        diagnosis['Subject'] = diagnosis['Subject'].str.replace("AWS", "AWS0")
 
     return CSVBundle(
         loo=loo_df,
@@ -318,6 +321,18 @@ def enrich_csvs(bundle: CSVBundle) -> CSVBundle:
 
     return bundle
 
+def set_global_plotting_style():
+    font_names = [f.name for f in fm.fontManager.ttflist]
+    if 'Arial' in font_names:
+        font_family = 'Arial'
+    elif 'Helvetica' in font_names:
+        font_family = 'Helvetica'
+    else:
+        font_family = 'sans-serif'
+    
+    plt.rcParams['font.family'] = font_family
+    plt.rcParams['font.size'] = 20
+
 def make_plot_pretty(ax, fontsize_labels=16, fontsize_ticks=14):
     """
     Apply Olivia's design guidelines to make matplotlib plots look more professional.
@@ -338,15 +353,6 @@ def make_plot_pretty(ax, fontsize_labels=16, fontsize_ticks=14):
     """
     # Set font to Arial or Helvetica
     # Check if Arial is available, otherwise fall back to Helvetica or sans-serif
-    font_names = [f.name for f in fm.fontManager.ttflist]
-    if 'Arial' in font_names:
-        font_family = 'Arial'
-    elif 'Helvetica' in font_names:
-        font_family = 'Helvetica'
-    else:
-        font_family = 'sans-serif'
-    
-    plt.rcParams['font.family'] = font_family
     
     # Turn off the top and right spines
     ax.spines['top'].set_visible(False)
@@ -500,6 +506,7 @@ def make_figure_1():
     l3o_wake = 'l3o-wake'
     loo_diagnosis = 'loo-diagnosis'
     cb_colors = set_colorblind_friendly_colors()
+    set_global_plotting_style()
     fig, ax = plt.subplot_mosaic(
         mosaic=[
             [loo_wake, loo_diagnosis],
@@ -510,13 +517,13 @@ def make_figure_1():
         sharey=True,
         figsize=(25, 20)
     )
-    for k in ax:
-        make_plot_pretty(ax[k])
-        ax[k].grid(True, axis='y')
 
     df_bundle = load_csvs()
     df_bundle = enrich_csvs(df_bundle)
     roc_data = load_rocs()
+    for k in ax:
+        make_plot_pretty(ax[k], fontsize_labels=25, fontsize_ticks=18)
+        ax[k].grid(True, axis='y')
 
     #MARK: loo wake
     sns.violinplot(
@@ -580,7 +587,7 @@ def make_figure_1():
         else:
             test_part = "Clinical"
         
-        return f"{test_part} {train_part}"
+        return f"{test_part} ({train_part})"
     
     # apply color based on the testing set
     colors = {
