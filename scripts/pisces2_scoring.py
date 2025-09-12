@@ -1319,11 +1319,11 @@ class SleepClassifier(plearn.LOOClassifier):
     
     def get_csv_path(self) -> Path:
         """Get the path to the CSV file where results are saved."""
-        return self.output_dir.parent / f"cv_results_{NUM_CLASSES}_stages.csv"
+        return self.output_dir / f"cv_results_{NUM_CLASSES}_stages.csv"
     
     def get_lko_add_n_path(self) -> Path:
         """Get the path to the leave-k-out cross-validation results file."""
-        return self.output_dir.parent / f"lko_add_n_results_{NUM_CLASSES}_stages.csv"
+        return self.output_dir / f"lko_add_n_results_{NUM_CLASSES}_stages.csv"
     
     def get_roc_path(self) -> Path:
         """Get the path to the ROC curves file."""

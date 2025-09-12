@@ -19,7 +19,7 @@ from .data_sets import rescale_spectrogram
 from matplotlib.colors import LinearSegmentedColormap  # NEW
 
 # Set ggplot2 style and colorblind-friendly palette
-plt.style.use("ggplot")
+# plt.style.use("ggplot")
 SNS_PALETTE_NAME = "colorblind"
 sns.set_palette(SNS_PALETTE_NAME)
 
@@ -76,8 +76,9 @@ def plot_roc_curves(
     roc_curves,
     mark_thresholds: bool=False,
     fpr_to_mark: float | Dict[str, float]=None,
-    figsize=(20, 8),  # Changed: doubled width from (10, 8) to (20, 8)
+    figsize=(20, 8),
     title="Sleep vs Wake ROC Curves",
+    add_legend: bool = True,
     axis: plt.Axes = None,
     title_size: int = 24,
     axis_label_size: int = 20,
@@ -85,9 +86,10 @@ def plot_roc_curves(
     dataset_pretty_names: Optional[Dict[str, str]] = None,
     mean_curves_only: bool = False,
     add_ci_shading: bool = True,
-    gradient_start_color: str = "#003c67",  # NEW: start color
-    gradient_end_color: str = "#ffb300",    # NEW: end color
+    gradient_start_color: str = "#003c67",
+    gradient_end_color: str = "#ffb300",
     average: str = "mean",
+    dataset_color_map: Optional[Dict[str, str]] = None,
 ):
     """
     Plot ROC curves for multiple test splits with average curve per dataset.
@@ -95,8 +97,9 @@ def plot_roc_curves(
     Parameters:
     -----------
     roc_curves : dict
-        Dictionary with test keys as keys and dict with 'fpr', 'tpr', 'thresholds', 'legend_key' as values. Older code may produce a "test_dataset" key that acted like a legend key. 
-        Legend key is used to group the ROC curves together. All ROC curves with the same 'legend_key' will be plotted together, in the same color, and the mean curve for that set will be computed/displayed.
+        Dictionary with test keys as keys and dict with 'fpr', 'tpr', 'thresholds', 'legend_key' as values.
+    dataset_color_map : dict, optional
+        Dictionary mapping dataset names to colors. If provided, overrides gradient coloring.
     figsize : tuple
         Figure size (width, height)
     title : str
@@ -116,7 +119,6 @@ def plot_roc_curves(
     dataset_curves = {}
     for test_key, roc_data in roc_curves.items():
         if "test_dataset" in roc_data:
-            # old format
             roc_data["legend_key"] = roc_data["test_dataset"]
         dataset = roc_data.get("legend_key", "unknown")
         if dataset_pretty_names and dataset in dataset_pretty_names:
@@ -125,20 +127,28 @@ def plot_roc_curves(
             dataset_curves[dataset] = {}
         dataset_curves[dataset][test_key] = roc_data
 
-    # Build a gradient color map from user-specified endpoints
-    n_sets = len(dataset_curves)
-    cmap = LinearSegmentedColormap.from_list(
-        "roc_gradient", [gradient_start_color, gradient_end_color]
-    )
-    if n_sets <= 1:
-        dataset_colors = [cmap(0.5)]
+    # Use provided color map or build a gradient color map
+    if dataset_color_map is not None:
+        # If user provides a color map, use it directly
+        # Convert hex strings to RGBA if needed
+        def to_rgba(color):
+            import matplotlib.colors as mcolors
+            return mcolors.to_rgba(color)
+        dataset_color_map = {k: to_rgba(v) for k, v in dataset_color_map.items()}
+        dataset_colors = [dataset_color_map.get(ds, "#333333") for ds in dataset_curves.keys()]
     else:
-        dataset_colors = [cmap(x) for x in np.linspace(0.0, 1.0, n_sets)]
-
-    dataset_color_map = {
-        dataset: color
-        for dataset, color in zip(dataset_curves.keys(), dataset_colors)
-    }
+        n_sets = len(dataset_curves)
+        cmap = LinearSegmentedColormap.from_list(
+            "roc_gradient", [gradient_start_color, gradient_end_color]
+        )
+        if n_sets <= 1:
+            dataset_colors = [cmap(0.5)]
+        else:
+            dataset_colors = [cmap(x) for x in np.linspace(0.0, 1.0, n_sets)]
+        dataset_color_map = {
+            dataset: color
+            for dataset, color in zip(dataset_curves.keys(), dataset_colors)
+        }
 
     # Common threshold points for interpolation (for averaging)
     common_fpr = np.linspace(0, 1, 1001)
@@ -203,7 +213,7 @@ def plot_roc_curves(
             mean_fpr = common_fpr
             mean_tprs[dataset_idx] = mean_tpr
             std_tpr = np.std(interpolated_tprs, axis=0)
-            mean_auc = scipy.integrate.trapz(mean_tpr, mean_fpr)
+            mean_auc = scipy.integrate.trapezoid(mean_tpr, mean_fpr)
             ci = quick_ci95(aucs)
 
             # Plot mean curve for this dataset

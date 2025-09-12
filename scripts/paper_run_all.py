@@ -50,22 +50,32 @@ dataset_ignore_ids = {
     "hf_raw": hf_disordered_ignored,
 }
 
-BEST_DICT = {
-    "state": "1",
-    "value": 0.8716844561151657,
-    "params": {
-    "base_filters": 8,
-    "filters_multiplier": 2,
-    "num_heads": 2,
-    "kernel_width": 76,
-    "base_dilation": 3,
-    "dilation_multiplier": 2,
-    "l1reg": 9.351844834782761e-05,
-    "initial_lr": 0.0055460279963057595,
-    "weight_decay": 0.008377428348159266
-    },
-}
+# BEST_DICT = {
+#     "state": "1",
+#     "value": 0.8716844561151657,
+#     "params": {
+#     "base_filters": 8,
+#     "filters_multiplier": 2,
+#     "num_heads": 2,
+#     "kernel_width": 76,
+#     "base_dilation": 3,
+#     "dilation_multiplier": 2,
+#     "l1reg": 9.351844834782761e-05,
+#     "initial_lr": 0.0055460279963057595,
+#     "weight_decay": 0.008377428348159266
+#     },
+# }
 
+BEST_DICT = { "params": { "base_filters": 8,
+  "filters_multiplier": 2,
+  "num_heads": 2,
+  "kernel_width": 76,
+  "base_dilation": 3,
+  "dilation_multiplier": 2,
+  "l1reg": 8.05398769437514e-06,
+  "lr": 0.0062476904033137,
+  "weight_decay": 0.0048384357997628,
+}}
 # KERNEL_WIDTH=76
 # BASE_FILTERS=8
 # BASE_DILATION=3
@@ -241,7 +251,7 @@ def timed_run_wrapper(run_fn: Callable, *args, **kwargs):
 
 
 if __name__ == "__main__":
-    experiment_flag = "wasa-opt"
+    experiment_flag = "&"
     timed_run_wrapper(run_standard_loo_trained_healthy_only, experiment_flag=experiment_flag)
     timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical, experiment_flag=experiment_flag)
     # timed_run_wrapper(run_standard_loo_clinical_only, experiment_flag=experiment_flag)

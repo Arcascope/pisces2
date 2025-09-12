@@ -12,17 +12,25 @@ The format is violin plots, for showing quartiles and distribution without multi
 """
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Callable, Dict, Tuple
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+import scipy
 import seaborn as sns
 
+import matplotlib.pyplot as plt
+from matplotlib import rcParams
+import matplotlib.font_manager as fm
+from cycler import cycler
+import numpy as np
+
 import pisces2.plotting as plotting
+from pisces2.stats import quick_ci95
 pisces_root = Path(__file__).parent.parent
 results_dir = pisces_root / "paper_results"
 clinical_data_dir = pisces_root / "data" / "hf_raw" 
-loo_outputs_dir = results_dir / "LOO-ATTN-opt"
+loo_outputs_dir = results_dir / "LOO-wasa-opt"
 
 
 @dataclass
@@ -36,15 +44,227 @@ class CSVBundle:
 class ROCBundle:
     curve: dict
 
+def plot_roc_curves(
+    roc_curves,
+    legend_pretty_names: Callable[[str], str],
+    legend_color_map: Dict[str, str],
+    legend_style_map: Dict[str, str], 
+    add_legend: bool = True,
+    axis: plt.Axes = None,
+    mean_curves_only: bool = False,
+    add_ci_shading: bool = True,
+    average: str = "mean",
+):
+    """
+    Plot ROC curves for multiple test splits with average curve per dataset.
 
-def load_rocs() -> Dict[str, ROCBundle]:
+    Parameters:
+    -----------
+    roc_curves : dict
+        Dictionary with test keys as keys and dict with 'fpr', 'tpr', 'thresholds', 'legend_key' as values.
+    dataset_color_map : dict, optional
+        Dictionary mapping dataset names to colors. If provided, overrides gradient coloring.
+    figsize : tuple
+        Figure size (width, height)
+    title : str
+        Plot title
+
+    Returns:
+    --------
+    fig, ax : matplotlib figure and axis objects
+    """
+
+    if axis is not None:
+        fig, ax = axis.figure, axis
+    else:
+        fig, ax = plt.subplots(figsize=figsize)
+
+    # Group curves by dataset
+    dataset_curves = {}
+    for test_key, roc_data in roc_curves.items():
+        if "test_dataset" in roc_data:
+            roc_data["legend_key"] = roc_data["test_dataset"]
+        dataset = roc_data.get("legend_key", "unknown")
+        dataset = legend_pretty_names(dataset)
+        if dataset not in dataset_curves:
+            dataset_curves[dataset] = {}
+        dataset_curves[dataset][test_key] = roc_data
+
+    # Use provided color map or build a gradient color map
+    # If user provides a color map, use it directly
+    # Convert hex strings to RGBA if needed
+    def to_rgba(color):
+        import matplotlib.colors as mcolors
+        return mcolors.to_rgba(color)
+    legend_color_map = {k: to_rgba(v) for k, v in legend_color_map.items()}
+    dataset_colors = [legend_color_map.get(ds, "#333333") for ds in dataset_curves.keys()]
+
+    # Common threshold points for interpolation (for averaging)
+    common_fpr = np.linspace(0, 1, 1001)
+    mean_tprs = np.zeros((len(dataset_curves), common_fpr.shape[0]))
+    colors_used = []
+
+    # Process each dataset
+    for dataset_idx, (dataset, curves) in enumerate(dataset_curves.items()):
+        n_curves = len(curves)
+        dataset_color = legend_color_map[dataset]
+        interpolated_tprs = np.zeros((n_curves, common_fpr.shape[0]))
+        interpolated_thresholds = np.zeros((n_curves, common_fpr.shape[0]))
+        training_thresholds = np.full(n_curves, np.nan)
+        aucs = []
+
+        # Plot individual curves for this dataset
+        for i, (test_key, roc_data) in enumerate(curves.items()):
+            fpr = roc_data["fpr"]
+            tpr = roc_data["tpr"]
+            thresholds = roc_data["thresholds"]
+            if "training_threshold" in roc_data:
+                training_thresholds[i] = roc_data["training_threshold"]
+
+
+            # Calculate AUC
+            auc = np.trapz(tpr, fpr)
+            aucs.append(auc)
+
+            # # Interpolate TPR at common FPR points for averaging
+            # # Handle edge case where TPR might not start at 0 or end at 1
+            # fpr[0] = 0.0
+            # tpr[0] = 0.0
+            # fpr[-1] = 1
+            # tpr[-1] = 1
+
+            # Create interpolation function
+            interpolated_tpr = np.interp(common_fpr, fpr, tpr)
+            interpolated_tpr[0] = 0
+            interpolated_tprs[i] = interpolated_tpr
+
+            interpolated_threshold = np.interp(common_fpr, fpr, thresholds)
+            interpolated_thresholds[i] = interpolated_threshold
+
+            # Plot individual curve with lighter version of dataset color
+            if not mean_curves_only:
+                ax.plot(
+                    fpr,
+                    tpr,
+                    color=dataset_color,
+                    ls=legend_style_map.get(dataset, "-"),
+                    alpha=0.3,
+                    linewidth=1,
+                    label=None,
+                )
+
+
+        # Calculate and plot average ROC curve for this dataset
+        mean_tpr: np.ndarray
+        mean_fpr: np.ndarray
+        if len(interpolated_tprs) > 1:
+            avg_func = np.mean if average == "mean" else np.median
+            mean_tpr = avg_func(interpolated_tprs, axis=0)
+            mean_fpr = common_fpr
+            mean_tprs[dataset_idx] = mean_tpr
+            std_tpr = np.std(interpolated_tprs, axis=0)
+            mean_auc = scipy.integrate.trapezoid(mean_tpr, mean_fpr)
+            ci = quick_ci95(aucs)
+
+            # Plot mean curve for this dataset
+            ax.plot(
+                mean_fpr,
+                mean_tpr,
+                color=dataset_color,
+                linewidth=3,
+                ls=legend_style_map.get(dataset, "-"),
+                label=f"{dataset} AUC CI: ({mean_auc-ci:3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
+            )
+            colors_used.append(dataset_color)
+
+            # Add confidence interval for this dataset
+            if add_ci_shading:
+                ax.fill_between(
+                    mean_fpr,
+                    np.clip(mean_tpr - std_tpr, 0, 1),
+                    np.clip(mean_tpr + std_tpr, 0, 1),
+                    alpha=0.15,
+                    color=dataset_color,
+                )
+        elif len(interpolated_tprs) == 1:
+            # Single curve for this dataset
+            mean_tpr = interpolated_tprs[0]
+            mean_fpr = common_fpr
+            mean_auc = aucs[0]
+            ax.plot(
+                mean_fpr,
+                mean_tpr,
+                color=dataset_color,
+                ls=legend_style_map.get(dataset, "-"),
+                linewidth=3,
+                alpha=0.9,
+                label=f"{dataset} (AUC = {mean_auc:.2f})",
+            )
+
+
+    # Add diagonal line for random classifier
+    ax.plot(
+        [0, 1], [0, 1], "k--", alpha=0.5, linewidth=1, label="Random Classifier"
+    )
+
+    # Formatting
+    ax.set_xlabel(
+        "Wake scored as NREM or REM (False Positive Rate)"
+    )
+    ax.set_ylabel(
+        "Sleep scored as Sleep (True Positive Rate)"
+    )
+    
+    # Changed: Position legend outside the plot on the right side
+    # ax.legend(bbox_to_anchor=(0., 1.02, 1, .102), loc='lower left', mode='expand')
+    ax.legend(loc='lower right')
+    
+    ax.grid(True, alpha=0.3)
+    ax.set_xlim([0, 1])
+    ax.set_ylim([0, 1])
+
+    # Changed: Use subplots_adjust to control layout - ensure plot gets 60% of horizontal space
+    # plt.subplots_adjust(right=0.75)  # Plot area ends at 75% of figure width, leaving 25% for legend
+    # plt.tight_layout(rect=[0, 0, 0.75, 1])  # Tight layout only applies to the plot area (left 75%)
+    
+    fig2, ax2 = plt.subplots(figsize=(10, 8))
+    auc_diffs = np.diff(mean_tprs, axis=0)
+    auc_deltas = np.trapz(auc_diffs, common_fpr, axis=1)  # Calculate AUC delta
+    curve_keys = list(map(lambda s: s.split(' ')[0], dataset_curves.keys()))
+    for i in range(auc_diffs.shape[0]):
+        dataset_color = dataset_colors[(i+1) % len(dataset_colors)]
+        auc_diffs_pos = np.clip(auc_diffs[i], 0, None)
+        auc_area_pos = np.trapz(auc_diffs_pos, common_fpr)
+        auc_diffs_neg = np.clip(auc_diffs[i], None, 0)
+        auc_area_neg = -np.trapz(auc_diffs_neg, common_fpr)
+        ax2.fill_between(
+            common_fpr,
+            auc_diffs_pos,
+            color='green',
+            alpha=0.15,
+        )
+        ax2.fill_between(
+            common_fpr,
+            auc_diffs_neg,
+            color='red',
+            alpha=0.15,
+        )
+        ax2.plot(common_fpr,
+                 auc_diffs[i],
+                 c=dataset_color,
+                 alpha=0.7,
+                 label=f"{curve_keys[i]}->{curve_keys[i+1]}: {auc_deltas[i]:.4f} = ({auc_area_pos:.4f} - {auc_area_neg:.4f})")
+        ax2.legend()
+        fig2.show()
+
+    return fig, ax
+
+
+def load_rocs() -> dict:
     roc_csv = loo_outputs_dir / "roc_curves.npz"
     # dict 
     roc_data = np.load(roc_csv, allow_pickle=True)['arr_0'].item()
-    return {
-        k: ROCBundle(curve=roc_data[k])
-        for k in roc_data
-    }
+    return roc_data
 
 def load_csvs() -> CSVBundle:
     loo_csv = results_dir / "cv_results_4_stages.csv"
@@ -62,6 +282,16 @@ def load_csvs() -> CSVBundle:
         clinical_diagnoses=diagnosis
     )
 
+OSA_COL = "OSA status"
+N_ADDED_COL = 'N added'
+TRAINING_SET_COL = "Training Data Set"
+TESTING_SET_COL = "Testing Data Set"
+DATA_SET_PRETTY_NAMES = {
+    "walch_et_al": "Healthy",
+    "hf_disordered": "Clinical",
+    "hf_raw": "Clinical",
+    "dreamt": "DREAMT",
+}
 def enrich_csvs(bundle: CSVBundle) -> CSVBundle:
     bundle.loo = bundle.loo.merge(
         bundle.clinical_diagnoses,
@@ -69,11 +299,199 @@ def enrich_csvs(bundle: CSVBundle) -> CSVBundle:
         right_on="Subject",
         how="left"
     )
+    bundle.loo[OSA_COL] = bundle.loo[OSA_COL].map({
+        "mildosa": "Mild",
+        "modosa": "Moderate",
+        "sevosa": "Severe"
+    })
 
-    bundle.l3o['N added'] = bundle.l3o['roc_legend_key'].str.split(" ").map(lambda e: e[-1])
+    
+
+    bundle.loo[TRAINING_SET_COL] = bundle.loo['train_dataset'].map(
+        lambda tds: " + ".join(map(
+            lambda s : DATA_SET_PRETTY_NAMES.get(s, ""), tds.split("+")))
+    )
+    bundle.loo[TESTING_SET_COL] = bundle.loo["test_dataset"].map(DATA_SET_PRETTY_NAMES)
+
+
+    bundle.l3o[N_ADDED_COL] = bundle.l3o['roc_legend_key'].str.split(" ").map(lambda e: e[-1])
 
     return bundle
 
+def make_plot_pretty(ax, fontsize_labels=16, fontsize_ticks=14):
+    """
+    Apply Olivia's design guidelines to make matplotlib plots look more professional.
+    
+    Parameters:
+    -----------
+    ax : plt.Axes
+        The matplotlib Axes object to be styled
+    fontsize_labels : int
+        Font size for x and y labels (default: 16)
+    fontsize_ticks : int
+        Font size for tick labels (default: 14)
+    
+    Returns:
+    --------
+    ax : plt.Axes
+        The styled matplotlib Axes object
+    """
+    # Set font to Arial or Helvetica
+    # Check if Arial is available, otherwise fall back to Helvetica or sans-serif
+    font_names = [f.name for f in fm.fontManager.ttflist]
+    if 'Arial' in font_names:
+        font_family = 'Arial'
+    elif 'Helvetica' in font_names:
+        font_family = 'Helvetica'
+    else:
+        font_family = 'sans-serif'
+    
+    plt.rcParams['font.family'] = font_family
+    
+    # Turn off the top and right spines
+    ax.spines['top'].set_visible(False)
+    ax.spines['right'].set_visible(False)
+    
+    # Set font sizes for labels and ticks
+    if ax.get_xlabel():
+        ax.set_xlabel(ax.get_xlabel(), fontsize=fontsize_labels)
+    if ax.get_ylabel():
+        ax.set_ylabel(ax.get_ylabel(), fontsize=fontsize_labels)
+    
+    ax.tick_params(axis='both', which='major', labelsize=fontsize_ticks)
+    
+    # Remove grid if present
+    ax.grid(False)
+    
+    # Automatically reposition the legend to avoid overlapping with data
+    if ax.get_legend() is not None:
+        ax.legend(frameon=False, loc='best')
+    
+    return ax
+
+def set_colorblind_friendly_colors():
+    """
+    Set a colorblind-friendly color palette for the current matplotlib session.
+    This uses a variant of the Okabe-Ito colorblind-friendly palette.
+    """
+    # Okabe-Ito colorblind-friendly palette
+    colors = [
+        '#E69F00',  # orange
+        '#56B4E9',  # sky blue
+        '#009E73',  # bluish green
+        '#F0E442',  # yellow
+        '#0072B2',  # blue
+        '#D55E00',  # vermilion
+        '#CC79A7',  # reddish purple
+        '#000000',  # black
+    ]
+    
+    plt.rcParams['axes.prop_cycle'] = cycler('color', colors)
+    
+    return colors
+
+def save_figure(fig, filename, dpi=300):
+    """
+    Save a figure as a PNG with the specified DPI.
+    
+    Parameters:
+    -----------
+    fig : plt.Figure
+        The figure to save
+    filename : str
+        The filename to save to (will add .png if not present)
+    dpi : int
+        The resolution in dots per inch (default: 300)
+    """
+    if not filename.endswith('.png'):
+        filename += '.png'
+    
+    fig.savefig(filename, dpi=dpi, bbox_inches='tight')
+    print(f"Figure saved as {filename}")
+
+def create_multipart_figure(image_paths, labels=None, figsize=(10, 10), 
+                           label_positions=None, label_fontsize=18, 
+                           spacings=None, bg_color=(255, 255, 255)):
+    """
+    Create a multipart figure from individual image files.
+    
+    Parameters:
+    -----------
+    image_paths : list
+        List of paths to the individual figure images
+    labels : list, optional
+        List of labels (e.g., 'A', 'B', 'C') for each subfigure
+    figsize : tuple, optional
+        Size of the output figure in inches (width, height)
+    label_positions : list, optional
+        List of (x, y) positions for each label
+    label_fontsize : int, optional
+        Font size for the labels
+    spacings : tuple, optional
+        Tuple of (horizontal_spacing, vertical_spacing) in pixels
+    bg_color : tuple, optional
+        Background color as RGB tuple
+        
+    Returns:
+    --------
+    PIL.Image
+        The composed multipart figure
+    """
+    from PIL import Image, ImageDraw, ImageFont
+    import os
+    
+    # Default spacings
+    if spacings is None:
+        spacings = (50, 50)  # Default horizontal and vertical spacing
+    
+    # Load all images
+    images = [Image.open(path) for path in image_paths]
+    
+    # Calculate canvas size based on image sizes and spacings
+    max_width = 0
+    total_height = 0
+    
+    for img in images:
+        max_width = max(max_width, img.width)
+        total_height += img.height
+    
+    # Add spacing
+    total_height += (len(images) - 1) * spacings[1]
+    
+    # Create a new blank image with white background
+    canvas = Image.new('RGB', (max_width, total_height), bg_color)
+    
+    # Paste images onto the canvas
+    y_offset = 0
+    for i, img in enumerate(images):
+        # Center the image horizontally
+        x_offset = (max_width - img.width) // 2
+        canvas.paste(img, (x_offset, y_offset))
+        
+        # If labels are provided, add them
+        if labels and i < len(labels):
+            draw = ImageDraw.Draw(canvas)
+            
+            # Try to load Arial font, fall back to default if not available
+            try:
+                font = ImageFont.truetype("arial.ttf", label_fontsize)
+            except IOError:
+                font = ImageFont.load_default()
+            
+            # Default label position (top-left of each subfigure)
+            if label_positions and i < len(label_positions):
+                label_x, label_y = label_positions[i]
+                label_x += x_offset
+                label_y += y_offset
+            else:
+                label_x = x_offset - 30
+                label_y = y_offset + 10
+            
+            draw.text((label_x, label_y), labels[i], fill=(0, 0, 0), font=font)
+        
+        y_offset += img.height + spacings[1]
+    
+    return canvas
 
 def make_figure_1():
     loo_wake = 'loo-wake' 
@@ -81,26 +499,31 @@ def make_figure_1():
     loo_roc = 'loo-roc'
     l3o_wake = 'l3o-wake'
     loo_diagnosis = 'loo-diagnosis'
+    cb_colors = set_colorblind_friendly_colors()
     fig, ax = plt.subplot_mosaic(
         mosaic=[
-            [loo_wake, loo_sleep]
-            [loo_diagnosis, loo_roc],
+            [loo_wake, loo_diagnosis],
+            [loo_sleep, loo_roc],
             [l3o_wake, l3o_wake]
         ],
         sharex=False,
         sharey=True,
         figsize=(25, 20)
     )
+    for k in ax:
+        make_plot_pretty(ax[k])
+        ax[k].grid(True, axis='y')
 
     df_bundle = load_csvs()
     df_bundle = enrich_csvs(df_bundle)
+    roc_data = load_rocs()
 
     #MARK: loo wake
     sns.violinplot(
         data=df_bundle.loo,
-        x="train_dataset",
+        x=TRAINING_SET_COL,
         y="wake_accuracy",
-        hue="test_dataset",
+        hue=TESTING_SET_COL,
         ax=ax[loo_wake],
         cut=0,
         fill=False
@@ -109,9 +532,9 @@ def make_figure_1():
     #MARK: loo sleep
     sns.violinplot(
         data=df_bundle.loo,
-        x="train_dataset",
+        x=TRAINING_SET_COL,
         y="sleep_accuracy",
-        hue="test_dataset",
+        hue=TESTING_SET_COL,
         ax=ax[loo_sleep],
         cut=0,
         fill=False
@@ -121,8 +544,10 @@ def make_figure_1():
     #MARK: l3o wake
     sns.violinplot(
         data=df_bundle.l3o,
-        x="N added",
+        x=N_ADDED_COL,
         y="wake_accuracy",
+        color="black",
+        width=0.5,
         ax=ax[l3o_wake],
         cut=0,
         fill=False
@@ -132,33 +557,57 @@ def make_figure_1():
     just_clinicals = df_bundle.loo[df_bundle.loo['test_dataset'] == "hf_raw"]
     ndiag_str = "No Diagnosis"
     sns.violinplot(
-        data=just_clinicals.fillna(ndiag_str),
-        x="OSA status",
+        data=just_clinicals.dropna(subset=OSA_COL),
+        x=OSA_COL,
         y="wake_accuracy",
-        hue="train_dataset",
+        hue=TRAINING_SET_COL,
         ax=ax[loo_diagnosis],
         cut=0,
         fill=False,
-        order=[ndiag_str, "mildosa", "modosa", "sevosa"],
+        order=["Mild", "Moderate", "Severe"],
     )
 
-    #MARK: LOO ROC
-    sns.lineplot(
-        data=df_bundle.loo,
-        x="false_positive_rate",
-        y="true_positive_rate",
-        hue="test_dataset",
-        ax=ax[loo_roc],
-        palette="tab10"
-    )
+    def legend_name_mapper(s: str) -> str:
+        train_part = ""
+        if s.startswith("Tr: Healthy Only"):
+            train_part = "Tr: Healthy"
+        else:
+            train_part = "Tr: Mix"
+        
+        test_part = ""
+        if s.split("Test: ")[-1].startswith("Healthy"):
+            test_part = "Healthy"
+        else:
+            test_part = "Clinical"
+        
+        return f"{test_part} {train_part}"
+    
+    # apply color based on the testing set
+    colors = {
+        legend_name_mapper(key): cb_colors[int("Test: Healthy" in key)]
+        for i, key in enumerate(
+            np.unique(df_bundle.loo['roc_legend_key']))
+    } 
+    styles = ["-", ":"]
+    # apply style based on if clinical was included
+    styles = {
+        legend_name_mapper(key): styles[int("Only" in key)]
+        for i, key in enumerate(
+            np.unique(df_bundle.loo['roc_legend_key']))
+    }
 
-    fig.tight_layout()
-    for k in ax:
-        ax[k].grid(True)
+    plot_roc_curves(roc_curves=roc_data, axis=ax[loo_roc],
+                    legend_pretty_names=legend_name_mapper,
+                    legend_color_map=colors,
+                    legend_style_map=styles,
+                    mean_curves_only=True,
+                    add_ci_shading=False)
+
     ax[loo_wake].set_ylabel("Wake Accuracy")
     ax[loo_sleep].set_ylabel("Sleep Accuracy")
     ax[l3o_wake].set_ylabel("Wake Accuracy")
 
+    fig.tight_layout(pad=0.5)
     fig.savefig(results_dir / "figure_1.png", dpi=300)
 
 if __name__ == "__main__":
