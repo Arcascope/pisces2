@@ -193,7 +193,7 @@ def plot_roc_curves(
             mean_fpr = common_fpr
             mean_tprs[dataset_idx] = mean_tpr
             std_tpr = np.std(interpolated_tprs, axis=0)
-            mean_auc = scipy.integrate.trapz(mean_tpr, mean_fpr)
+            mean_auc = np.trapz(mean_tpr, mean_fpr)
             ci = quick_ci95(aucs)
 
             # Plot mean curve for this dataset

@@ -454,20 +454,20 @@ class SleepClassifier(plearn.LOOClassifier):
         return all_features
 
     @classmethod
-    def _regularizer(cls):
+    def _regularizer(cls, l1_reg: float, l2_reg: float = 0.0):
         """Return a regularizer for Conv1D layers."""
-        return cls._l1reg()
-        # return cls._l1l2reg()
+        return cls._l1reg(l1_reg)
+        # Or use cls._l1l2reg(l1_reg, l2_reg) if you want both
 
     @classmethod
-    def _l1reg(cls):
+    def _l1reg(cls, l1_reg: float):
         """Return a L1 regularizer for Conv1D layers."""
-        return keras.regularizers.L1(cls.l1_reg)
+        return keras.regularizers.L1(l1_reg)
 
     @classmethod
-    def _l1l2reg(cls):
+    def _l1l2reg(cls, l1_reg: float, l2_reg: float):
         """Return a L1L2 regularizer for Conv1D layers."""
-        return keras.regularizers.L1L2(l1=cls.l1_reg, l2=cls.l2_reg)
+        return keras.regularizers.L1L2(l1=l1_reg, l2=l2_reg)
 
     def create_model(
         self,
@@ -483,21 +483,25 @@ class SleepClassifier(plearn.LOOClassifier):
         main_filters = self.base_filters
         dilation = self.base_dilation
         # Main processing path
-        main_branch = self.create_main_path(
+        main_branch = SleepClassifier.create_main_path(
             main_input,
             n_layers=2,
             base_filters=main_filters,
             filters_multiplier=self.filters_multiplier,
             kernel_width=self.kernel_width,
+            l1_reg=self.l1_reg,
+            l2_reg=self.l2_reg,
         )
 
-        wide_branch = self.create_wide_path(
+        wide_branch = SleepClassifier.create_wide_path(
             main_input,
             n_layers=2,
             base_filters=self.base_filters,
             kernel_width=self.kernel_width,
             base_dilation=dilation,
             dilation_multiplier=self.dilation_multiplier,
+            l1_reg=self.l1_reg,
+            l2_reg=self.l2_reg,
         )
 
         # Concatenate branches before final classification
@@ -506,6 +510,8 @@ class SleepClassifier(plearn.LOOClassifier):
         pre_output = SleepClassifier.attention_block(
             combined,
             num_heads=self.num_heads,
+            l1_reg=self.l1_reg,
+            l2_reg=self.l2_reg,
         )
         # pre_output = combined
         # pre_output = main_branch
@@ -516,7 +522,7 @@ class SleepClassifier(plearn.LOOClassifier):
             kernel_size=5,
             padding="same",
             activation=None,
-            kernel_regularizer=self._regularizer(),
+            kernel_regularizer=self._regularizer(self.l1_reg, self.l2_reg),
         )(pre_output)
 
         # add Pool with input width 2, stride 2, to halve the output time (axis 1)
@@ -546,6 +552,8 @@ class SleepClassifier(plearn.LOOClassifier):
         base_filters: int = 4,
         base_dilation: int = 2,
         dilation_multiplier: int = 2,
+        l1_reg: float = 0.0,
+        l2_reg: float = 0.0,
     ) -> layers.Layer:
         """Create a wide path for long-term temporal context."""
         filters = base_filters
@@ -560,6 +568,8 @@ class SleepClassifier(plearn.LOOClassifier):
                 kernel_size=kernel_width,
                 dilation_rate=dilation,
                 name=f"wide_{i}",
+                l1_reg=l1_reg,
+                l2_reg=l2_reg,
             )
             dilation *= dilation_multiplier
 
@@ -573,6 +583,8 @@ class SleepClassifier(plearn.LOOClassifier):
         n_layers: int = 2,
         base_filters: int = 4,
         filters_multiplier: int = 2,
+        l1_reg: float = 0.0,
+        l2_reg: float = 0.0,
     ) -> layers.Layer:
         """Create the main path for short-term temporal context."""
         filters = base_filters
@@ -584,6 +596,8 @@ class SleepClassifier(plearn.LOOClassifier):
                 filters=int(filters),
                 kernel_size=kernel_width,
                 name=f"main_{i}",
+                l1_reg=l1_reg,
+                l2_reg=l2_reg,
             )
             filters *= filters_multiplier
 
@@ -591,7 +605,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
     @classmethod
     def conv1d_block(
-        cls, x, filters: int, kernel_size: int, dilation_rate: int = 1, name: str = None
+        cls, x, filters: int, kernel_size: int, dilation_rate: int = 1, name: str = None, l1_reg: float = 0.0, l2_reg: float = 0.0
     ):
         y = layers.Conv1D(
             filters,
@@ -599,7 +613,7 @@ class SleepClassifier(plearn.LOOClassifier):
             dilation_rate=dilation_rate,
             padding="same",
             activation=None,
-            kernel_regularizer=cls._regularizer(),
+            kernel_regularizer=cls._regularizer(l1_reg, l2_reg),
             name=f"conv_{name}",
         )(x)
         y = layers.BatchNormalization(name=f"bn_{name}")(y)
@@ -607,8 +621,8 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return y
 
-    @staticmethod
-    def attention_block(x, num_heads=4, ff_filters=None, ff_kernel_size=3, block_idx: int = 0):
+    @classmethod
+    def attention_block(cls, x, num_heads=4, ff_filters=None, ff_kernel_size=3, block_idx: int = 0, l1_reg: float = 0.0, l2_reg: float = 0.0):
         if ff_filters is None:
             ff_filters = x.shape[-1] * 2
 
@@ -631,7 +645,7 @@ class SleepClassifier(plearn.LOOClassifier):
             kernel_size=ff_kernel_size,
             padding="same",
             activation="gelu",  # Better for sequence modeling
-            kernel_regularizer=SleepClassifier._regularizer(),
+            kernel_regularizer=cls._regularizer(l1_reg, l2_reg),
             name=f"attn_c1_{block_idx}",
         )(x)
         ff = layers.Dropout(0.1, name=f"attn_dropout_{block_idx}")(ff)
@@ -639,7 +653,7 @@ class SleepClassifier(plearn.LOOClassifier):
             x.shape[-1], 
             kernel_size=ff_kernel_size, 
             padding="same",
-            kernel_regularizer=SleepClassifier._regularizer(),
+            kernel_regularizer=cls._regularizer(l1_reg, l2_reg),
             name=f"attn_c2_{block_idx}"
         )(ff)
         x = layers.Add(name=f"attn_add_1_{block_idx}")([x, ff])
@@ -1715,7 +1729,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 roc_curves[test_key_i] = roc_data
                 self.save_roc_data(roc_curves, save_npz=True, plot_curves=True)
 
-                self.make_violin_plot()
+                # self.make_violin_plot()
 
                 # Bland-Altman TST error plots
                 bland_altman_rows.append(row_data)
@@ -2023,7 +2037,7 @@ class SleepClassifier(plearn.LOOClassifier):
                             batch=self.config.batch,
                             fit_verbose=0)
                         self.add_result_row(row_data)
-                        self.make_violin_plot()
+                        # self.make_violin_plot()
                         print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
                         # print(f"Head of ROC curve:")
                         # print(f"fpr: {roc_data['fpr'][:7]}"
