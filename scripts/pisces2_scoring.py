@@ -462,12 +462,12 @@ class SleepClassifier(plearn.LOOClassifier):
     @classmethod
     def _l1reg(cls):
         """Return a L1 regularizer for Conv1D layers."""
-        return keras.regularizers.L1(1e-5)
+        return keras.regularizers.L1(cls.l1_reg)
 
     @classmethod
     def _l1l2reg(cls):
         """Return a L1L2 regularizer for Conv1D layers."""
-        return keras.regularizers.L1L2(l1=1e-5, l2=1e-4)
+        return keras.regularizers.L1L2(l1=cls.l1_reg, l2=cls.l2_reg)
 
     def create_model(
         self,
@@ -505,7 +505,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         pre_output = SleepClassifier.attention_block(
             combined,
-            num_heads=1,
+            num_heads=self.num_heads,
         )
         # pre_output = combined
         # pre_output = main_branch
@@ -1117,7 +1117,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # Compile
         optimizer = keras.optimizers.AdamW(learning_rate=initial_lr,
-                                           weight_decay=0.003363247584682586,
+                                           weight_decay=self.weight_decay,
                                            clipnorm=1.0)
         model.compile(
             optimizer=optimizer,

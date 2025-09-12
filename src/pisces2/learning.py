@@ -733,6 +733,11 @@ class LOOClassifierConfig:
     base_dilation: int = 2  # Base dilation factor
     dilation_multiplier: int = 2  # Dilation multiplier for each layer
     filters_multiplier: int = 2  # Filters multiplier for each layer
+    num_heads: int = 6  # Number of attention heads
+    l1_reg: float = 1e-5  # L1 regularization weight
+    l2_reg: float = 1e-4  # L2 regularization weight. Currently not used.
+    learning_rate: float = 5e-4  # Learning rate
+    weight_decay: float = 1e-5  # Weight decay for optimizer
     adaptive_alpha_tuning: bool = False  # Whether to use adaptive alpha tuning
     balance_weights: bool = True  # Whether to balance class weights
     # these control which datasets to use for training/testing,
@@ -811,6 +816,9 @@ class LOOClassifier:
 
         self.sleep_class_label = config.sleep_class_label
 
+        # Training hyperparameters
+        self.weight_decay = config.weight_decay
+
         # Model hyperparameters
         self.kernel_width = config.kernel_width
         self.base_filters = config.base_filters
@@ -818,6 +826,9 @@ class LOOClassifier:
         self.dilation_multiplier = config.dilation_multiplier
         self.filters_multiplier = config.filters_multiplier
         self.num_classes = config.num_classes
+        self.num_heads = config.num_heads
+        self.l1_reg = config.l1_reg
+        self.l2_reg = config.l2_reg
 
 
     def extract_all_features_multi_dataset(
@@ -880,7 +891,7 @@ def main_pipeline(
             all_features,
             epochs=500,
             batch=8,
-            initial_lr=0.004165752398434256,
+            initial_lr=config.learning_rate,
         )
         try:
             config_path = classifier.output_dir / "config.json"
