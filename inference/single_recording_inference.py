@@ -109,29 +109,101 @@ def plot_results(
     X_in = inputs_xy.X[0]
     output_time_axis = np.arange(len(y_true)) * 30 / 3600  # in hours
     input_time_axis = np.linspace(0, output_time_axis[-1], X_in.shape[0])
+    # Build a mosaic layout using simple string variables and a nested-list mosaic
+    # Row 1: input signal spanning both columns
+    # Row 2: true and predicted stages spanning both columns
+    # Row 3: left -> wake/sleep ROC, right -> stage distribution bar chart
+    x_in = "x_in"
+    y_out = "y_out"
+    wake_sleep_roc = "wake_sleep_roc"
+    stage_bar = "stage_bar"
 
-    fig, (x_ax, ax) = plt.subplots(nrows=2, figsize=(20, 10), sharex=True)
-    x_ax.plot(input_time_axis, X_in[:, 0], label="activity", color='black')
-    x_ax.set_ylabel("Activity")
-    x_ax.set_title("Input Accelerometer Data")
-    x_ax.legend()
-    x_ax.grid(True)
+    mosaic = [
+        [x_in, x_in],
+        [y_out, y_out],
+        [wake_sleep_roc, stage_bar],
+    ]
 
-    ax.plot(output_time_axis, y_true, label="True PSG", drawstyle="steps-post")
-    ax.plot(output_time_axis, predicted_classes, label="Predicted Sleep Stages", drawstyle="steps-post", alpha=0.7)
+    fig, axes = plt.subplot_mosaic(mosaic, figsize=(18, 12))
+
+    # Input accelerometer plot (spans top row)
+    ax_x = axes[x_in]
+    ax_x.plot(input_time_axis, X_in[:, 0], label="activity", color="black")
+    ax_x.set_ylabel("Activity")
+    ax_x.set_title("Input Accelerometer Data")
+    ax_x.set_xlim(0, output_time_axis[-1])
+    ax_x.legend()
+    ax_x.grid(True)
+
+    # True vs Predicted stages (spans middle row)
+
+    drop_mask = y_true >= 0
+    ax_y = axes[y_out]
+    ax_y.plot(output_time_axis, y_true, label="True PSG", drawstyle="steps-post")
+    ax_y.plot(output_time_axis[drop_mask], predicted_classes[drop_mask], label="Predicted Sleep Stages", drawstyle="steps-post", alpha=0.7)
+    # if predicted_proba is not None:
+    #     # show soft probabilities as faint lines stacked slightly for visibility
+    #     for i in range(predicted_proba.shape[1]):
+    #         ax_y.plot(output_time_axis, predicted_proba[:, i] * (NUM_CLASSES - 1) / NUM_CLASSES + i * 0.05, label=f"Prob Class {i}", alpha=0.3)
+
+    # y-ticks and labels from mapping
+    class_keys = list(plearn.PSG_CLASS_TO_NAME.keys())
+    class_labels = [plearn.PSG_CLASS_TO_NAME[k] for k in class_keys]
+    ax_y.set_yticks(class_keys)
+    ax_y.set_yticklabels(class_labels)
+    ax_y.set_xlabel("Time (hours)")
+    ax_y.set_ylabel("Sleep Stage")
+    ax_y.set_title("Sleep Stage Prediction")
+    ax_y.legend(loc="upper right")
+    ax_y.grid(True)
+    ax_y.set_xlim(0, output_time_axis[-1])
+
+    # Bottom-left: Wake vs Sleep ROC
+    ax_roc = axes[wake_sleep_roc]
     if predicted_proba is not None:
-        for i in range(predicted_proba.shape[1]):
-            ax.plot(output_time_axis, predicted_proba[:, i] * (NUM_CLASSES - 1) / NUM_CLASSES + i * 0.1, label=f"Prob Class {i}", alpha=0.3)
-    ax.set_yticks(list(plearn.PSG_CLASS_TO_NAME.keys()), list(plearn.PSG_CLASS_TO_NAME.values()))
-    ax.set_xlabel("Time (hours)")
-    ax.set_ylabel("Sleep Stage")
-    ax.set_title("Sleep Stage Prediction")
-    ax.legend()
-    ax.grid(True)
+        # Define positive = sleep (non-wake classes)
+        y_sleep = (y_true[drop_mask] != 0).astype(int)
+        # Score: probability of being sleep = 1 - P(wake)
+        if predicted_proba.ndim == 2:
+            p_wake = predicted_proba[drop_mask, 0]
+            score = 1.0 - p_wake
+        else:
+            score = None
 
-    ax.set_xlim(0, output_time_axis[-1])
+        from sklearn.metrics import roc_curve, auc
+
+        if score is not None:
+            fpr, tpr, _ = roc_curve(y_sleep, score)
+            roc_auc = auc(fpr, tpr)
+            ax_roc.plot(fpr, tpr, label=f"ROC (AUC = {roc_auc:.3f})")
+            ax_roc.plot([0, 1], [0, 1], linestyle="--", color="gray", alpha=0.7)
+            ax_roc.set_xlabel("False Positive Rate")
+            ax_roc.set_ylabel("True Positive Rate")
+            ax_roc.set_title("Wake vs Sleep ROC")
+            ax_roc.legend()
+        else:
+            ax_roc.text(0.5, 0.5, "No score available for ROC", ha="center")
+    else:
+        ax_roc.text(0.5, 0.5, "Predicted probabilities not provided\nskipping ROC", ha="center")
+
+    # Bottom-right: Stage distribution bar chart (true vs predicted)
+    ax_bar = axes[stage_bar]
+    # Ensure class order is 0..NUM_CLASSES-1
+    counts_true = np.bincount(y_true[y_true >= 0], minlength=NUM_CLASSES)
+    counts_pred = np.bincount(predicted_classes[y_true >= 0], minlength=NUM_CLASSES)
+    ind = np.arange(NUM_CLASSES)
+    width = 0.35
+    ax_bar.bar(ind - width / 2, counts_true, width, label="True")
+    ax_bar.bar(ind + width / 2, counts_pred, width, label="Predicted")
+    ax_bar.set_xticks(ind)
+    ax_bar.set_xticklabels([plearn.PSG_CLASS_TO_NAME.get(i, str(i)) for i in range(NUM_CLASSES)])
+    ax_bar.set_ylabel("Count")
+    ax_bar.set_title("Stage Distribution: True vs Predicted")
+    ax_bar.legend()
+    ax_bar.grid(axis="y", alpha=0.3)
+
     fig.tight_layout()
-    
+
     if save_path:
         fig.savefig(save_path)
     else:
