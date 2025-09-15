@@ -242,6 +242,33 @@ def old_params_run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_ite
     run_with_config(classifier_config, 
                     [d for d in dataset_configs if d[0] in training_sets + testing_sets])
 
+def run_from_json(json_dict: dict):
+    run_time = int(time.time())
+    training_sets = json_dict['training_sets']
+    testing_sets = json_dict['testing_sets']
+    classifier_config = plearn.LOOClassifierConfig(
+        num_classes=4,
+        epochs=50,
+        focal_alpha=p2s.CLASS_WEIGHTS,
+        sleep_class_label=p2s.SLEEP_CLASS,
+        **json_dict['params'],
+        adaptive_alpha_tuning=False,
+        balance_weights=False,
+        training_sets=training_sets,
+        testing_sets=testing_sets,
+        feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
+        results_base_dir=RESULTS_BASE_DIR,
+        tag=f"{run_time}",  # provide a uniqueness tag for the run
+        leave_k_out=json_dict.get('leave_k_out', None),
+        leave_k_out_mc_iter=json_dict.get('leave_k_out_mc_iter', None),
+        k_new=json_dict.get('k_new', []),
+        mc_iter=json_dict.get('mc_iter', 1),
+        roc_legend=json_dict.get('roc_legend', f"Tr: {' + '.join(training_sets)}"),
+        run_extn=json_dict.get('run_extn', f"CV-{run_time}"),
+    )
+    run_with_config(classifier_config, 
+                    [d for d in dataset_configs if d[0] in training_sets + testing_sets])
+
 
 def timed_run_wrapper(run_fn: Callable, *args, **kwargs):
     start_time = time.time()
@@ -251,9 +278,22 @@ def timed_run_wrapper(run_fn: Callable, *args, **kwargs):
 
 
 if __name__ == "__main__":
-    experiment_flag = "&"
-    # timed_run_wrapper(run_standard_loo_trained_healthy_only, experiment_flag=experiment_flag)
-    # timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical, experiment_flag=experiment_flag)
-    # timed_run_wrapper(run_standard_loo_clinical_only, experiment_flag=experiment_flag)
-    timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(10, 1, experiment_flag=experiment_flag))
-    # timed_run_wrapper(lambda : old_params_run_random_l3o_healthy_and_clinical(4, 2, experiment_flag=experiment_flag))
+    import argparse
+
+    args = argparse.ArgumentParser()
+    args.add_argument("--experiment_flag", type=str, default="")
+    args.add_argument("--json", "-j", nargs=1, action="store", help="Path to JSON config file")
+    parsed_args = args.parse_args()
+    experiment_flag = parsed_args.experiment_flag
+    json_file = parsed_args.json[0] if parsed_args.json else None
+    if json_file:
+        import json
+        with open(json_file, 'r') as jf:
+            json_dict = json.load(jf)
+        timed_run_wrapper(run_from_json, json_dict)
+    else:
+        # timed_run_wrapper(run_standard_loo_trained_healthy_only, experiment_flag=experiment_flag)
+        # timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical, experiment_flag=experiment_flag)
+        # timed_run_wrapper(run_standard_loo_clinical_only, experiment_flag=experiment_flag)
+        timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(10, 1, experiment_flag=experiment_flag))
+        # timed_run_wrapper(lambda : old_params_run_random_l3o_healthy_and_clinical(4, 2, experiment_flag=experiment_flag))
