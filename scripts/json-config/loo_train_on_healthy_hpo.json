@@ -2,10 +2,15 @@
     "training_sets": [
         "walch_et_al"
     ],
-    "test_sets": [
+    "testing_sets": [
         "walch_et_al",
         "hf_raw"
     ],
+    "experiment_flag": "HPO",
+    "leave_k_out": null,
+    "k_new": null,
+    "roc_legend": "Tr: Healthy",
+    "run_extn": "LOO-HPO",
     "params": {
         "base_filters": 8,
         "filters_multiplier": 2,
