@@ -683,8 +683,8 @@ def evaluate_predictions(
         sleep_mask = (y_true_filtered != wake_class_label).astype(int)
         sleep_pred = (sleep_prob >= sleep_threshold).flatten().astype(int)
         sleep_pred_filtered = sleep_pred[mask]
-        true_sleep_time = np.sum(sleep_mask) * MaskedMetrics.psg_dt_minutes / n_subjects
-        pred_sleep_time = np.sum(sleep_pred_filtered) * MaskedMetrics.psg_dt_minutes / n_subjects
+        true_sleep_time = np.sum(sleep_mask) * MaskedMetrics.psg_dt_minutes
+        pred_sleep_time = np.sum(sleep_pred_filtered) * MaskedMetrics.psg_dt_minutes
         tst_error = true_sleep_time - pred_sleep_time
 
         metrics["threshold"] = float(sleep_threshold)

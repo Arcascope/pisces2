@@ -2,7 +2,7 @@
     "training_sets": [
         "walch_et_al"
     ],
-    "test_sets": [
+    "testing_sets": [
         "walch_et_al",
         "hf_raw"
     ],
