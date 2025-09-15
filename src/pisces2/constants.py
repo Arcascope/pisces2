@@ -6,6 +6,7 @@ X_COL = "ACC_X"  # The name of the X-axis accelerometer column
 Y_COL = "ACC_Y"  # The name of the Y-axis accelerometer column
 Z_COL = "ACC_Z"  # The name of the Z-axis accelerometer column
 DELTA_T_COL = "DELTA_T"  # The name of the delta time column in the data files
+MAX_INPUT_LEN = 2048
 WALCH_ACC_G_FACTOR = 1.0
 DREAMT_ACC_G_FACTOR = (
     1.0 / 64.0

@@ -14,7 +14,7 @@ from .data_sets import DataSetObject, MotionExtraction
 from .utils import get_git_commit_hash
 from .scoring import ThresholdFinder
 from sklearn.metrics import cohen_kappa_score, f1_score, confusion_matrix, accuracy_score
-from .constants import PSG_CLASS_TO_NAME, SLEEP_CLASS_LABEL, WAKE_CLASS_LABEL
+from .constants import MAX_INPUT_LEN, PSG_CLASS_TO_NAME, SLEEP_CLASS_LABEL, WAKE_CLASS_LABEL
 
 TST_ERROR_COL = "tst_error"
 TRUE_SLEEP_COL = "true_sleep_minutes"
@@ -716,6 +716,150 @@ def argmax_with_wake_preference(
     y_pred_classes = np.where(wake_pred, wake_class, y_pred_classes)
     return y_pred_classes
 
+@dataclass
+class ModelXY:
+    X: np.ndarray
+    time: np.ndarray
+    y: np.ndarray | None
+    data_set_name: str | None = None
+
+def prepare_io(
+    all_sequences_by_source: List[ModelXY],
+    num_classes: int = 4,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Prepare input/output arrays from sequences grouped by source dataset."""
+    all_X_sequences = []
+    all_y_sequences = []
+    all_data_set_names = []
+    feature_dt = None
+    for model_xy in all_sequences_by_source:
+        X_seq = model_xy.X
+        t_seq = model_xy.time
+        y_seq = model_xy.y
+        dataset_name = model_xy.data_set_name
+
+        if feature_dt is None:
+            feature_dt = t_seq[1] - t_seq[0]
+
+        print(
+            f"Processing {dataset_name} with input shaped like: {X_seq.shape} and labels: {y_seq.shape}"
+        )
+        all_X_sequences.append(X_seq)
+        all_y_sequences.append(y_seq)
+        all_data_set_names.append(dataset_name)
+
+    # Convert to numpy arrays
+    dataset_array = np.array(all_data_set_names)
+
+    # Find maximum number of sequences
+    max_y_len = max([y.shape[0] for y in all_y_sequences])
+    max_X_len = max([x.shape[0] for x in all_X_sequences])
+    max_y_len = MAX_INPUT_LEN // 2
+    max_X_len = MAX_INPUT_LEN
+
+    big_X_inputs: np.ndarray
+    big_y_inputs: np.ndarray
+
+    # Create padded arrays
+    big_X_inputs = np.zeros(
+        (len(all_X_sequences), max_X_len, all_X_sequences[0].shape[1]),
+        dtype=np.float32,
+    )
+    # used to be able to select the values that are actually from data, versus padded to fit a fixed-size input
+    # starts out all "False" because by default we assume it's padding. When processing, we will set the True where data is present
+    big_X_data_select = np.full_like(big_X_inputs, False, dtype=bool)
+    # This helps us select the padded part of channel 0 in the original big_X
+    big_X_channel_0_select = np.full_like(big_X_inputs, True, dtype=bool)
+    if num_classes == 1:
+        big_y_inputs = np.full(
+            (len(all_X_sequences), max_y_len), -1, dtype=np.int32
+        )
+    else:
+        big_y_inputs = np.full(
+            (len(all_X_sequences), max_y_len), -1, dtype=np.int32
+        )
+    big_time = (
+        np.arange(max_X_len, dtype=np.float32) * feature_dt
+    )  # Time axis for each sequence
+
+    # Fill arrays with actual data
+    for i, (X_seq, y_seq) in enumerate(zip(all_X_sequences, all_y_sequences)):
+        if X_seq.shape[0] > max_X_len:
+            X_seq = X_seq[:max_X_len]
+        if y_seq.shape[0] > max_y_len:
+            y_seq = y_seq[:max_y_len]
+        # pad with zeros before + after
+        pad_before = (max_X_len - X_seq.shape[0]) // 2
+        pad_after = max_X_len - X_seq.shape[0] - pad_before
+        X_data_select = np.full_like(X_seq, True, dtype=bool)
+        channel_0_select = np.full_like(X_seq[:, 0], True, dtype=bool)
+        X_seq_padded = np.pad(
+            X_seq, ((pad_before, pad_after), (0, 0)), mode="constant"
+        )
+        # pad this boolean array with "False" entries, to show where we do NOT have data
+        X_data_select_padded = np.pad(
+            X_data_select,
+            ((pad_before, pad_after), (0, 0)),
+            mode="constant",
+            constant_values=False,
+        )
+
+        channel_0_select_padded = np.pad(
+            channel_0_select,
+            (pad_before, pad_after),
+            mode="constant",
+            constant_values=False,
+        )
+
+        big_X_inputs[i] = X_seq_padded
+        big_X_data_select[i] = X_data_select_padded
+        big_X_channel_0_select[i, :, 0] = channel_0_select_padded
+
+        # find the same padding for y
+        pad_before_y = (max_y_len - y_seq.shape[0]) // 2
+        pad_after_y = max_y_len - y_seq.shape[0] - pad_before_y
+        y_seq_padded = np.pad(
+            y_seq, (pad_before_y, pad_after_y), mode="constant", constant_values=-1
+        )
+        big_y_inputs[i] = y_seq_padded.astype(np.int32)
+
+    # now do normalization by dataset
+    unique_sets = np.unique(dataset_array)
+    for dataset_name in unique_sets:
+        select = dataset_array == dataset_name
+        # Stack all sequences for this dataset
+        dataset_X = big_X_inputs[select]
+        dataset_not_padded = big_X_data_select[select]
+        dataset_to_normalize = dataset_X[dataset_not_padded]
+        # 2 is the freq sum axis
+        INACTIVE_THRESHOLD = 4.0
+        dataset_to_normalize = dataset_to_normalize.reshape(-1, dataset_X.shape[-1])
+        inactive_sel = dataset_to_normalize[..., 0] < INACTIVE_THRESHOLD 
+        mean_value = np.mean(dataset_to_normalize[inactive_sel], axis=0)
+        std_value = np.std(dataset_to_normalize[inactive_sel], axis=0)
+        dataset_X = (dataset_X - mean_value) / (
+            std_value + 1e-7
+        )
+        dataset_X[~dataset_not_padded] = 0.0  # zero out padding
+        dataset_X[~big_X_channel_0_select[select]] = INACTIVE_THRESHOLD
+        big_X_inputs[select] = dataset_X
+
+    return big_X_inputs, big_y_inputs, big_time, dataset_array
+
+class PreparedIO:
+    def __init__(self, X: np.ndarray, y: np.ndarray, time: np.ndarray, dataset_names: np.ndarray):
+        self.X = X
+        self.y = y
+        self.time = time
+        self.dataset_names = dataset_names
+
+def prepare_io_2(
+    all_sequences_by_source: List[ModelXY],
+    num_classes: int = 4,
+) -> PreparedIO:
+    X, y, time, dataset_names = prepare_io(all_sequences_by_source, num_classes)
+    return PreparedIO(X=X, y=y, time=time, dataset_names=dataset_names)
+
 
 @dataclass
 class LOOClassifierConfig:
@@ -759,6 +903,7 @@ class LOOClassifierConfig:
 
 class LOOClassifier:
     """Base class for classifiers that implement leave-one-out cross-validation."""
+
     def _set_up_results_dir(self):
         config = self.config
         results_base_dir = config.results_base_dir

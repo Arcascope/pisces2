@@ -170,187 +170,8 @@ def get_acc_g_factor(data_set_name):
             return ACC_G[key]
 
 
-def prepare_io(
-    all_X_sequences: List[np.ndarray],
-    all_y_sequences: List[np.ndarray],
-    feature_dt: float,
-    len_X: int,
-    len_y: int = None,
-    normalize_eps: float | None = 0.05,
-    num_classes: int = None,
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    # Prepare input/output arrays
-    if len_y is None:
-        len_y = len_X
-    if num_classes is None:
-        num_classes = NUM_CLASSES
-    X = np.zeros((len(all_X_sequences), len_X, all_X_sequences[0].shape[1]))
-    y = (
-        np.full((len(all_y_sequences), len_y), -1, dtype=np.int32)
-        if num_classes == 4
-        else np.full((len(all_y_sequences), len_y, 1), -1.0, dtype=np.int32)
-    )
-    dt = np.arange(len_X, dtype=np.float32) * feature_dt  # Time axis for each sequence
-
-    if normalize_eps is not None:
-        # Normalize features within a data set
-        # Compute mean and std for this dataset
-        eps = normalize_eps
-        max_X, min_X = np.quantile(np.vstack(all_X_sequences), [1 - eps, eps], axis=0)
-        # Normalize each sequence
-        all_X_sequences = [
-            (seq - min_X) / (max_X - min_X + 1e-7) for seq in all_X_sequences
-        ]
-
-    for i, (X_seq, y_seq) in enumerate(zip(all_X_sequences, all_y_sequences)):
-        X[i, : X_seq.shape[0]] = X_seq
-        y[i, : y_seq.shape[0]] = y_seq
-
-    return X, y, dt
-
-
-@dataclass
-class ModelXY:
-    X: np.ndarray
-    time: np.ndarray
-    y: np.ndarray | None
-    data_set_name: str | None = None
-
 
 class SleepClassifier(plearn.LOOClassifier):
-
-    @staticmethod
-    def prepare_io(
-        all_sequences_by_source: List[ModelXY],
-    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """Prepare input/output arrays from sequences grouped by source dataset."""
-        all_X_sequences = []
-        all_y_sequences = []
-        all_data_set_names = []
-        feature_dt = None
-        for model_xy in all_sequences_by_source:
-            X_seq = model_xy.X
-            t_seq = model_xy.time
-            y_seq = model_xy.y
-            dataset_name = model_xy.data_set_name
-
-            if feature_dt is None:
-                feature_dt = t_seq[1] - t_seq[0]
-
-            print(
-                f"Processing {dataset_name} with input shaped like: {X_seq.shape} and labels: {y_seq.shape}"
-            )
-            all_X_sequences.append(X_seq)
-            all_y_sequences.append(y_seq)
-            all_data_set_names.append(dataset_name)
-
-        # Convert to numpy arrays
-        dataset_array = np.array(all_data_set_names)
-
-        # Find maximum number of sequences
-        max_y_len = max([y.shape[0] for y in all_y_sequences])
-        max_X_len = max([x.shape[0] for x in all_X_sequences])
-        max_y_len = min(
-            int(
-                2 ** np.ceil(np.log2(max_y_len))
-            ),  # Round up to nearest power of 2
-            MAX_INPUT_LEN
-        )
-        max_X_len = min(
-            int(
-                2 ** np.ceil(np.log2(max_X_len))
-            ),  # Round up to nearest power of 2
-            MAX_INPUT_LEN
-        )
-
-        big_X_inputs: np.ndarray
-        big_y_inputs: np.ndarray
-
-        # Create padded arrays
-        big_X_inputs = np.zeros(
-            (len(all_X_sequences), max_X_len, all_X_sequences[0].shape[1]),
-            dtype=np.float32,
-        )
-        # used to be able to select the values that are actually from data, versus padded to fit a fixed-size input
-        # starts out all "False" because by default we assume it's padding. When processing, we will set the True where data is present
-        big_X_data_select = np.full_like(big_X_inputs, False, dtype=bool)
-        # This helps us select the padded part of channel 0 in the original big_X
-        big_X_channel_0_select = np.full_like(big_X_inputs, True, dtype=bool)
-        if NUM_CLASSES == 1:
-            big_y_inputs = np.full(
-                (len(all_X_sequences), max_y_len), -1, dtype=np.int32
-            )
-        else:
-            big_y_inputs = np.full(
-                (len(all_X_sequences), max_y_len), -1, dtype=np.int32
-            )
-        big_time = (
-            np.arange(max_X_len, dtype=np.float32) * feature_dt
-        )  # Time axis for each sequence
-
-        # Fill arrays with actual data
-        for i, (X_seq, y_seq) in enumerate(zip(all_X_sequences, all_y_sequences)):
-            if X_seq.shape[0] > max_X_len:
-                X_seq = X_seq[:max_X_len]
-            if y_seq.shape[0] > max_y_len:
-                y_seq = y_seq[:max_y_len]
-            # pad with zeros before + after
-            pad_before = (max_X_len - X_seq.shape[0]) // 2
-            pad_after = max_X_len - X_seq.shape[0] - pad_before
-            X_data_select = np.full_like(X_seq, True, dtype=bool)
-            channel_0_select = np.full_like(X_seq[:, 0], True, dtype=bool)
-            X_seq_padded = np.pad(
-                X_seq, ((pad_before, pad_after), (0, 0)), mode="constant"
-            )
-            # pad this boolean array with "False" entries, to show where we do NOT have data
-            X_data_select_padded = np.pad(
-                X_data_select,
-                ((pad_before, pad_after), (0, 0)),
-                mode="constant",
-                constant_values=False,
-            )
-
-            channel_0_select_padded = np.pad(
-                channel_0_select,
-                (pad_before, pad_after),
-                mode="constant",
-                constant_values=False,
-            )
-
-            big_X_inputs[i] = X_seq_padded
-            big_X_data_select[i] = X_data_select_padded
-            big_X_channel_0_select[i, :, 0] = channel_0_select_padded
-
-            # find the same padding for y
-            pad_before_y = (max_y_len - y_seq.shape[0]) // 2
-            pad_after_y = max_y_len - y_seq.shape[0] - pad_before_y
-            y_seq_padded = np.pad(
-                y_seq, (pad_before_y, pad_after_y), mode="constant", constant_values=-1
-            )
-            big_y_inputs[i] = y_seq_padded.astype(np.int32)
-
-        # now do normalization by dataset
-        unique_sets = np.unique(dataset_array)
-        for dataset_name in unique_sets:
-            select = dataset_array == dataset_name
-            # Stack all sequences for this dataset
-            dataset_X = big_X_inputs[select]
-            dataset_not_padded = big_X_data_select[select]
-            dataset_to_normalize = dataset_X[dataset_not_padded]
-            # 2 is the freq sum axis
-            INACTIVE_THRESHOLD = 4.0
-            dataset_to_normalize = dataset_to_normalize.reshape(-1, dataset_X.shape[-1])
-            inactive_sel = dataset_to_normalize[..., 0] < INACTIVE_THRESHOLD 
-            mean_value = np.mean(dataset_to_normalize[inactive_sel], axis=0)
-            std_value = np.std(dataset_to_normalize[inactive_sel], axis=0)
-            dataset_X = (dataset_X - mean_value) / (
-                std_value + 1e-7
-            )
-            dataset_X[~dataset_not_padded] = 0.0  # zero out padding
-            dataset_X[~big_X_channel_0_select[select]] = INACTIVE_THRESHOLD
-            big_X_inputs[select] = dataset_X
-
-        return big_X_inputs, big_y_inputs, big_time, dataset_array
 
     def extract_all_features_multi_dataset(
         self,
@@ -649,9 +470,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     all_features,
                 )
             else:
-                return self.add_k_new_mc_cv(
-                    all_features,
-                )
+                raise NotImplementedError("k_new requires leave_k_out to be set.")
         elif self.config.leave_k_out is not None:
             return self.leave_k_out_mc(
                 all_features,
@@ -662,405 +481,6 @@ class SleepClassifier(plearn.LOOClassifier):
             )
         
 
-    def add_k_new_mc_cv(
-        self,
-        all_features: Dict[str, pds.MotionExtraction],
-    ):
-        """Runs an experiment where we add k subjects from the testing set to the training set.
-
-        Otherwise, artifacts are very similar to leave_one_out_cv.
-
-
-        This is inspired by discovering that the performance of the model improves when we include more diverse subjects in the training set, according to LOO CV. That leads us to wonder: how many do we need to add to the training set before the performance is significantly better?
-        """
-        unique_keys = list(all_features.keys())
-        results = []
-
-        # Initialize CSV file with headers if it doesn't exist
-        csv_path = self.output_dir.parent / f"cv_results_{NUM_CLASSES}_stages_added_subjects.csv"
-        # we'll use csv DictWriter below, headers are defined via the keys
-
-        # First, prepare all sequences and find max length
-        all_sequences_with_source = []
-        subject_ids = []
-
-        print("Preparing sequences for all subjects from all datasets...")
-        feature_dt = None
-        for unique_key in unique_keys:
-            dataset_name = all_features[unique_key].dataset_name
-            if dataset_name not in (self.config.testing_sets + self.config.training_sets):
-                continue
-            features = all_features[unique_key].features
-            labels = all_features[unique_key].labels
-            times = all_features[unique_key].feature_time
-            subject_id = all_features[unique_key].subject_id
-
-            print(
-                f"Processing {unique_key} (dataset: {dataset_name}, subject: {subject_id}) "
-                f"with input shaped like: {features.shape} and labels: {labels.shape}"
-            )
-            print("Unique labels:", np.unique(labels))
-
-            # Add data validation
-            assert not np.any(
-                np.isnan(features)
-            ), f"{unique_key}: features contains NaN values"
-            assert not np.any(
-                np.isinf(features)
-            ), f"{unique_key}: features contains Inf values"
-            assert not np.any(
-                np.isnan(labels)
-            ), f"{unique_key}: labels contains NaN values"
-            assert not np.any(
-                np.isinf(labels)
-            ), f"{unique_key}: labels contains Inf values"
-
-            # Debugging data statistics
-            print(
-                f">>> {unique_key} features stats: min={np.min(features)}, max={np.max(features)}, mean={np.mean(features)}"
-            )
-            print(f">>> {unique_key} unique labels: {np.unique(labels)}")
-
-            all_sequences_with_source.append(
-                ModelXY(X=features, y=labels, time=times, data_set_name=dataset_name)
-            )
-            subject_ids.append(subject_id)
-
-        subject_ids = np.array(subject_ids)
-        big_X_inputs, big_y_inputs, big_time, dataset_array = self.prepare_io(
-            all_sequences_with_source
-        )
-        del all_sequences_with_source
-
-        # save these inputs
-        np.savez_compressed(self.features_cache_dir / f"cv_inputs.npz",
-                            X=big_X_inputs, y=big_y_inputs, time=big_time, datasets=dataset_array,
-                            subject_ids=subject_ids)
-
-        training_metrics = [plearn.MaskedMetrics.masked_accuracy]
-        if NUM_CLASSES > 1:
-            # Add per-class accuracy metrics for multi-class
-            for idx in range(NUM_CLASSES):
-                training_metrics.append(
-                    plearn.MaskedMetrics.get_class_accuracy(
-                        idx, class_name=CLASS_NAMES[idx]
-                    )
-                )
-
-        summary_model = self.create_model(input_shape=big_X_inputs[0].shape)
-        training_sets = self.config.training_sets
-        testing_sets = self.config.testing_sets
-
-        training_set = np.isin(dataset_array, training_sets)
-        testing_set = np.isin(dataset_array, testing_sets)
-
-        base_training_X = big_X_inputs[training_set]
-        base_training_y = big_y_inputs[training_set]
-        base_training_datasets = dataset_array[training_set]
-        base_training_subjects = subject_ids[training_set]
-
-        new_data_set = big_X_inputs[testing_set]
-        new_data_labels = big_y_inputs[testing_set]
-        new_data_datasets = dataset_array[testing_set]
-        new_data_subjects = subject_ids[testing_set]
-
-        roc_curves = {}
-        # convert single k-new into list, for uniformity of processing
-        if isinstance(self.config.k_new, int):
-            self.config.k_new = [self.config.k_new]
-
-        for k in self.config.k_new:
-            if k < 0:
-                k = len(new_data_set) + k
-            print(f"Adding {k} subjects to training set from testing set.")
-            for iter_i in range(self.config.mc_iter):
-                if k > 0:
-                    new_train_pop = random.sample(range(len(new_data_set)), k)
-                    test_pop = np.array([i for i in range(len(new_data_set)) if i not in new_train_pop])
-                    new_train_pop = np.array(new_train_pop)
-                    # Prepare train/test split
-                    # Get test data
-                    test_subjects = new_data_subjects[test_pop]
-
-                    X_test: np.ndarray = new_data_set[test_pop]
-                    y_test: np.ndarray = new_data_labels[test_pop]
-                    test_dataset: np.ndarray = np.unique(new_data_datasets[test_pop])
-                    if testing_sets and not any([ts in test_dataset for ts in testing_sets]):
-                        print(
-                            f"Skipping subject {test_subjects} from dataset {test_dataset} as it's not in testing sets."
-                        )
-                        continue
-
-                    # Get training data by stacking the base X with the train_idx
-                    X_train = np.concatenate([
-                        base_training_X,
-                        new_data_set[new_train_pop],
-                    ], axis=0)
-                    y_train = np.concatenate([
-                        base_training_y,
-                        new_data_labels[new_train_pop],
-                    ], axis=0)
-                    sets_train = np.concatenate([
-                        base_training_datasets,
-                        new_data_datasets[new_train_pop],
-                    ], axis=0)
-                else:
-                    X_train = base_training_X
-                    y_train = base_training_y
-                    sets_train = base_training_datasets
-
-                    X_test = new_data_set
-                    y_test = new_data_labels
-                    test_subjects = new_data_subjects
-                    test_dataset = np.unique(new_data_datasets).tolist()
-
-                set_counts = np.unique(sets_train, return_counts=True, equal_nan=False)
-                set_count_dict = {k: v for k, v in zip(set_counts[0], set_counts[1])}
-                print(f"Training data shape: {X_train.shape}, labels: {y_train.shape}, sets: {set_count_dict}")
-
-                test_key = f"{k}_new_{iter_i+1}_of_{self.config.mc_iter}_added_subjects"
-
-                # Check cache
-                cache_file = self.cache_dir / f"cv_fold_{test_key}_minimal.pkl"
-                print(f"Checking cache for {test_key} at {cache_file}")
-                if cache_file.exists():
-                    print(f"Loading cached results for {test_key}")
-                    with open(cache_file, "rb") as f:
-                        fold_result = pickle.load(f)
-                    results.append(fold_result)
-                    continue
-
-
-                # Create and compile model
-                model = self.create_model(input_shape=X_train[0].shape)
-
-                # Create the physiological model
-                # model = PhysiologicalSleepTrainer(num_classes=NUM_CLASSES)  # Adjust num_classes as needed
-
-                # # Build the model
-                # model.build(input_shape=[None, X_train.shape[1], X_train.shape[2]])
-
-                # Compile (loss is handled internally now)
-                optimizer = keras.optimizers.AdamW(learning_rate=self.config.initial_lr)
-                model.compile(
-                    optimizer=optimizer,
-                    loss=plearn.MaskedMetrics.masked_focal_loss,
-                    metrics=training_metrics,
-                )
-                # model.compile(
-                #     optimizer=optimizer,
-                #     metrics=training_metrics,  # Your existing metrics
-                # )
-                # Setup callbacks
-                checkpoint_path = self.cache_dir / f"best_model_{test_key}.keras"
-                monitor_metric = "val_masked_accuracy"
-                # metric_mode = 'min'
-                metric_mode = "max"  # We want to maximize accuracy
-                callbacks = [
-                    keras.callbacks.EarlyStopping(
-                        monitor=monitor_metric,
-                        patience=30,
-                        restore_best_weights=True,
-                        verbose=0,
-                        mode=metric_mode,
-                    ),
-                    keras.callbacks.ModelCheckpoint(
-                        checkpoint_path,
-                        monitor=monitor_metric,
-                        save_best_only=True,
-                        verbose=0,
-                        mode=metric_mode,
-                    ),
-                    keras.callbacks.ReduceLROnPlateau(
-                        monitor=monitor_metric,
-                        factor=0.8,
-                        patience=15,
-                        min_lr=1e-6,
-                        verbose=0,
-                        mode=metric_mode,
-                    ),
-                ]
-
-                # Train model
-                history = model.fit(
-                    X_train,
-                    y_train,
-                    batch_size=self.config.batch,
-                    epochs=self.config.epochs,
-                    validation_split=0.2,
-                    callbacks=callbacks,
-                    verbose=0,
-                )
-
-                # contextualize the results, compare stats of train and test sets
-                print(
-                    f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\t std: {np.std(X_train, axis=(0, 1))}"
-                )
-                print(
-                    f"X_test\n\tmean: {np.mean(X_test, axis=(0, 1))}\n\t std: {np.std(X_test, axis=(0, 1))}"
-                )
-
-                if k > 0:
-                    set_select = np.isin(sets_train, test_dataset)
-                    X_train_from_test_set = X_train[set_select]
-                    y_train_from_test_set = y_train[set_select]
-                else:
-                    X_train_from_test_set = X_train
-                    y_train_from_test_set = y_train
-                y_train_pred_logits = model(X_train_from_test_set, training=False)
-                outputs_1d = y_train_pred_logits.shape[-1] == 1
-                if outputs_1d:
-                    y_train_pred_logits = y_train_pred_logits[
-                        ..., -1
-                    ]  # Get logits for the sleep class
-                    y_train_pred_proba = 1 / (1 + np.exp(-y_train_pred_logits))
-                    y_train_pred_proba = tf.stack(
-                        [1 - y_train_pred_proba, y_train_pred_proba], axis=-1
-                    ).numpy()
-                else:
-                    y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1).numpy()
-
-                if SLEEP_CLASS_TARGET_ACCS is not None:
-                    thresholds = np.zeros(len(SLEEP_CLASS_TARGET_ACCS), dtype=np.float32)
-                    # Find optimal threshold for each sleep accuracy point
-                    sleep_proba = 1 - y_train_pred_proba[..., WAKE_CLASS]
-                    not_i = y_train_from_test_set != WAKE_CLASS
-                    for i in range(len(SLEEP_CLASS_TARGET_ACCS)):
-                        thresholds[i] = (
-                            pscore.ThresholdFinder.find_optimal_threshold_binary_search(
-                                y_true=not_i,
-                                y_pred=sleep_proba,
-                                target_class=1,
-                                target_accuracy=SLEEP_CLASS_TARGET_ACCS[i],
-                                from_logits=False,
-                            )
-                        )
-
-                    print(f"Optimal thresholds from {test_dataset}: {thresholds.tolist()}")
-                else:
-                    thresholds = [None]  # hacky way to turn off threshold, just argmax
-                # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
-
-                print("Evaluating model on training data to find optimal thresholds...")
-                y_train_pred, y_train_proba, metrics_train = plearn.evaluate_predictions(
-                    y_test=y_train_from_test_set,
-                    y_pred=y_train_pred_proba,
-                    class_info=CLASS_INFO,
-                    sleep_threshold=thresholds[0],
-                    sleep_class_label=SLEEP_CLASS,
-                    wake_class_label=WAKE_CLASS,
-                    from_logits=False,
-                    num_classes=NUM_CLASSES,
-                )
-                plearn.print_metrics(metrics_train)
-
-                # Evaluate on test set
-                print("Evaluating model on test data...")
-                y_test_logits = model(X_test, training=False)
-                if outputs_1d:
-                    y_test_logits = y_test_logits[..., -1]  # Get logits for the sleep class
-                    y_test_proba = 1 / (1 + np.exp(-y_test_logits))
-                    y_test_proba = tf.stack(
-                        [1 - y_test_proba, y_test_proba], axis=-1
-                    ).numpy()
-                else:
-                    y_test_proba = tf.nn.softmax(y_test_logits, axis=-1).numpy()
-                y_pred_class, y_pred_prob, metrics = plearn.evaluate_predictions(
-                    y_test=y_test,
-                    y_pred=y_test_proba,
-                    class_info=CLASS_INFO,
-                    sleep_threshold=thresholds[0],
-                    sleep_class_label=SLEEP_CLASS,
-                    wake_class_label=WAKE_CLASS,
-                    from_logits=False,
-                    num_classes=NUM_CLASSES,
-                )
-                plearn.print_metrics(metrics)
-
-                # Now use sklearn to compute ROC curves for wake vs sleep
-                test_y_flattened = y_test.reshape(-1,)
-                test_y_flat_sleep_proba = (1 - y_pred_prob[..., WAKE_CLASS]).reshape(-1,)
-                test_y_flattened_not_masked = test_y_flattened >= 0
-                test_y_flattened = test_y_flattened[test_y_flattened_not_masked]
-                test_y_flat_sleep_proba = test_y_flat_sleep_proba[test_y_flattened_not_masked]
-
-                # with sleep as the positive class
-                fpr, tpr, thresholds = sklearn.metrics.roc_curve(
-                    y_true=(test_y_flattened != WAKE_CLASS).astype(int),
-                    y_score=test_y_flat_sleep_proba,
-                    pos_label=1,
-                )
-                roc_curves[f"{test_key}_{iter_i+1}"] = {
-                    "fpr": fpr,
-                    "tpr": tpr,
-                    "thresholds": thresholds,
-                    "test_dataset": f"{k} added"
-                }
-                #MARK: ROC curves
-                np.savez(self.output_dir / "roc_curves.npz", roc_curves, allow_pickle=True)
-                assert (self.output_dir / "roc_curves.npz").exists(), "Failed to save ROC curves"
-                fig, ax = plotting.plot_roc_curves(
-                    roc_curves,
-                    figsize=(20, 10),
-                    title=f"{self.config.mc_iter} x Adding new subjects to training set",
-                    dataset_pretty_names=DATA_SET_PRETTY_NAMES,
-                    mean_curves_only=True,
-                    add_ci_shading=False
-                )
-                roc_plot_path = self.output_dir / "roc_curves.png"
-                fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")
-                if not roc_plot_path.exists():
-                    raise Exception("Failed to save ROC curve plot")
-                print(f"Saved ROC curve to: {roc_plot_path}")
-                plt.close(fig)
-
-                #MARK: Save the model
-                model_save_path = self.cache_dir / "final" / f"model_{test_key}.keras"
-                os.makedirs(model_save_path.parent, exist_ok=True)
-                model.save(model_save_path)
-                print(f"Model saved to {model_save_path}")
-
-                # Get original test features for plotting
-                test_features = X_test
-
-                #MARK: CSV results
-                datasets_combined = "+".join([ds for ds in training_sets]) \
-                    + "+" + f"{k}"
-                if "confusion_matrix" in metrics:
-                    metrics.pop("confusion_matrix")
-                row_data = {
-                    "unique_key": test_key,
-                    "train_dataset": datasets_combined,
-                    "commit_hash": self.run_metadata["commit_hash"],
-                    "run_start_time": self.run_metadata["start_time"],
-                    **metrics,
-                }
-                # row_data_training = {
-                #     "unique_key": f"{test_key}_train",
-                #     "subject_id": test_subject,
-                #     "test_dataset": f"{test_dataset}_train",
-                #     "train_dataset": datasets_combined,
-                #     "commit_hash": self.run_metadata["commit_hash"],
-                #     "run_start_time": self.run_metadata["start_time"],
-                #     **metrics_train,
-                # }
-
-                # Write row to CSV using csv.DictWriter
-                with open(csv_path, "a", newline="") as f:
-                    fieldnames = list(row_data.keys())
-                    writer = csv.DictWriter(f, fieldnames=fieldnames)
-                    # Write header only if file is empty
-                    if f.tell() == 0:
-                        writer.writeheader()
-                    writer.writerow(row_data)
-
-                results.append(row_data)
-                self.print_memory_usage()
-
-        # Print summary of model architecture
-        summary_model.summary()
-
-        return results
     def print_memory_usage(self):
         import psutil
 
@@ -1758,34 +1178,34 @@ class SleepClassifier(plearn.LOOClassifier):
                     accel_df = all_features[test_key].accel_df
                     if accel_df[TIMESTAMP_COL].iloc[0] > 1e9:
                         accel_df[TIMESTAMP_COL] /= 1000  # Convert to seconds if needed
-                    try:
-                        plotting.plot_subject_results(
-                            subject_id=test_subject,
-                            accel_df=None,  # comment out for now, it's not aligned with the time-centered features
-                            features=test_features,
-                            # trim the data to test_features;
-                            # this might do nothing, or it
-                            # might cut off the padding added
-                            # to the end of this subject.
-                            feature_times=big_time[: len(test_features)],
-                            y_pred_prob=y_pred_prob[: len(test_features)],
-                            true_psg=y_test[: len(test_features)],
-                            y_pred_class=y_pred_class[: len(test_features)],
-                            num_classes=NUM_CLASSES,
-                            class_names=CLASS_NAMES,
-                            save_path=plot_save_path,
-                            dataset_name=test_dataset,
-                        )
-                        self.visualize_branch_activations(
-                            model=model,
-                            X_sample=test_features[0] if test_features.ndim == 3 else test_features,
-                            y_sample=y_test[0] if y_test.ndim == 2 else y_test,
-                            subject_id=test_subject,
-                            save_dir=self.output_dir / "branch_visualizations",
-                        )
-                    except Exception as e:
-                        print(f"Error plotting results for {test_key}: {e}")
-                        raise e
+                    # try:
+                    #     plotting.plot_subject_results(
+                    #         subject_id=test_subject,
+                    #         accel_df=None,  # comment out for now, it's not aligned with the time-centered features
+                    #         features=test_features,
+                    #         # trim the data to test_features;
+                    #         # this might do nothing, or it
+                    #         # might cut off the padding added
+                    #         # to the end of this subject.
+                    #         feature_times=big_time[: len(test_features)],
+                    #         y_pred_prob=y_pred_prob[: len(test_features)],
+                    #         true_psg=y_test[: len(test_features)],
+                    #         y_pred_class=y_pred_class[: len(test_features)],
+                    #         num_classes=NUM_CLASSES,
+                    #         class_names=CLASS_NAMES,
+                    #         save_path=plot_save_path,
+                    #         dataset_name=test_dataset,
+                    #     )
+                    #     self.visualize_branch_activations(
+                    #         model=model,
+                    #         X_sample=test_features[0] if test_features.ndim == 3 else test_features,
+                    #         y_sample=y_test[0] if y_test.ndim == 2 else y_test,
+                    #         subject_id=test_subject,
+                    #         save_dir=self.output_dir / "branch_visualizations",
+                    #     )
+                    # except Exception as e:
+                    #     print(f"Error plotting results for {test_key}: {e}")
+                    #     raise e
 
                     plt.close("all")
 
@@ -2089,12 +1509,13 @@ class SleepClassifier(plearn.LOOClassifier):
             print(f">>> {unique_key} unique labels: {np.unique(labels)}")
 
             all_sequences_with_source.append(
-                ModelXY(X=features, y=labels, time=times, data_set_name=dataset_name)
+                plearn.ModelXY(X=features, y=labels, time=times, data_set_name=dataset_name)
             )
             subject_ids.append(subject_id)
 
-        big_X_inputs, big_y_trues, big_time, dataset_array = self.prepare_io(
-            all_sequences_with_source
+        big_X_inputs, big_y_trues, big_time, dataset_array = plearn.prepare_io(
+            all_sequences_with_source,
+            num_classes=self.config.num_classes,
         )
 
         # Now mask some minutes on either side of a -1 label
