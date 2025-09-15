@@ -104,9 +104,11 @@ def plot_roc_curves(
     common_fpr = np.linspace(0, 1, 1001)
     mean_tprs = np.zeros((len(dataset_curves), common_fpr.shape[0]))
     colors_used = []
+    data_set_curve_list = list(dataset_curves.items())
+    data_set_curve_list = sorted(data_set_curve_list, key=lambda x: x[0])[::-1]
 
     # Process each dataset
-    for dataset_idx, (dataset, curves) in enumerate(dataset_curves.items()):
+    for dataset_idx, (dataset, curves) in enumerate(data_set_curve_list):
         n_curves = len(curves)
         dataset_color = legend_color_map[dataset]
         interpolated_tprs = np.zeros((n_curves, common_fpr.shape[0]))
@@ -289,6 +291,8 @@ OSA_COL = "OSA status"
 N_ADDED_COL = 'N added'
 TRAINING_SET_COL = "Training Data Set"
 TESTING_SET_COL = "Testing Data Set"
+WSS_FPR_COL = 'Wake Scored as Sleep (FPR)'
+WAKE_ACC_COL = 'Wake Accuracy'
 DATA_SET_PRETTY_NAMES = {
     "walch_et_al": "Healthy",
     "hf_disordered": "Clinical",
@@ -315,9 +319,12 @@ def enrich_csvs(bundle: CSVBundle) -> CSVBundle:
             lambda s : DATA_SET_PRETTY_NAMES.get(s, ""), tds.split("+")))
     )
     bundle.loo[TESTING_SET_COL] = bundle.loo["test_dataset"].map(DATA_SET_PRETTY_NAMES)
+    bundle.loo[WAKE_ACC_COL] = bundle.loo['wake_accuracy']
+    bundle.loo[WSS_FPR_COL] = 1 - bundle.loo['wake_accuracy']
 
 
     bundle.l3o[N_ADDED_COL] = bundle.l3o['roc_legend_key'].str.split(" ").map(lambda e: e[-1])
+    bundle.l3o[WAKE_ACC_COL] = bundle.l3o['wake_accuracy']
 
     return bundle
 
@@ -509,12 +516,13 @@ def make_figure_1():
     set_global_plotting_style()
     fig, ax = plt.subplot_mosaic(
         mosaic=[
-            [loo_wake, loo_diagnosis],
+            # [loo_wake, loo_diagnosis],
+            [loo_diagnosis, loo_wake],
             [loo_sleep, loo_roc],
             [l3o_wake, l3o_wake]
         ],
         sharex=False,
-        sharey=True,
+        sharey=False,
         figsize=(25, 20)
     )
 
@@ -524,17 +532,25 @@ def make_figure_1():
     for k in ax:
         make_plot_pretty(ax[k], fontsize_labels=25, fontsize_ticks=18)
         ax[k].grid(True, axis='y')
+    
 
     #MARK: loo wake
     sns.violinplot(
         data=df_bundle.loo,
-        x=TRAINING_SET_COL,
-        y="wake_accuracy",
+        y=TRAINING_SET_COL,
+        x=WSS_FPR_COL,
         hue=TESTING_SET_COL,
         ax=ax[loo_wake],
         cut=0,
-        fill=False
+        fill=False,
+        split=True
     ) 
+    # ax[loo_wake].yaxis.set_label_position("right")
+    ax[loo_wake].yaxis.set_ticks_position("right")
+    # ax[loo_wake].set_ylabel("Wake Accuracy")
+    ax[loo_wake].set_ylabel(TRAINING_SET_COL)
+
+
 
     #MARK: loo sleep
     sns.violinplot(
@@ -544,35 +560,43 @@ def make_figure_1():
         hue=TESTING_SET_COL,
         ax=ax[loo_sleep],
         cut=0,
-        fill=False
+        fill=False,
+        split=True
     )
     ax[loo_sleep].axhline(y=0.95, ls=":", c="black")
-
+    ax[loo_sleep].set_ylim(0, 1)
+    ax[loo_wake].set_xlim(0, 1)
+    ax[loo_wake].grid(True, axis='x')
     #MARK: l3o wake
     sns.violinplot(
         data=df_bundle.l3o,
         x=N_ADDED_COL,
-        y="wake_accuracy",
+        y=WAKE_ACC_COL,
         color="black",
         width=0.5,
         ax=ax[l3o_wake],
         cut=0,
-        fill=False
+        fill=False,
     )
+    ax[l3o_wake].set_ylim(0, 1)
+    ax[l3o_wake].set_xlabel("Number of Clinical Subjects Added to Training Set")
+    ax[l3o_wake].set_ylabel("Wake Accuracy")
 
     #MARK: loo vs diagnosis
-    just_clinicals = df_bundle.loo[df_bundle.loo['test_dataset'] == "hf_raw"]
-    ndiag_str = "No Diagnosis"
+    just_clinicals = df_bundle.loo#[df_bundle.loo['test_dataset'] == "hf_raw"]
+    ndiag_str = "Healthy"
     sns.violinplot(
-        data=just_clinicals.dropna(subset=OSA_COL),
+        data=just_clinicals.fillna(value=ndiag_str),
         x=OSA_COL,
-        y="wake_accuracy",
+        y=WAKE_ACC_COL,
         hue=TRAINING_SET_COL,
         ax=ax[loo_diagnosis],
         cut=0,
         fill=False,
-        order=["Mild", "Moderate", "Severe"],
+        order=[ndiag_str, "Mild", "Moderate", "Severe"],
+        split=True
     )
+    ax[loo_diagnosis].set_ylim(0, 1)
 
     def legend_name_mapper(s: str) -> str:
         train_part = ""
@@ -591,7 +615,7 @@ def make_figure_1():
     
     # apply color based on the testing set
     colors = {
-        legend_name_mapper(key): cb_colors[int("Test: Healthy" in key)]
+        legend_name_mapper(key): cb_colors[1 - int("Test: Healthy" in key)]
         for i, key in enumerate(
             np.unique(df_bundle.loo['roc_legend_key']))
     } 
@@ -608,9 +632,9 @@ def make_figure_1():
                     legend_color_map=colors,
                     legend_style_map=styles,
                     mean_curves_only=True,
-                    add_ci_shading=False)
+                    add_ci_shading=False,
+                    average="median")
 
-    ax[loo_wake].set_ylabel("Wake Accuracy")
     ax[loo_sleep].set_ylabel("Sleep Accuracy")
     ax[l3o_wake].set_ylabel("Wake Accuracy")
 
