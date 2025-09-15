@@ -865,6 +865,7 @@ class MotionExtraction:
     feature_time: np.ndarray
     psg_df: pd.DataFrame
     accel_df: pd.DataFrame
+    jerk_spectrogram: np.ndarray | None = None
 
 
 def extract_motion(
@@ -878,6 +879,7 @@ def extract_motion(
     noverlap: Optional[int] = None,
     sleep_class_label: int = SLEEP_CLASS_LABEL,
     num_classes: int = 2,
+    return_specgram: bool = False,
 ) -> MotionExtraction:
     sleep_class = (
         sleep_class_label if sleep_class_label is not None else SLEEP_CLASS_LABEL
@@ -959,5 +961,6 @@ def extract_motion(
             "feature_time": results["t_spec"],
             "psg_df": num_class_resolved_psg,
             "accel_df": resampled_accelerometer_data,
+            "jerk_spectrogram": results['p_full'] if return_specgram else None,
         }
     )

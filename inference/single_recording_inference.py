@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Tuple
 import keras
 import matplotlib.pyplot as plt
+from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 import numpy as np
 import pandas as pd
 
@@ -39,17 +40,65 @@ def load_model_spec(spec_path: str | Path) -> ModelSpec:
 
 NUM_CLASSES = 4
 
-def load_accel_and_psg(accel_path: str | Path, psg_path: str | Path | None) -> plearn.PreparedIO:
+def load_walch_csv(path: Path) -> pd.DataFrame:
+    """Load a Walch-format PSG CSV file and map labels to standard classes."""
+    data = pd.read_csv(path, sep=' ', header=None)
+    return data 
+
+def load_arcawatch_csv(path: Path) -> pd.DataFrame:
+    """Load an ArcaWatch-format PSG CSV file and map labels to standard classes."""
+    data = pd.read_csv(path, sep=',')
+    return data
+
+def load_walch_psg(path: Path) -> pd.DataFrame:
+    """Load a Walch-format PSG CSV file and map labels to standard classes."""
+    data = load_walch_csv(path)
+    data.columns = [p2c.TIMESTAMP_COL, p2c.PSG_COL]
+    return data
+
+def load_walch_accel(path: Path) -> pd.DataFrame:
+    """Load a Walch-format accelerometer CSV file."""
+    data = load_walch_csv(path)
+    data.columns = [p2c.TIMESTAMP_COL, p2c.X_COL, p2c.Y_COL, p2c.Z_COL]
+    return data
+
+def load_arcawatch_accel(path: Path) -> pd.DataFrame:
+    """Load an ArcaWatch-format accelerometer CSV file."""
+    data = load_arcawatch_csv(path)
+    data.columns = [p2c.TIMESTAMP_COL, p2c.X_COL, p2c.Y_COL, p2c.Z_COL]
+    data[p2c.TIMESTAMP_COL] /= 1000  # convert ms to s
+    for xyz_col in [p2c.X_COL, p2c.Y_COL, p2c.Z_COL]:
+        data[xyz_col] = data[xyz_col] / 64.0  # convert to g
+    return data
+
+def load_arcawatch_psg(path: Path) -> pd.DataFrame:
+    """Load an ArcaWatch-format PSG CSV file and map labels to standard classes."""
+    data = load_arcawatch_csv(path)
+    data.columns = [p2c.TIMESTAMP_COL, p2c.PSG_COL]
+    return data
+
+def load_accel_and_psg(accel_path: str | Path, psg_path: str | Path | None,
+                       format: str = "walch") -> Tuple[plearn.PreparedIO, plearn.MotionExtraction]:
     """Load accelerometer and PSG data from .npz files."""
-    accel_data = pd.read_csv(accel_path, sep=' ', header=None)
-    accel_data.columns = [p2c.TIMESTAMP_COL, p2c.X_COL, p2c.Y_COL, p2c.Z_COL]
-    raw_psg_data = None if psg_path is None else pd.read_csv(psg_path, sep=' ', header=None)
-    if raw_psg_data is not None:
-        raw_psg_data.columns = [p2c.TIMESTAMP_COL, p2c.PSG_COL]
+    if format == "walch":
+        accel_data = load_walch_accel(accel_path)
+        raw_psg_data = None if psg_path is None else load_walch_psg(psg_path)
+    elif format == "arcawatch":
+        accel_data = load_arcawatch_accel(accel_path)
+        raw_psg_data = None if psg_path is None else load_arcawatch_psg(psg_path)
+    else:
+        raise ValueError(f"Unknown format: {format}")
     
     # Extract features
     set_freq = END_HZ
     nfft = 1024
+    if raw_psg_data is None:
+        # create dummy PSG data with all 0 labels
+        dummy_times = np.arange(0, accel_data[p2c.TIMESTAMP_COL].iloc[-1] + 15, 30)
+        raw_psg_data = pd.DataFrame({
+            p2c.TIMESTAMP_COL: dummy_times,
+            p2c.PSG_COL: 0 * np.ones(len(dummy_times), dtype=int)
+        })
     extraction = pds.extract_motion(
         raw_accelerometer_data=accel_data,
         raw_psg_data=raw_psg_data,
@@ -62,6 +111,7 @@ def load_accel_and_psg(accel_path: str | Path, psg_path: str | Path | None) -> p
         # to nicely align with 30 second PSG epochs
         noverlap=(nfft - 15 * set_freq),
         num_classes=NUM_CLASSES,
+        return_specgram=True,
     )
 
     extraction_xy = plearn.ModelXY(
@@ -72,12 +122,13 @@ def load_accel_and_psg(accel_path: str | Path, psg_path: str | Path | None) -> p
 
     inputs_xy = plearn.prepare_io_2([extraction_xy], num_classes=NUM_CLASSES)
 
-    return inputs_xy
+    return inputs_xy, extraction
 
 
 def run_inference(
     mspec: ModelSpec,
     inputs_xy: plearn.PreparedIO,
+    use_threshold: bool = False,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Run inference on the prepared input data."""
     X_test = inputs_xy.X
@@ -91,16 +142,19 @@ def run_inference(
     wake_predictions = (predictions[:, 0] <= mspec.wake_threshold).astype(int)
     print(f"Fraction of epochs predicted as sleep: {np.mean(wake_predictions)}")
 
-    # predicted_classes = np.zeros_like(inputs_xy.y[0])
-    # predicted_classes[wake_predictions] = 0
-    # # take most likely sleep class when not under wake threshold
-    # predicted_classes[~wake_predictions] = np.argmax(predictions[~wake_predictions, 1:], axis=1) + 1
-    predicted_classes = np.argmax(predictions, axis=1)
+    if use_threshold:
+        predicted_classes = np.zeros_like(inputs_xy.y[0])
+        predicted_classes[wake_predictions] = 0
+        # take most likely sleep class when not under wake threshold
+        predicted_classes[~wake_predictions] = np.argmax(predictions[~wake_predictions, 1:], axis=1) + 1
+    else:
+        predicted_classes = np.argmax(predictions, axis=1)
     return predicted_classes, predictions
 
 def plot_results(
     inputs_xy: plearn.PreparedIO,
     predicted_classes: np.ndarray,
+    spectrogram: np.ndarray | None = None,
     predicted_proba: np.ndarray = None,
     save_path: str | Path | None = None,
 ):
@@ -124,7 +178,74 @@ def plot_results(
         [wake_sleep_roc, stage_bar],
     ]
 
+    if spectrogram is not None:
+        spec_ax = "spec_ax"
+        # Insert spectrogram above input signal, spanning both columns
+        mosaic.insert(0, [spec_ax, spec_ax])
+
     fig, axes = plt.subplot_mosaic(mosaic, figsize=(18, 12))
+
+    if spectrogram is not None:
+        ax_spec = axes[spec_ax]
+        # Plot spectrogram
+        if spectrogram.ndim == 2:
+            Sxx = spectrogram  # shape (freq_bins, time_steps)
+        elif spectrogram.ndim == 3:
+            Sxx = spectrogram[0]  # take first channel if multiple
+        else:
+            raise ValueError("Spectrogram has invalid number of dimensions")
+        freq_bins = Sxx.shape[0]
+        time_steps = Sxx.shape[1]
+        # Compute log-power
+        logPS_norm = 10 * np.log10(Sxx + 1e-10)
+        vmin = np.percentile(logPS_norm, 25)
+        vmax = np.percentile(logPS_norm, 99)
+
+        # true_times correspond to where the spectrogram actually sits in the full recording
+        true_times = output_time_axis[y_true >= 0]
+        t0 = float(true_times[0])
+        t1 = float(true_times[-1])
+        total_duration = float(output_time_axis[-1])
+        print(f"Estimated time duration: {t0} to {t1} ({t0 / total_duration:.2%} to {t1 / total_duration:.2%})")
+        # Guard against degenerate durations
+        if total_duration <= 0 or t1 <= t0:
+            left_pad = right_pad = 0
+        else:
+            # Estimate padding in spectrogram time steps proportional to the empty regions
+            left_fraction = max(0.0, t0 / total_duration)
+            right_fraction = max(0.0, (total_duration - t1) / total_duration)
+            spec_fraction = (time_steps / (t1 - t0)) * total_duration
+            spec_total_time_steps = int(round(spec_fraction))
+            print(f"Spectrogram time steps: {time_steps}, estimated total time steps: {spec_total_time_steps}")
+            left_pad = int(round(left_fraction * spec_total_time_steps))
+            right_pad = int(round(right_fraction * spec_total_time_steps))
+            print(f"Padding spectrogram with {left_pad} left and {right_pad} right time steps ({left_fraction:.2%} and {1 - right_fraction:.2%} of total)")
+
+        # Build a larger spectrogram with zeros and insert the real data in the middle
+        new_time_steps = time_steps + left_pad + right_pad
+        big_logPS = np.zeros((freq_bins, new_time_steps), dtype=logPS_norm.dtype)
+        big_logPS[:, left_pad : left_pad + time_steps] = logPS_norm
+
+        # Create edge grids so the mesh spans 0..output_time_axis[-1]
+        t_edges = np.linspace(0.0, output_time_axis[-1], new_time_steps + 1)
+        f_edges = np.linspace(0.0, END_HZ / 2, freq_bins + 1)
+
+        # Draw mesh using the big padded spectrogram
+        pcm = ax_spec.pcolormesh(t_edges, f_edges, big_logPS, shading='auto', cmap='YlOrBr_r',
+                                 vmin=vmin, vmax=vmax)
+        ax_spec.set_ylabel('Frequency (Hz)')
+        ax_spec.set_title('Accelerometer Spectrogram')
+        ax_spec.set_xlim(0.0, output_time_axis[-1])
+        ax_spec.set_facecolor('white')
+        # Inset the colorbar inside the spectrogram axis so it behaves like a legend
+        try:
+            cax = inset_axes(ax_spec, width="3%", height="40%", loc='upper right',
+                             bbox_to_anchor=(0.98, 0.95, 0.04, 0.4), bbox_transform=ax_spec.transAxes,
+                             borderpad=0)
+            fig.colorbar(pcm, cax=cax, label='Intensity')
+        except Exception:
+            # Fallback to normal colorbar if inset_axes is unavailable or fails
+            fig.colorbar(pcm, ax=ax_spec, label='Intensity')
 
     # Input accelerometer plot (spans top row)
     ax_x = axes[x_in]
@@ -157,6 +278,18 @@ def plot_results(
     ax_y.legend(loc="upper right")
     ax_y.grid(True)
     ax_y.set_xlim(0, output_time_axis[-1])
+
+    # Ensure the time-series axes (spectrogram, input, and y) share the same x-axis
+    time_axes = []
+    if spectrogram is not None:
+        time_axes.append(ax_spec)
+    time_axes.extend([ax_x, ax_y])
+    try:
+        # join their shared x-axes so zoom/pan and tick alignment are precise
+        ax_x.get_shared_x_axes().join(*time_axes)
+    except Exception:
+        # ignore if join fails for any reason
+        pass
 
     # Bottom-left: Wake vs Sleep ROC
     ax_roc = axes[wake_sleep_roc]
@@ -218,17 +351,20 @@ def main():
     parser.add_argument("--psg_path", type=str, default=None, help="Path to the PSG data file (CSV format). Optional.")
     parser.add_argument("--model_spec", type=str, required=True, help="Path to the model specification JSON file.")
     parser.add_argument("--output_plot", type=str, default=None, help="Path to save the output plot. If not provided, the plot will be shown.")
+    parser.add_argument("--format", type=str, choices=["walch", "arcawatch"], default="walch", help="Format of the input CSV files.")
+    parser.add_argument("--threshold", "-t", action="store_true", help="If you want to use the configured threshold for wake/sleep separation, or a simple argmax.")
     
     args = parser.parse_args()
 
     mspec = load_model_spec(args.model_spec)
-    inputs_xy = load_accel_and_psg(args.accel_path, args.psg_path)
-    predicted_classes, predicted_proba = run_inference(mspec, inputs_xy)
+    inputs_xy, motion_ex = load_accel_and_psg(args.accel_path, args.psg_path, args.format)
+    predicted_classes, predicted_proba = run_inference(mspec, inputs_xy, use_threshold=args.threshold)
     plot_results(
         inputs_xy=inputs_xy,
         predicted_classes=predicted_classes,
         predicted_proba=predicted_proba,
-        save_path=args.output_plot)
+        save_path=args.output_plot,
+        spectrogram=motion_ex.jerk_spectrogram)
 
 if __name__ == "__main__":
     main()
