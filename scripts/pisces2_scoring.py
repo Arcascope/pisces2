@@ -1178,34 +1178,34 @@ class SleepClassifier(plearn.LOOClassifier):
                     accel_df = all_features[test_key].accel_df
                     if accel_df[TIMESTAMP_COL].iloc[0] > 1e9:
                         accel_df[TIMESTAMP_COL] /= 1000  # Convert to seconds if needed
-                    # try:
-                    #     plotting.plot_subject_results(
-                    #         subject_id=test_subject,
-                    #         accel_df=None,  # comment out for now, it's not aligned with the time-centered features
-                    #         features=test_features,
-                    #         # trim the data to test_features;
-                    #         # this might do nothing, or it
-                    #         # might cut off the padding added
-                    #         # to the end of this subject.
-                    #         feature_times=big_time[: len(test_features)],
-                    #         y_pred_prob=y_pred_prob[: len(test_features)],
-                    #         true_psg=y_test[: len(test_features)],
-                    #         y_pred_class=y_pred_class[: len(test_features)],
-                    #         num_classes=NUM_CLASSES,
-                    #         class_names=CLASS_NAMES,
-                    #         save_path=plot_save_path,
-                    #         dataset_name=test_dataset,
-                    #     )
-                    #     self.visualize_branch_activations(
-                    #         model=model,
-                    #         X_sample=test_features[0] if test_features.ndim == 3 else test_features,
-                    #         y_sample=y_test[0] if y_test.ndim == 2 else y_test,
-                    #         subject_id=test_subject,
-                    #         save_dir=self.output_dir / "branch_visualizations",
-                    #     )
-                    # except Exception as e:
-                    #     print(f"Error plotting results for {test_key}: {e}")
-                    #     raise e
+                    try:
+                        plotting.plot_subject_results(
+                            subject_id=test_subject,
+                            accel_df=accel_df,  # comment out for now, it's not aligned with the time-centered features
+                            features=test_features,
+                            # trim the data to test_features;
+                            # this might do nothing, or it
+                            # might cut off the padding added
+                            # to the end of this subject.
+                            feature_times=big_time[: len(test_features)],
+                            y_pred_prob=y_pred_prob[: len(test_features)],
+                            true_psg=y_test[: len(test_features)],
+                            y_pred_class=y_pred_class[: len(test_features)],
+                            num_classes=NUM_CLASSES,
+                            class_names=CLASS_NAMES,
+                            save_path=plot_save_path,
+                            dataset_name=test_dataset,
+                        )
+                        self.visualize_branch_activations(
+                            model=model,
+                            X_sample=test_features[0] if test_features.ndim == 3 else test_features,
+                            y_sample=y_test[0] if y_test.ndim == 2 else y_test,
+                            subject_id=test_subject,
+                            save_dir=self.output_dir / "branch_visualizations",
+                        )
+                    except Exception as e:
+                        print(f"Error plotting results for {test_key}: {e}")
+                        raise e
 
                     plt.close("all")
 
@@ -1517,26 +1517,6 @@ class SleepClassifier(plearn.LOOClassifier):
             all_sequences_with_source,
             num_classes=self.config.num_classes,
         )
-
-        # Now mask some minutes on either side of a -1 label
-        # time_dt = big_time[1] - big_time[0]
-        # one_minute = int(np.round(60 / time_dt))
-        # mask_kernel = np.ones((one_minute,))
-        # for b_idx in range(len(big_y_trues)):
-        #     b_mask = big_y_trues[b_idx] < 0
-        #     big_y_mask = np.where(
-        #         b_mask,  # Mask for -1 labels
-        #         np.nan,
-        #         1.0,)
-        #     big_y_mask = np.convolve(big_y_mask, mask_kernel, mode="same")
-        #     nans = np.isnan(big_y_mask)
-        #     print(f"New nans: {np.sum(nans)} from {np.sum(b_mask)}")
-        #     big_y_trues[b_idx] = np.where(
-        #         np.isnan(big_y_mask), 
-        #         -1,
-        #         big_y_trues[b_idx]
-        #     )  # Set to -1 if within 1 minute of -1 label
-            
         
         return (np.array(subject_ids),
                 big_X_inputs,
@@ -1544,75 +1524,6 @@ class SleepClassifier(plearn.LOOClassifier):
                 big_time,
                 dataset_array)
 
-
-    def alpha_tuning(self,
-                     X_train,
-                     y_train,
-                     model,
-                     batch,
-                     adaptive_alpha_epochs,
-                     optimizer):
-                """ Fine-tune training that attempts to make the confusion matrix diagonal.
-
-                This does not seem to improve wake-sleep discrimination, but it does
-                improve sleep stage classification.
-                """
-                config = plearn.AdaptiveFocalConfig(
-                    num_classes=max(NUM_CLASSES, 2),
-                    focal_alpha=plearn.MaskedMetrics.focal_alpha,  # Your existing alpha values
-                    focal_gamma=2.0,
-                    # penalty_update_rule="inverse_freq",
-                    # penalty_update_rule="log",
-                    penalty_update_rule="confusion",
-                    momentum=0.9,
-                )
-
-                alpha_patience = 5
-
-                adaptive_loss = plearn.AdaptiveFocalLoss(config)
-                trainer = plearn.AdaptiveFocalTrainer(adaptive_loss, update_frequency=1)
-
-                # set up a batch splitter on X_train, y_train
-                train_dataset = tf.data.Dataset.from_tensor_slices((X_train, y_train))
-                train_dataset = train_dataset.batch(batch // 2).shuffle(
-                    buffer_size=1024
-                )
-
-                # In your training loop:
-                last_loss = tf.constant(np.inf, dtype=tf.float32)
-                patience_steps = 0
-                for epoch in range(adaptive_alpha_epochs):
-                    print(f"Epoch {epoch + 1}/{adaptive_alpha_epochs}")
-                    # Reset the penalty matrix at the start of each epoch
-                    y_train_pred = model(X_train, training=False)
-                    trainer.initialize_penalty_matrix(
-                        y_true=y_train, y_pred_logits=y_train_pred
-                    )
-                    step_report_freq = 2000
-                    trainer.step_counter = 1  # Reset step counter for each epoch
-                    epoch_loss = tf.zeros(shape=(), dtype=tf.float32)
-                    for train_batch in train_dataset:
-                        x_batch, y_batch = train_batch
-                        loss = trainer.train_step(model, x_batch, y_batch, optimizer)
-
-                        epoch_loss += loss
-
-                        # Monitor penalty matrix evolution
-                        if trainer.step_counter % step_report_freq == 0:
-                            penalty_matrix = trainer.get_current_penalty_matrix()
-                            print(f"Current penalty matrix:\n{penalty_matrix}")
-                            print(f"Loss at step {trainer.step_counter}: {loss:.4f}")
-                    epoch_loss /= len(train_dataset)
-                    print(f"Epoch {epoch + 1} loss: {epoch_loss:.4f}")
-
-                    # Check for convergence
-                    if tf.abs(epoch_loss - last_loss) < 1e-4:
-                        patience_steps += 1
-
-                        if patience_steps >= alpha_patience:
-                            print("Loss converged, stopping early.")
-                            break
-                    last_loss = epoch_loss
 
     def summarize_results(self, cv_results: pd.DataFrame, hist_path=None, cm_path=None):
         """Summarize cross-validation results with dataset breakdown."""

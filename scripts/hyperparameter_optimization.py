@@ -778,7 +778,7 @@ def masked_accuracy(y_true, y_pred_logits):
         y_true = tf.reshape(y_true, tf.shape(y_pred_binary))
 
     # Create mask for valid labels (not -1)
-    mask = tf.greater_equal(y_true, 0.0)
+    mask = tf.greater_equal(y_true, 0)
     mask = tf.cast(mask, tf.float32)
 
     # Apply mask
@@ -804,7 +804,7 @@ def masked_focal_loss(y_true, y_pred_logits, num_classes=NUM_CLASSES, focal_gamm
         y_true = tf.cast(y_true, tf.float32)
         y_true = tf.reshape(y_true, tf.shape(y_pred_logits))
         gamma = focal_gamma
-        mask = tf.greater_equal(y_true, 0.0)
+        mask = tf.greater_equal(y_true, 0)
         mask = tf.cast(mask, tf.float32)
 
         y_true_clipped = tf.clip_by_value(y_true, 0.0, 1.0)

@@ -37,7 +37,7 @@ class MaskedMetrics:
         def class_accuracy(y_true, y_pred_logits):
             y_pred_prob = tf.nn.softmax(y_pred_logits, axis=-1)
             y_pred_class = tf.argmax(y_pred_prob, axis=-1)
-            mask = tf.greater_equal(y_true, 0.0)
+            mask = tf.greater_equal(y_true, 0)
             mask = tf.cast(mask, tf.float32)
             y_true_class = tf.cast(tf.equal(y_true, class_idx), tf.float32)
             y_pred_class = tf.cast(tf.equal(y_pred_class, class_idx), tf.float32)
@@ -68,7 +68,7 @@ class MaskedMetrics:
             y_true = tf.reshape(y_true, tf.shape(y_pred_binary))
 
         # Create mask for valid labels (not -1)
-        mask = tf.greater_equal(y_true, 0.0)
+        mask = tf.greater_equal(y_true, 0)
         mask = tf.cast(mask, tf.float32)
 
         # Apply mask
@@ -94,7 +94,7 @@ class MaskedMetrics:
             y_true = tf.cast(y_true, tf.float32)
             y_true = tf.reshape(y_true, tf.shape(y_pred_logits))
             gamma = MaskedMetrics.focal_gamma
-            mask = tf.greater_equal(y_true, 0.0)
+            mask = tf.greater_equal(y_true, 0)
             mask = tf.cast(mask, tf.float32)
 
             y_true_clipped = tf.clip_by_value(y_true, 0.0, 1.0)
@@ -131,7 +131,7 @@ class MaskedMetrics:
             )
 
             # Create mask for valid labels (not -1)
-            mask = tf.cast(tf.greater_equal(y_true_flat, 0.0), tf.float32)
+            mask = tf.cast(tf.greater_equal(y_true_flat, 0), tf.float32)
 
             # Replace -1 labels with 0 (will be masked out anyway)
             y_true_safe = tf.cast(y_true_flat, tf.int32)
@@ -335,7 +335,7 @@ class AdaptiveFocalLoss:
         y_pred_logits_flat = tf.reshape(y_pred_logits, [-1, self.num_classes])
 
         # Create mask for valid labels
-        mask = tf.cast(tf.greater_equal(y_true_flat, 0.0), tf.float32)
+        mask = tf.cast(tf.greater_equal(y_true_flat, 0), tf.float32)
 
         # Get valid samples
         valid_indices = tf.where(mask > 0)[:, 0]
@@ -786,10 +786,17 @@ def prepare_io(
     for i, (X_seq, y_seq) in enumerate(zip(all_X_sequences, all_y_sequences)):
         if X_seq.shape[0] > max_X_len:
             X_seq = X_seq[:max_X_len]
+        if X_seq.shape[0] % 2 != 0:
+            X_seq = X_seq[:-1]
         if y_seq.shape[0] > max_y_len:
             y_seq = y_seq[:max_y_len]
-        # pad with zeros before + after
-        pad_before = (max_X_len - X_seq.shape[0]) // 2
+        if y_seq.shape[0] != X_seq.shape[0] // 2:
+            new_t_len = min(y_seq.shape[0], X_seq.shape[0] // 2)
+            y_seq = y_seq[:new_t_len]
+            X_seq = X_seq[: new_t_len * 2]
+
+        # pad with zeros after
+        pad_before = 0
         pad_after = max_X_len - X_seq.shape[0] - pad_before
         X_data_select = np.full_like(X_seq, True, dtype=bool)
         channel_0_select = np.full_like(X_seq[:, 0], True, dtype=bool)
@@ -816,7 +823,7 @@ def prepare_io(
         big_X_channel_0_select[i, :, 0] = channel_0_select_padded
 
         # find the same padding for y
-        pad_before_y = (max_y_len - y_seq.shape[0]) // 2
+        pad_before_y = 0
         pad_after_y = max_y_len - y_seq.shape[0] - pad_before_y
         y_seq_padded = np.pad(
             y_seq, (pad_before_y, pad_after_y), mode="constant", constant_values=-2
