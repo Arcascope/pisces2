@@ -1640,25 +1640,27 @@ def plot_hyperparameter_pareto_selection(
                     c=colors, 
                     cmap=colormap, 
                     alpha=0.6, 
-                    s=25
+                    s=25,
+                    label='All Trials' if i == n_metrics-1 and j == 0 else ""
                 )
                 
                 # Highlight Pareto front trials
                 pareto_trials = trial_results[pareto_mask]
-                ax.scatter(
+                pareto_scatter = ax.scatter(
                     pareto_trials[x_col], 
                     pareto_trials[y_col], 
                     facecolors='none', 
                     edgecolors='gray', 
                     s=50, 
                     linewidths=1.5,
-                    alpha=0.75
+                    alpha=0.75,
+                    label='Pareto Front' if i == n_metrics-1 and j == 0 else ""
                 )
                 
                 # Highlight the selected best trial
                 best_x = trial_results.loc[best_trial_index, x_col]
                 best_y = trial_results.loc[best_trial_index, y_col]
-                ax.scatter(
+                best_scatter = ax.scatter(
                     best_x, 
                     best_y, 
                     color='red', 
@@ -1666,7 +1668,8 @@ def plot_hyperparameter_pareto_selection(
                     marker='*', 
                     edgecolors='black', 
                     linewidths=1,
-                    zorder=5
+                    zorder=5,
+                    label='Best Trial' if i == n_metrics-1 and j == 0 else ""
                 )
                 
                 # Add crosshairs for the best trial
@@ -1682,6 +1685,26 @@ def plot_hyperparameter_pareto_selection(
                 
             else:  # Upper triangle - hide these
                 ax.set_visible(False)
+    
+    # Create legend in the upper right corner
+    # Use one of the empty upper triangle spaces for the legend
+    legend_ax = axes[0, -1]  # Top-right corner
+    legend_ax.set_visible(True)
+    legend_ax.set_xlim(0, 1)
+    legend_ax.set_ylim(0, 1)
+    legend_ax.axis('off')
+    
+    # Create dummy scatter plots for legend
+    legend_elements = [
+        plt.scatter([], [], c='lightblue', s=25, alpha=0.6, label='All Trials'),
+        plt.scatter([], [], facecolors='none', edgecolors='gray', s=50, 
+                   linewidths=1.5, alpha=0.75, label='Pareto Front'),
+        plt.scatter([], [], color='red', s=80, marker='*', edgecolors='black', 
+                   linewidths=1, label='Best Trial')
+    ]
+    
+    legend_ax.legend(handles=legend_elements, loc='center', fontsize=axis_tick_fontsize,
+                    frameon=True, fancybox=True, shadow=True)
     
     # Add a colorbar if using AUC coloring
     if 'auc' in trial_results.columns and colormap:
