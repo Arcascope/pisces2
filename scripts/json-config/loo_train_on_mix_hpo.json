@@ -7,11 +7,11 @@
         "walch_et_al",
         "hf_raw"
     ],
-    "experiment_flag": "HPO",
+    "experiment_flag": "ljust",
     "leave_k_out": null,
     "k_new": null,
     "roc_legend": "Tr: Mix",
-    "run_extn": "LOO-HPO",
+    "run_extn": "LOO-ljust",
     "params": {
         "base_filters": 8,
         "filters_multiplier": 2,

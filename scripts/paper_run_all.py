@@ -14,6 +14,45 @@ A. Healthy + Clinical training data (Walch + HF Disordered)
 B. Healthy only training data (Walch only)
 """
 import os
+from pathlib import Path
+
+# Control TensorFlow's C++ logging verbosity
+# 0 = all messages
+# 1 = filter out INFO messages
+# 2 = filter out INFO + WARNING messages
+# 3 = show only ERROR messages
+os.environ["TF_CPP_MIN_LOG_LEVEL"] = "2"
+
+# Allow TensorFlow to grow GPU memory usage as needed
+# instead of pre-allocating all memory at start
+os.environ["TF_FORCE_GPU_ALLOW_GROWTH"] = "true"
+
+# Control which GPU to use
+os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+
+# Control oneDNN operations
+# 0 = disable oneDNN optimizations
+# 1 = enable oneDNN optimizations (it can speed up CPU ops but may cause numerical differences)
+os.environ["TF_ENABLE_ONEDNN_OPTS"] = "1"
+
+# Disable Intel MKL (Math Kernel Library) optimizations 
+# 0 = enable MKL
+# 1 = disable MKL (TF uses standard ops)
+os.environ["TF_DISABLE_MKL"] = "0"
+
+# Force synchronous GPU operations for easier debugging (may slow down performance)
+# 0 = asynchronous (default, faster)
+# 1 = synchronous (easier to debug errors)
+os.environ["CUDA_LAUNCH_BLOCKING"] = "0" 
+
+# Better GPU memory management
+os.environ["TF_GPU_ALLOCATOR"] = "cuda_malloc_async"
+
+# os.environ["TF_DETERMINISTIC_OPS"] = "1"  # More predictable behavior
+
+# Control Python memory allocator
+os.environ["PYTHONMALLOC"] = "malloc"  # Use standard malloc
+
 import time
 from pathlib import Path
 from typing import Callable, List, Tuple

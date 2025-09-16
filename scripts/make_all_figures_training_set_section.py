@@ -29,8 +29,8 @@ from pisces2.stats import quick_ci95
 pisces_root = Path(__file__).parent.parent
 results_base_dir = pisces_root / "paper_results"
 results_dir = results_base_dir 
-loo_results_dir = results_dir/ "LOO-HPO"
-l3o_results_dir = results_dir / "L3O-HPO"
+loo_results_dir = results_dir/ "LOO-ljust"
+l3o_results_dir = results_dir / "L3O-ljust"
 clinical_data_dir = pisces_root / "data" / "hf_raw" 
 
 
@@ -650,8 +650,9 @@ def make_figure_1():
                     legend_style_map=styles,
                     mean_curves_only=True,
                     add_ci_shading=False,
-                    average="mean",
-                    average_axis="x")
+                    average="median",
+                    # average="mean",
+                    average_axis="y")
 
     ax[loo_sleep].set_ylabel("Sleep Accuracy")
     ax[l3o_wake].set_ylabel("Wake Accuracy")
