@@ -48,7 +48,7 @@ trial_results = trial_results[COLUMNS_TO_KEEP]
 
 objectives = trial_results[OBJECTIVE_COLUMNS]
 pareto_mask = paretoset(objectives.values, sense=["max"] * 4)
-pareto_front = trial_results[pareto_mask]
+pareto_front = trial_results[pareto_mask].copy()
 
 pareto_front["distance_to_ideal"] = np.linalg.norm(pareto_front[OBJECTIVE_COLUMNS].values - IDEAL_ACCURACY, axis=1)
 best_trial = pareto_front.loc[pareto_front["distance_to_ideal"].idxmin()]

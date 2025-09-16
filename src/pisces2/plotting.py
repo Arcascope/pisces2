@@ -1604,7 +1604,7 @@ def plot_hyperparameter_pareto_selection(
     # Create color mapping based on AUC if available
     if 'auc' in trial_results.columns:
         colors = trial_results['auc'].values
-        colormap = 'viridis'
+        colormap = 'winter'  # Changed from 'viridis'
     else:
         colors = 'lightblue'
         colormap = None
@@ -1624,7 +1624,7 @@ def plot_hyperparameter_pareto_selection(
                 
                 # Add vertical line for best trial
                 best_value = trial_results.loc[best_trial_index, columns_to_plot[i]]
-                ax.axvline(best_value, color='red', linestyle='--', linewidth=2)
+                ax.axvline(best_value, color='red', linestyle='--', linewidth=1)
                 ax.tick_params(labelsize=axis_tick_fontsize)
 
                 
@@ -1696,7 +1696,12 @@ def plot_hyperparameter_pareto_selection(
                 break
         
         if scatter_ax:
-            cbar = plt.colorbar(scatter, ax=axes, shrink=0.6, aspect=30, pad=0.1)
+            # Create colorbar on the right side of the figure
+            cbar = fig.colorbar(
+                scatter, ax=axes.ravel().tolist(), 
+                shrink=0.6, aspect=30, pad=0.02, 
+                location='right', fraction=0.03,
+            )
             cbar.set_label('AUC', rotation=270, labelpad=20, fontsize=axis_label_fontsize)
             cbar.ax.tick_params(labelsize=axis_tick_fontsize)
     
