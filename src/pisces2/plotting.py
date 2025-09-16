@@ -1581,10 +1581,15 @@ def plot_data_alignment(
     best_overlap: float,
     fig_save_dir: str,
     n_plots=5,
+    wake_class_label='W',
+    needs_mapping=False,
 ):
     unique_psg = psg_data[PSG_COL].unique()
-    mapping = {label: idx for idx, label in enumerate(unique_psg)}
-    psg_data[f'{PSG_COL}_numeric'] = psg_data[PSG_COL].apply(lambda x: mapping[x] if x in mapping else np.nan)
+    if needs_mapping:
+        mapping = {label: idx for idx, label in enumerate(unique_psg)}
+        psg_data[f'{PSG_COL}_numeric'] = psg_data[PSG_COL].apply(lambda x: mapping[x] if x in mapping else np.nan)
+    else:
+        psg_data[f'{PSG_COL}_numeric'] = psg_data[PSG_COL]
     min_x = best_shift_seconds - 500
     max_x = accelerometer_data[TIMESTAMP_COL].max() + best_shift_seconds + 500
 
@@ -1609,7 +1614,7 @@ def plot_data_alignment(
     axs[0].grid()
 
     # Wake periods
-    wake_mask = psg_data[PSG_COL] == 'W'
+    wake_mask = psg_data[PSG_COL] == wake_class_label
     wake_starts = psg_data[TIMESTAMP_COL][wake_mask & (~wake_mask.shift(1, fill_value=False))]
     wake_ends = psg_data[TIMESTAMP_COL][wake_mask & (~wake_mask.shift(-1, fill_value=False))]
     for i in [0, 2, 4]:
@@ -1618,15 +1623,17 @@ def plot_data_alignment(
         wake_patch = Patch(color='grey', alpha=0.3, label='Wake Periods')
         axs[i].legend(handles=[wake_patch] + axs[i].get_legend_handles_labels()[0], loc='upper right')
 
+
     axs[1].plot(psg_data[TIMESTAMP_COL], psg_data[f'{PSG_COL}_numeric'], color='orange')
     axs[1].set_title(f'PSG Data for Subject {subject_id}', fontsize=18)
     axs[1].set_ylabel('PSG Stage')
     axs[1].set_xlabel('Time')
-    axs[1].set_ylim(-0.5, len(unique_psg) - 0.5)
+    axs[1].set_ylim(-0.5, len(unique_psg) + 0.5)
     axs[1].set_yticks(range(len(unique_psg)))
     axs[1].set_yticklabels(unique_psg)
     axs[1].set_xlim(min_x, max_x)
     axs[1].grid()
+    print("finished plotting PSG")
 
     # Activity proxy
     axs[2].plot(accelerometer_data[TIMESTAMP_COL], binary_activity, color='green')
@@ -1636,6 +1643,7 @@ def plot_data_alignment(
     axs[2].set_xlabel('Time')
     axs[2].set_xlim(min_x, max_x)
     axs[2].grid()
+    print("finished plotting activity")
 
     axs[3].plot(time_shift_seconds, overlaps, marker='o')
     axs[3].set_title(f'Overlap between Activity and Wake vs. Time Shift for Subject {subject_id}',
@@ -1645,6 +1653,7 @@ def plot_data_alignment(
     axs[3].axvline(best_shift_seconds, color='red', linestyle='--', label='Selected Shift')
     axs[3].legend()
     axs[3].grid()
+    print("finished plotting overlap vs shift")
 
     axs[4].plot(accelerometer_data[TIMESTAMP_COL] + best_shift_seconds, binary_activity, color='purple', label='Shifted Activity')
     axs[4].set_title(f'Best Alignment for Subject {subject_id} - Shift: {best_shift_seconds} seconds - Overlap: {best_overlap:.2f}',
@@ -1654,6 +1663,8 @@ def plot_data_alignment(
     axs[4].legend()
     axs[4].set_xlim(min_x, max_x)
     axs[4].grid()
+
+    print(f"Saving alignment figure for subject {subject_id} to {fig_save_dir}")
 
     plt.tight_layout()
     plt.savefig(os.path.join(fig_save_dir, f'{subject_id}_accel_psg.png'))
