@@ -32,7 +32,7 @@ PSG_SAVE_PATH = os.path.join(ALIGNED_DATASET_OUTPUT_DIR, CLEANED_PSG_FOLDER)
 if SAVE_ALIGNED_DATASET and not os.path.exists(PSG_SAVE_PATH):
     os.makedirs(PSG_SAVE_PATH)
 
-MAKE_ALIGNMENT_PLOTS = True
+MAKE_ALIGNMENT_PLOTS = False
 FIG_SAVE_DIR = os.path.join(ALIGNED_DATASET_OUTPUT_DIR, "figures")
 if MAKE_ALIGNMENT_PLOTS and not os.path.exists(FIG_SAVE_DIR):
     os.makedirs(FIG_SAVE_DIR)
@@ -121,7 +121,7 @@ if __name__ == "__main__":
             # Save psg data as it is
             aligned_accelerometer_data.to_csv(acc_save_path, index=False)
             psg_save_path = os.path.join(PSG_SAVE_PATH, file_name)
-            raw_psg_data.to_csv(psg_save_path, index=False)
+            raw_psg_data.to_csv(psg_save_path, index=False, columns=[TIMESTAMP_COL, PSG_COL])
             print(f"Saved aligned data for subject {subject_id}.")
 
     # Create and save csv summary of alignments
