@@ -108,6 +108,8 @@ if __name__ == "__main__":
                 overlaps=overlaps,
                 best_overlap=best_overlap,
                 fig_save_dir=FIG_SAVE_DIR,
+                wake_class_label=WAKE_LABEL,
+                needs_mapping=True,
             )
             print(f"Saved alignment plot for subject {subject_id}.")
 
