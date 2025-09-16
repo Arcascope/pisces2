@@ -201,6 +201,25 @@ for subject_id in original_dataset.ids:
         time=original_motion.feature_time
     )
     X, y, time, _ = prepare_io([extraction_xy_original], num_classes=NUM_CLASSES)
+    ## --------------------------------------
+    # TEST 2
+    # plot before and after prepare_io
+    import matplotlib.pyplot as plt
+    fig = plt.figure(figsize=(30, 6))
+    plt.plot(original_motion.feature_time, original_motion.features[:, 0], label='before prepare_io')
+    plt.plot(time, X[0][:, 0], label='after prepare_io')
+    plt.legend()
+    plt.savefig(FIGURE_PATH / f'subject_{subject_id}_prepare_io_comparison_X.png')
+
+    # now the same for y
+    fig = plt.figure(figsize=(30, 6))
+    plt.plot(original_motion.labels, label='before prepare_io')
+    plt.plot(y[0], label='after prepare_io')
+    plt.legend()
+    plt.savefig(FIGURE_PATH / f'subject_{subject_id}_prepare_io_comparison_y.png')
+    # --------------------------------------
+
+
     y_true_original = y[0]
     X_in_original = X[0]
     output_time_original = np.arange(len(y_true_original)) * 30 / 3600  # in hours
@@ -249,6 +268,7 @@ for subject_id in original_dataset.ids:
     freq_sum_overlap = np.sum(Sxx_full, axis=0)
     plt.figure(figsize=(30, 6))
     plt.plot(t_spec, freq_sum_overlap, label='with overlap')
+    plt.plot(raw_accelerometer_aligned[pconst.TIMESTAMP_COL] - raw_accelerometer_aligned[pconst.TIMESTAMP_COL].iloc[0], jerk * 50, label='jerk x50', alpha=0.5)
     print(f"LEN WITH OVERLAP: {len(t_spec)}")
     f_full, t_spec, Sxx_full = pds.calculate_spectrogram(
         jerk,
