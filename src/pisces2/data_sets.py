@@ -20,7 +20,7 @@ def determine_header_rows_and_delimiter(
 ) -> Tuple[Optional[int], Optional[str]]:
     """
     Given a filename pointing at a CSV files, decides:
-     * how many header lines there are (based on first line starting with a digit)
+     * how many header lines there are (based on first line starting with a digit or negative number)
      * the delimiter-- right now tries whitespace and comma
 
     Returns one of:
@@ -37,18 +37,22 @@ def determine_header_rows_and_delimiter(
         header_found = False
         line = ""  # modified in while below
 
-        # Search over lines until we find one starting with a digit
+        # Search over lines until we find one starting with a digit or negative number
         while not header_found:
             line = f.readline()
             if line == "":  # last line of file reached
                 return None, None
             line = line.strip()
-            try:
-                int(line[0])
-                header_found = True
-            except ValueError:
-                header_row_count += 1
-            except IndexError:
+            # Check if the line starts with a digit or a negative number (e.g., -123)
+            if (line and (line[0].isdigit() or (line[0] == '-' and len(line) > 1 and line[1].isdigit()))):
+                try:
+                    # Optional: Try parsing the first token as float to confirm it's numeric
+                    first_token = line.split()[0] if ' ' in line else line.split(',')[0]
+                    float(first_token)
+                    header_found = True
+                except (ValueError, IndexError):
+                    header_row_count += 1
+            else:
                 header_row_count += 1
 
             # guard against infinite loop

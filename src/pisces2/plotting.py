@@ -17,7 +17,7 @@ import matplotlib.pyplot as plt
 from collections import defaultdict
 from typing import List
 from matplotlib.patches import Patch
-from .data_sets import rescale_spectrogram
+from .data_sets import rescale_spectrogram, MotionExtraction
 from matplotlib.colors import LinearSegmentedColormap
 
 # Set ggplot2 style and colorblind-friendly palette
@@ -1658,3 +1658,86 @@ def plot_data_alignment(
     plt.tight_layout()
     plt.savefig(os.path.join(fig_save_dir, f'{subject_id}_accel_psg.png'))
     plt.close()
+
+
+def get_wake_periods(y_true, output_time):
+    wake_mask = np.array(y_true) == WAKE_CLASS_LABEL
+    wake_mask = wake_mask.astype(bool)
+    # Find transitions: start when wake_mask goes from False to True, end when True to False
+    wake_starts_idx = np.where(np.diff(wake_mask.astype(int)) == 1)[0] + 1
+    wake_ends_idx = np.where(np.diff(wake_mask.astype(int)) == -1)[0] + 1
+    # If wake starts at the beginning
+    if wake_mask[0]:
+        wake_starts_idx = np.insert(wake_starts_idx, 0, 0)
+    # If wake ends at the last element
+    if wake_mask[-1]:
+        wake_ends_idx = np.append(wake_ends_idx, len(wake_mask) - 1)
+    # Ensure indices are within bounds
+    wake_starts_idx = wake_starts_idx[wake_starts_idx < len(output_time)]
+    wake_ends_idx = wake_ends_idx[wake_ends_idx < len(output_time)]
+    wake_starts = output_time[wake_starts_idx]
+    wake_ends = output_time[wake_ends_idx]
+    return wake_starts, wake_ends
+
+
+def plot_data_alignment_comparison(
+        input_time_original,
+        freq_sum_original,
+        output_time_original,
+        y_true_original,
+        input_time_aligned,
+        freq_sum_aligned,
+        output_time_aligned,
+        y_true_aligned,
+        binary_activity_original_time,
+        binary_activity_original,
+        binary_activity_aligned_time,
+        binary_activity_aligned,
+        subject_id: str,
+        best_shift_seconds: float,
+        fig_save_location: str,
+        show_fig: bool = False,
+        save_fig: bool = True
+):
+
+    plt.style.use("default")
+    n_plots = 2
+    fig, axs = plt.subplots(n_plots, 1, figsize=(25, n_plots * 5), sharex=True)
+
+    for ax in axs:
+        ax.tick_params(axis='both', which='major', labelsize=16)
+        ax.tick_params(axis='both', which='minor', labelsize=14)
+        ax.xaxis.label.set_size(18)
+        ax.yaxis.label.set_size(18)
+        ax.title.set_size(18)
+
+    # Original plot
+    axs[0].plot(input_time_original, freq_sum_original, label='Original Freq sum', color='blue')
+    axs[0].step(binary_activity_original_time, binary_activity_original * np.max(freq_sum_original), label='Original Activity', where='post', color='tab:red', alpha=0.5)
+    wake_starts, wake_ends = get_wake_periods(y_true_original, output_time_original)
+    for start, end in zip(wake_starts, wake_ends):
+        axs[0].axvspan(start, end, color='grey', alpha=0.3)
+    wake_patch = Patch(color='grey', alpha=0.3, label='Wake Periods')
+    axs[0].legend(handles=[wake_patch] + axs[0].get_legend_handles_labels()[0], loc='upper right')
+    axs[0].set_title(f'Original Data for Subject {subject_id}', fontsize=18)
+    axs[0].set_ylabel('Frequency Sum')
+    axs[0].set_xlabel('Time (hours)')
+
+    # Aligned plot
+    axs[1].plot(input_time_aligned, freq_sum_aligned, label='Aligned Freq sum', color='blue')
+    axs[1].step(binary_activity_aligned_time, binary_activity_aligned * np.max(freq_sum_aligned), label='Aligned Activity', where='post', color='tab:red', alpha=0.5)
+    wake_starts, wake_ends = get_wake_periods(y_true_aligned, output_time_aligned)
+    for start, end in zip(wake_starts, wake_ends):
+        axs[1].axvspan(start, end, color='grey', alpha=0.3)
+    wake_patch = Patch(color='grey', alpha=0.3, label='Wake Periods')
+    axs[1].legend(handles=[wake_patch] + axs[1].get_legend_handles_labels()[0], loc='upper right')
+    axs[1].set_title(f'Aligned Data for Subject {subject_id}, shift: {best_shift_seconds} seconds', fontsize=18)
+    axs[1].set_ylabel('Frequency Sum')
+    axs[1].set_xlabel('Time (hours)')
+
+    plt.tight_layout()
+
+    if show_fig:
+        plt.show()
+    if save_fig:
+        plt.savefig(f"{fig_save_location}/subject_{subject_id}_alignment_comparison.png", dpi=350)
