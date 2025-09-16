@@ -6,6 +6,7 @@ Automatically detects and retries incomplete trials from crashes.
 """
 
 import os
+from pathlib import Path
 import sys
 import time
 import psutil
@@ -18,7 +19,8 @@ from datetime import datetime
 TARGET_TRIALS = 500
 HPO_SCRIPT = "hyperparameter_optimization.py"
 DB_FILE = "sleep_hpo.db"
-OUTPUT_DIR = "/home/ftavella/arcascope/pisces2/paper_results/HPO"
+OUTPUT_DIR = Path(__file__).parent.parent / "paper_results" / "HPO"
+os.makedirs(OUTPUT_DIR, exist_ok=True)
 MAX_MEMORY_PERCENT = 95  # Restart if memory usage exceeds this
 MAX_CONSECUTIVE_FAILURES = 5
 RESTART_DELAY = 30  # seconds between restarts

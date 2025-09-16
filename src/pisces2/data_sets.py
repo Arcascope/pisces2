@@ -730,9 +730,6 @@ def compute_motion_rates(
     freq_sum -= np.median(freq_sum)
     freq_sum[freq_sum < 0] = 0  # Ensure non-negative
     freq_sum[freq_sum < np.percentile(freq_sum, 10)] = 0  # Remove low values
-    freq_sum = ndimage.gaussian_filter1d(
-        freq_sum, sigma=freq_sum_smoothing
-    )  # Smooth the frequency sum
 
     breathing_mask = (f_full >= breathing_range[0]) & (f_full <= breathing_range[1])
     hr_mask = (f_full >= hr_range[0]) & (f_full <= hr_range[1])
@@ -866,6 +863,7 @@ class MotionExtraction:
     psg_df: pd.DataFrame
     accel_df: pd.DataFrame
     jerk_spectrogram: np.ndarray | None = None
+    spectrogram_time: np.ndarray | None = None
 
 
 def extract_motion(
@@ -962,5 +960,6 @@ def extract_motion(
             "psg_df": num_class_resolved_psg,
             "accel_df": resampled_accelerometer_data,
             "jerk_spectrogram": results['p_full'] if return_specgram else None,
+            "spectrogram_time": results['t_spec'] if return_specgram else None,
         }
     )

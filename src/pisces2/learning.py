@@ -37,7 +37,7 @@ class MaskedMetrics:
         def class_accuracy(y_true, y_pred_logits):
             y_pred_prob = tf.nn.softmax(y_pred_logits, axis=-1)
             y_pred_class = tf.argmax(y_pred_prob, axis=-1)
-            mask = tf.not_equal(y_true, -1)
+            mask = tf.greater_equal(y_true, 0.0)
             mask = tf.cast(mask, tf.float32)
             y_true_class = tf.cast(tf.equal(y_true, class_idx), tf.float32)
             y_pred_class = tf.cast(tf.equal(y_pred_class, class_idx), tf.float32)
@@ -68,7 +68,7 @@ class MaskedMetrics:
             y_true = tf.reshape(y_true, tf.shape(y_pred_binary))
 
         # Create mask for valid labels (not -1)
-        mask = tf.not_equal(y_true, -1.0)
+        mask = tf.greater_equal(y_true, 0.0)
         mask = tf.cast(mask, tf.float32)
 
         # Apply mask
@@ -94,7 +94,7 @@ class MaskedMetrics:
             y_true = tf.cast(y_true, tf.float32)
             y_true = tf.reshape(y_true, tf.shape(y_pred_logits))
             gamma = MaskedMetrics.focal_gamma
-            mask = tf.not_equal(y_true, -1.0)
+            mask = tf.greater_equal(y_true, 0.0)
             mask = tf.cast(mask, tf.float32)
 
             y_true_clipped = tf.clip_by_value(y_true, 0.0, 1.0)
@@ -131,7 +131,7 @@ class MaskedMetrics:
             )
 
             # Create mask for valid labels (not -1)
-            mask = tf.cast(tf.not_equal(y_true_flat, -1), tf.float32)
+            mask = tf.cast(tf.greater_equal(y_true_flat, 0.0), tf.float32)
 
             # Replace -1 labels with 0 (will be masked out anyway)
             y_true_safe = tf.cast(y_true_flat, tf.int32)
@@ -335,7 +335,7 @@ class AdaptiveFocalLoss:
         y_pred_logits_flat = tf.reshape(y_pred_logits, [-1, self.num_classes])
 
         # Create mask for valid labels
-        mask = tf.cast(tf.not_equal(y_true_flat, -1), tf.float32)
+        mask = tf.cast(tf.greater_equal(y_true_flat, 0.0), tf.float32)
 
         # Get valid samples
         valid_indices = tf.where(mask > 0)[:, 0]
@@ -403,7 +403,7 @@ class AdaptiveFocalLoss:
         y_pred_logits_flat = tf.reshape(y_pred_logits, [-1, self.num_classes])
 
         # Create mask for valid labels
-        mask = tf.cast(tf.not_equal(y_true_flat, -1), tf.float32)
+        mask = tf.cast(tf.greater_equal(y_true_flat, 0), tf.float32)
 
         # Replace -1 labels with 0 (will be masked out)
         y_true_safe = tf.cast(y_true_flat, tf.int32)
@@ -607,7 +607,7 @@ def evaluate_predictions(
         y_pred_class = (y_pred_sleep > sleep_threshold).astype(int)
 
         # Filter out masked values
-        mask = y_test_flat != -1
+        mask = y_test_flat >= 0
         y_true_filtered = y_test_flat[mask]
         y_pred_filtered = y_pred_class[mask]
 
@@ -819,7 +819,7 @@ def prepare_io(
         pad_before_y = (max_y_len - y_seq.shape[0]) // 2
         pad_after_y = max_y_len - y_seq.shape[0] - pad_before_y
         y_seq_padded = np.pad(
-            y_seq, (pad_before_y, pad_after_y), mode="constant", constant_values=-1
+            y_seq, (pad_before_y, pad_after_y), mode="constant", constant_values=-2
         )
         big_y_inputs[i] = y_seq_padded.astype(np.int32)
 

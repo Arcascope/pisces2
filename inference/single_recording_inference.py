@@ -40,6 +40,23 @@ def load_model_spec(spec_path: str | Path) -> ModelSpec:
 
 NUM_CLASSES = 4
 
+def g_normalize(txyz_df: pd.DataFrame, g_value: float) -> pd.DataFrame:
+    """Normalize accelerometer data to units of g.
+    
+    This makes the gravitational acceleration equal to 1.0 in the data.
+    """
+    for col in [p2c.X_COL, p2c.Y_COL, p2c.Z_COL]:
+        txyz_df[col] = txyz_df[col] / g_value
+    return txyz_df
+
+def uniform_accel_columns(df: pd.DataFrame) -> pd.DataFrame:
+    df.columns = [p2c.TIMESTAMP_COL, p2c.X_COL, p2c.Y_COL, p2c.Z_COL]
+    return df
+
+def uniform_psg_columns(df: pd.DataFrame) -> pd.DataFrame:
+    df.columns = [p2c.TIMESTAMP_COL, p2c.PSG_COL]
+    return df
+
 def load_walch_csv(path: Path) -> pd.DataFrame:
     """Load a Walch-format PSG CSV file and map labels to standard classes."""
     data = pd.read_csv(path, sep=' ', header=None)
@@ -53,29 +70,62 @@ def load_arcawatch_csv(path: Path) -> pd.DataFrame:
 def load_walch_psg(path: Path) -> pd.DataFrame:
     """Load a Walch-format PSG CSV file and map labels to standard classes."""
     data = load_walch_csv(path)
-    data.columns = [p2c.TIMESTAMP_COL, p2c.PSG_COL]
+    data = uniform_psg_columns(data)
     return data
 
 def load_walch_accel(path: Path) -> pd.DataFrame:
     """Load a Walch-format accelerometer CSV file."""
     data = load_walch_csv(path)
-    data.columns = [p2c.TIMESTAMP_COL, p2c.X_COL, p2c.Y_COL, p2c.Z_COL]
+    data = uniform_accel_columns(data)
+    data = g_normalize(data, g_value=1.0)  # g=1.0 for Apple watch
     return data
 
 def load_arcawatch_accel(path: Path) -> pd.DataFrame:
     """Load an ArcaWatch-format accelerometer CSV file."""
     data = load_arcawatch_csv(path)
-    data.columns = [p2c.TIMESTAMP_COL, p2c.X_COL, p2c.Y_COL, p2c.Z_COL]
+    data = uniform_accel_columns(data)
     data[p2c.TIMESTAMP_COL] /= 1000  # convert ms to s
-    for xyz_col in [p2c.X_COL, p2c.Y_COL, p2c.Z_COL]:
-        data[xyz_col] = data[xyz_col] / 64.0  # convert to g
+    data = g_normalize(data, g_value=64.0)
     return data
 
 def load_arcawatch_psg(path: Path) -> pd.DataFrame:
     """Load an ArcaWatch-format PSG CSV file and map labels to standard classes."""
     data = load_arcawatch_csv(path)
-    data.columns = [p2c.TIMESTAMP_COL, p2c.PSG_COL]
+    data = uniform_psg_columns(data)
     return data
+
+def load_dreamt_psg(path: Path) -> pd.DataFrame:
+    data = pd.read_csv(path, sep=",", header=1)
+    data = uniform_psg_columns(data)
+    data = pds.map_psg_to_numeric_dreamt(data)
+    # dreamt PSG has a very high sampling rate, so downsample to 30s epochs
+    epoch_length = 30  # seconds
+    start_time = data[p2c.TIMESTAMP_COL].iloc[0]
+    end_time = data[p2c.TIMESTAMP_COL].iloc[-1]
+    epoch_times = np.arange(start_time, end_time, epoch_length)
+    epoch_labels = []
+    for t in epoch_times:
+        mask = (data[p2c.TIMESTAMP_COL] >= t) & (data[p2c.TIMESTAMP_COL] < t + epoch_length)
+        if np.any(mask):
+            # take the most frequent label in the epoch
+            labels, counts = np.unique(data.loc[mask, p2c.PSG_COL], return_counts=True)
+            most_frequent_label = labels[np.argmax(counts)]
+            epoch_labels.append(most_frequent_label)
+        else:
+            epoch_labels.append(-1)  # no data in this epoch
+    data = pd.DataFrame({
+        p2c.TIMESTAMP_COL: epoch_times,
+        p2c.PSG_COL: epoch_labels
+    })
+    return data
+
+def load_dreamt_acc(path: Path) -> pd.DataFrame:
+    data = pd.read_csv(path, sep=",", header=1)
+    data = uniform_accel_columns(data)
+    data = g_normalize(data, g_value=64.0)
+    data[p2c.TIMESTAMP_COL] -= 201.5625
+    return data
+
 
 def load_accel_and_psg(accel_path: str | Path, psg_path: str | Path | None,
                        format: str = "walch") -> Tuple[plearn.PreparedIO, plearn.MotionExtraction]:
@@ -86,6 +136,9 @@ def load_accel_and_psg(accel_path: str | Path, psg_path: str | Path | None,
     elif format == "arcawatch":
         accel_data = load_arcawatch_accel(accel_path)
         raw_psg_data = None if psg_path is None else load_arcawatch_psg(psg_path)
+    elif format == "dreamt":
+        accel_data = load_dreamt_acc(accel_path)
+        raw_psg_data = None if psg_path is None else load_dreamt_psg(psg_path)
     else:
         raise ValueError(f"Unknown format: {format}")
     
@@ -155,6 +208,7 @@ def plot_results(
     inputs_xy: plearn.PreparedIO,
     predicted_classes: np.ndarray,
     spectrogram: np.ndarray | None = None,
+    spectrogram_time: np.ndarray | None = None,
     predicted_proba: np.ndarray = None,
     save_path: str | Path | None = None,
 ):
@@ -163,6 +217,9 @@ def plot_results(
     X_in = inputs_xy.X[0]
     output_time_axis = np.arange(len(y_true)) * 30 / 3600  # in hours
     input_time_axis = np.linspace(0, output_time_axis[-1], X_in.shape[0])
+    #spectrogram_time[:X_in.shape[0]] / 3600 \
+        # if spectrogram_time is not None and spectrogram_time.shape[0] > X_in.shape[0] \
+        #     else np.linspace(0, output_time_axis[-1], X_in.shape[0])
     # Build a mosaic layout using simple string variables and a nested-list mosaic
     # Row 1: input signal spanning both columns
     # Row 2: true and predicted stages spanning both columns
@@ -185,6 +242,7 @@ def plot_results(
 
     fig, axes = plt.subplot_mosaic(mosaic, figsize=(18, 12))
 
+    ax_x = axes[x_in]
     if spectrogram is not None:
         ax_spec = axes[spec_ax]
         # Plot spectrogram
@@ -194,6 +252,7 @@ def plot_results(
             Sxx = spectrogram[0]  # take first channel if multiple
         else:
             raise ValueError("Spectrogram has invalid number of dimensions")
+        Sxx = Sxx[:, : X_in.shape[0]]  # Trim to match input length if necessary
         freq_bins = Sxx.shape[0]
         time_steps = Sxx.shape[1]
         # Compute log-power
@@ -205,8 +264,8 @@ def plot_results(
         true_times = output_time_axis[y_true >= 0]
         t0 = float(true_times[0])
         t1 = float(true_times[-1])
-        total_duration = float(output_time_axis[-1])
-        print(f"Estimated time duration: {t0} to {t1} ({t0 / total_duration:.2%} to {t1 / total_duration:.2%})")
+        total_duration = len(output_time_axis) * 30 / 3600  # in hours
+        print(f"Estimated time duration: {t0} to {t1} ({t0 / total_duration:.2%} to {t1 / total_duration:.2%}) of total {total_duration:.5} hours")
         # Guard against degenerate durations
         if total_duration <= 0 or t1 <= t0:
             left_pad = right_pad = 0
@@ -215,7 +274,7 @@ def plot_results(
             left_fraction = max(0.0, t0 / total_duration)
             right_fraction = max(0.0, (total_duration - t1) / total_duration)
             spec_fraction = (time_steps / (t1 - t0)) * total_duration
-            spec_total_time_steps = int(round(spec_fraction))
+            spec_total_time_steps = min(int(round(spec_fraction)), X_in.shape[0])
             print(f"Spectrogram time steps: {time_steps}, estimated total time steps: {spec_total_time_steps}")
             left_pad = int(round(left_fraction * spec_total_time_steps))
             right_pad = int(round(right_fraction * spec_total_time_steps))
@@ -227,7 +286,8 @@ def plot_results(
         big_logPS[:, left_pad : left_pad + time_steps] = logPS_norm
 
         # Create edge grids so the mesh spans 0..output_time_axis[-1]
-        t_edges = np.linspace(0.0, output_time_axis[-1], new_time_steps + 1)
+        t_edges = np.linspace(
+            input_time_axis[0], input_time_axis[-1], new_time_steps + 1)
         f_edges = np.linspace(0.0, END_HZ / 2, freq_bins + 1)
 
         # Draw mesh using the big padded spectrogram
@@ -235,8 +295,17 @@ def plot_results(
                                  vmin=vmin, vmax=vmax)
         ax_spec.set_ylabel('Frequency (Hz)')
         ax_spec.set_title('Accelerometer Spectrogram')
-        ax_spec.set_xlim(0.0, output_time_axis[-1])
+        ax_spec.set_xlim(input_time_axis[0], input_time_axis[-1])
         ax_spec.set_facecolor('white')
+        hand_sum = np.sum(big_logPS, axis=0)
+        hand_sum -= np.median(hand_sum)
+        hand_sum /= np.max(np.abs(hand_sum)) + 1e-10
+        hand_sum *= 20
+        print(f"X IN SHAPE: {X_in.shape[0]}")
+        total_trim = len(hand_sum) - len(input_time_axis)
+        if total_trim > 0:
+            hand_sum = hand_sum[total_trim // 2 : -(total_trim - total_trim // 2)]
+        ax_x.plot(input_time_axis, hand_sum, label="Mean Spectrum", color="blue", alpha=0.3)
         # Inset the colorbar inside the spectrogram axis so it behaves like a legend
         try:
             cax = inset_axes(ax_spec, width="3%", height="40%", loc='upper right',
@@ -248,11 +317,10 @@ def plot_results(
             fig.colorbar(pcm, ax=ax_spec, label='Intensity')
 
     # Input accelerometer plot (spans top row)
-    ax_x = axes[x_in]
     ax_x.plot(input_time_axis, X_in[:, 0], label="activity", color="black")
     ax_x.set_ylabel("Activity")
     ax_x.set_title("Input Accelerometer Data")
-    ax_x.set_xlim(0, output_time_axis[-1])
+    ax_x.set_xlim(input_time_axis[0], input_time_axis[-1])
     ax_x.legend()
     ax_x.grid(True)
 
@@ -351,7 +419,7 @@ def main():
     parser.add_argument("--psg_path", type=str, default=None, help="Path to the PSG data file (CSV format). Optional.")
     parser.add_argument("--model_spec", type=str, required=True, help="Path to the model specification JSON file.")
     parser.add_argument("--output_plot", type=str, default=None, help="Path to save the output plot. If not provided, the plot will be shown.")
-    parser.add_argument("--format", type=str, choices=["walch", "arcawatch"], default="walch", help="Format of the input CSV files.")
+    parser.add_argument("--format", type=str, choices=["walch", "arcawatch", "dreamt"], default="walch", help="Format of the input CSV files.")
     parser.add_argument("--threshold", "-t", action="store_true", help="If you want to use the configured threshold for wake/sleep separation, or a simple argmax.")
     
     args = parser.parse_args()
@@ -364,7 +432,8 @@ def main():
         predicted_classes=predicted_classes,
         predicted_proba=predicted_proba,
         save_path=args.output_plot,
-        spectrogram=motion_ex.jerk_spectrogram)
+        spectrogram=motion_ex.jerk_spectrogram,
+        spectrogram_time=motion_ex.spectrogram_time)
 
 if __name__ == "__main__":
     main()

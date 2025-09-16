@@ -77,10 +77,10 @@ FILES_TO_DELETE = [
 BYTES_PER_MB = 1024 * 1024
 RUN_ON = "GPU"
 MEMORY_PERCENT_THRESHOLD = 90  # Percent of system memory usage to trigger safety skip
-MAX_MEMORY_GB = 22  # Max GPU memory to allocate in GB
-MAX_PARAMS = 200_000 
-MAX_FEATURES = 85  
-MAX_ATTENTION_DIM = 256
+MAX_MEMORY_GB = 28  # Max GPU memory to allocate in GB
+MAX_PARAMS = 500_000 
+MAX_FEATURES = 170
+MAX_ATTENTION_DIM = 512 # (total features) * (num heads)
 
 HPO_TRIALS_OVERRIDE = os.environ.get('HPO_TRIALS_OVERRIDE')
 if HPO_TRIALS_OVERRIDE:
@@ -517,6 +517,8 @@ class HPOClassifier:
             kernel_regularizer=cls._regularizer(),
         )(pre_output)
 
+        output = keras.layers.MaxPooling1D(pool_size=2, strides=2)(output)
+
         model = keras.Model(inputs=main_input, outputs=output, name=name)
 
         return model
@@ -745,7 +747,7 @@ def get_class_accuracy(class_idx, class_name=None):
     def class_accuracy(y_true, y_pred_logits):
         y_pred_prob = tf.nn.softmax(y_pred_logits, axis=-1)
         y_pred_class = tf.argmax(y_pred_prob, axis=-1)
-        mask = tf.not_equal(y_true, -1)
+        mask = tf.greater_equal(y_true, 0)
         mask = tf.cast(mask, tf.float32)
         y_true_class = tf.cast(tf.equal(y_true, class_idx), tf.float32)
         y_pred_class = tf.cast(tf.equal(y_pred_class, class_idx), tf.float32)
@@ -776,7 +778,7 @@ def masked_accuracy(y_true, y_pred_logits):
         y_true = tf.reshape(y_true, tf.shape(y_pred_binary))
 
     # Create mask for valid labels (not -1)
-    mask = tf.not_equal(y_true, -1.0)
+    mask = tf.greater_equal(y_true, 0.0)
     mask = tf.cast(mask, tf.float32)
 
     # Apply mask
@@ -802,7 +804,7 @@ def masked_focal_loss(y_true, y_pred_logits, num_classes=NUM_CLASSES, focal_gamm
         y_true = tf.cast(y_true, tf.float32)
         y_true = tf.reshape(y_true, tf.shape(y_pred_logits))
         gamma = focal_gamma
-        mask = tf.not_equal(y_true, -1.0)
+        mask = tf.greater_equal(y_true, 0.0)
         mask = tf.cast(mask, tf.float32)
 
         y_true_clipped = tf.clip_by_value(y_true, 0.0, 1.0)
@@ -835,7 +837,7 @@ def masked_focal_loss(y_true, y_pred_logits, num_classes=NUM_CLASSES, focal_gamm
         y_true_flat = tf.reshape(y_true, [-1])
         y_pred_logits_flat = tf.reshape(y_pred_logits, [-1, num_classes])
 
-        mask = tf.cast(tf.not_equal(y_true_flat, -1), tf.float32)
+        mask = tf.cast(tf.greater_equal(y_true_flat, 0), tf.float32)
         y_true_safe = tf.cast(y_true_flat, tf.int32)
         y_true_safe = tf.clip_by_value(y_true_safe, 0, num_classes - 1)
 
@@ -1056,6 +1058,11 @@ def objective(trial, big_X_inputs, big_y_inputs, subject_ids):
                 sys.stdout = sys.__stdout__
             
             try:
+                print(f"X SHAPE: {X_train.shape}")
+                print(f"y SHAPE: {y_train.shape}")
+                print(f"val X SHAPE: {X_val.shape}")
+                print(f"val y SHAPE: {y_val.shape}")
+
                 history = model.fit(
                     X_train,
                     y_train,

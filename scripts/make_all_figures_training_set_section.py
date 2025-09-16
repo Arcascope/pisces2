@@ -29,8 +29,8 @@ from pisces2.stats import quick_ci95
 pisces_root = Path(__file__).parent.parent
 results_base_dir = pisces_root / "paper_results"
 results_dir = results_base_dir 
-loo_results_dir = results_dir/ "LOO-&"
-l3o_results_dir = results_dir / "L3O-&"
+loo_results_dir = results_dir/ "LOO-HPO"
+l3o_results_dir = results_dir / "L3O-HPO"
 clinical_data_dir = pisces_root / "data" / "hf_raw" 
 
 
@@ -50,11 +50,11 @@ def plot_roc_curves(
     legend_pretty_names: Callable[[str], str],
     legend_color_map: Dict[str, str],
     legend_style_map: Dict[str, str], 
-    add_legend: bool = True,
     axis: plt.Axes = None,
     mean_curves_only: bool = False,
     add_ci_shading: bool = True,
     average: str = "mean",
+    average_axis: str = "y",
 ):
     """
     Plot ROC curves for multiple test splits with average curve per dataset.
@@ -69,6 +69,16 @@ def plot_roc_curves(
         Figure size (width, height)
     title : str
         Plot title
+    axis : plt.Axes, optional
+        Matplotlib axis to plot on. If None, a new figure and axis are created.
+    mean_curves_only : bool
+        If True, only plot the mean ROC curves per dataset, not individual curves.
+    add_ci_shading : bool
+        If True, add shading for standard deviation around mean curves.
+    average : str
+        Method to average curves: 'mean' or 'median'
+    average_axis : str
+        Axis along which to average: 'x' or 'y'. Default is 'y', which averages TPR at common FPR points.
 
     Returns:
     --------
@@ -101,18 +111,24 @@ def plot_roc_curves(
     dataset_colors = [legend_color_map.get(ds, "#333333") for ds in dataset_curves.keys()]
 
     # Common threshold points for interpolation (for averaging)
-    common_fpr = np.linspace(0, 1, 1001)
-    mean_tprs = np.zeros((len(dataset_curves), common_fpr.shape[0]))
+    # _prs = _tprs or _fprs depending on average_axis
+    common_pr = np.linspace(0, 1, 1001)
+    mean_prs = np.zeros((len(dataset_curves), common_pr.shape[0]))
     colors_used = []
     data_set_curve_list = list(dataset_curves.items())
     data_set_curve_list = sorted(data_set_curve_list, key=lambda x: x[0])[::-1]
+
+    def interp(tpr, fpr):
+        y = tpr if average_axis == "y" else fpr
+        x = fpr if average_axis == "y" else tpr
+        return np.interp(common_pr, x, y)
 
     # Process each dataset
     for dataset_idx, (dataset, curves) in enumerate(data_set_curve_list):
         n_curves = len(curves)
         dataset_color = legend_color_map[dataset]
-        interpolated_tprs = np.zeros((n_curves, common_fpr.shape[0]))
-        interpolated_thresholds = np.zeros((n_curves, common_fpr.shape[0]))
+        interpolated_prs = np.zeros((n_curves, common_pr.shape[0]))
+        interpolated_thresholds = np.zeros((n_curves, common_pr.shape[0]))
         training_thresholds = np.full(n_curves, np.nan)
         aucs = []
 
@@ -126,7 +142,7 @@ def plot_roc_curves(
 
 
             # Calculate AUC
-            auc = np.trapz(tpr, fpr)
+            auc = scipy.integrate.trapezoid(tpr, fpr)
             aucs.append(auc)
 
             # # Interpolate TPR at common FPR points for averaging
@@ -137,11 +153,11 @@ def plot_roc_curves(
             # tpr[-1] = 1
 
             # Create interpolation function
-            interpolated_tpr = np.interp(common_fpr, fpr, tpr)
-            interpolated_tpr[0] = 0
-            interpolated_tprs[i] = interpolated_tpr
+            interpolated_pr = interp(fpr=fpr, tpr=tpr)
+            interpolated_threshold = interp(fpr=fpr, tpr=tpr)
+            interpolated_pr[0] = 0
+            interpolated_prs[i] = interpolated_pr
 
-            interpolated_threshold = np.interp(common_fpr, fpr, thresholds)
             interpolated_thresholds[i] = interpolated_threshold
 
             # Plot individual curve with lighter version of dataset color
@@ -158,21 +174,22 @@ def plot_roc_curves(
 
 
         # Calculate and plot average ROC curve for this dataset
-        mean_tpr: np.ndarray
+        mean_pr: np.ndarray
         mean_fpr: np.ndarray
-        if len(interpolated_tprs) > 1:
+        if len(interpolated_prs) > 1:
             avg_func = np.mean if average == "mean" else np.median
-            mean_tpr = avg_func(interpolated_tprs, axis=0)
-            mean_fpr = common_fpr
-            mean_tprs[dataset_idx] = mean_tpr
-            std_tpr = np.std(interpolated_tprs, axis=0)
-            mean_auc = scipy.integrate.trapezoid(mean_tpr, mean_fpr)
+            mean_pr = avg_func(interpolated_prs, axis=0)
+            mean_y = mean_pr if average_axis == "y" else common_pr
+            mean_x = common_pr if average_axis == "y" else mean_pr
+            mean_prs[dataset_idx] = mean_pr
+            std_tpr = np.std(interpolated_prs, axis=0)
+            mean_auc = scipy.integrate.trapezoid(mean_y, mean_x)
             ci = quick_ci95(aucs)
 
             # Plot mean curve for this dataset
             ax.plot(
-                mean_fpr,
-                mean_tpr,
+                mean_x,
+                mean_y,
                 color=dataset_color,
                 linewidth=3,
                 ls=legend_style_map.get(dataset, "-"),
@@ -189,10 +206,10 @@ def plot_roc_curves(
                     alpha=0.15,
                     color=dataset_color,
                 )
-        elif len(interpolated_tprs) == 1:
+        elif len(interpolated_prs) == 1:
             # Single curve for this dataset
-            mean_tpr = interpolated_tprs[0]
-            mean_fpr = common_fpr
+            mean_tpr = interpolated_prs[0]
+            mean_fpr = common_pr
             mean_auc = aucs[0]
             ax.plot(
                 mean_fpr,
@@ -231,28 +248,28 @@ def plot_roc_curves(
     # plt.tight_layout(rect=[0, 0, 0.75, 1])  # Tight layout only applies to the plot area (left 75%)
     
     fig2, ax2 = plt.subplots(figsize=(10, 8))
-    auc_diffs = np.diff(mean_tprs, axis=0)
-    auc_deltas = np.trapz(auc_diffs, common_fpr, axis=1)  # Calculate AUC delta
+    auc_diffs = np.diff(mean_prs, axis=0)
+    auc_deltas = np.trapz(auc_diffs, common_pr, axis=1)  # Calculate AUC delta
     curve_keys = list(map(lambda s: s.split(' ')[0], dataset_curves.keys()))
     for i in range(auc_diffs.shape[0]):
         dataset_color = dataset_colors[(i+1) % len(dataset_colors)]
         auc_diffs_pos = np.clip(auc_diffs[i], 0, None)
-        auc_area_pos = np.trapz(auc_diffs_pos, common_fpr)
+        auc_area_pos = np.trapz(auc_diffs_pos, common_pr)
         auc_diffs_neg = np.clip(auc_diffs[i], None, 0)
-        auc_area_neg = -np.trapz(auc_diffs_neg, common_fpr)
+        auc_area_neg = -np.trapz(auc_diffs_neg, common_pr)
         ax2.fill_between(
-            common_fpr,
+            common_pr,
             auc_diffs_pos,
             color='green',
             alpha=0.15,
         )
         ax2.fill_between(
-            common_fpr,
+            common_pr,
             auc_diffs_neg,
             color='red',
             alpha=0.15,
         )
-        ax2.plot(common_fpr,
+        ax2.plot(common_pr,
                  auc_diffs[i],
                  c=dataset_color,
                  alpha=0.7,
@@ -543,7 +560,7 @@ def make_figure_1():
         ax=ax[loo_wake],
         cut=0,
         fill=False,
-        split=True
+        split=True, inner="quart"
     ) 
     # ax[loo_wake].yaxis.set_label_position("right")
     ax[loo_wake].yaxis.set_ticks_position("right")
@@ -561,7 +578,7 @@ def make_figure_1():
         ax=ax[loo_sleep],
         cut=0,
         fill=False,
-        split=True
+        split=True, inner="quart"
     )
     ax[loo_sleep].axhline(y=0.95, ls=":", c="black")
     ax[loo_sleep].set_ylim(0, 1)
@@ -576,7 +593,7 @@ def make_figure_1():
         width=0.5,
         ax=ax[l3o_wake],
         cut=0,
-        fill=False,
+        fill=False, inner="quart"
     )
     ax[l3o_wake].set_ylim(0, 1)
     ax[l3o_wake].set_xlabel("Number of Clinical Subjects Added to Training Set")
@@ -594,13 +611,13 @@ def make_figure_1():
         cut=0,
         fill=False,
         order=[ndiag_str, "Mild", "Moderate", "Severe"],
-        split=True
+        split=True, inner="quart"
     )
     ax[loo_diagnosis].set_ylim(0, 1)
 
     def legend_name_mapper(s: str) -> str:
         train_part = ""
-        if s.startswith("Tr: Healthy Only"):
+        if s.startswith("Tr: Healthy"):
             train_part = "Tr: Healthy"
         else:
             train_part = "Tr: Mix"
@@ -622,7 +639,7 @@ def make_figure_1():
     styles = ["-", ":"]
     # apply style based on if clinical was included
     styles = {
-        legend_name_mapper(key): styles[int("Only" in key)]
+        legend_name_mapper(key): styles[int("Mix" not in key)]
         for i, key in enumerate(
             np.unique(df_bundle.loo['roc_legend_key']))
     }
@@ -633,7 +650,8 @@ def make_figure_1():
                     legend_style_map=styles,
                     mean_curves_only=True,
                     add_ci_shading=False,
-                    average="median")
+                    average="mean",
+                    average_axis="x")
 
     ax[loo_sleep].set_ylabel("Sleep Accuracy")
     ax[l3o_wake].set_ylabel("Wake Accuracy")
