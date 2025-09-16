@@ -17,3 +17,5 @@ launch_experiment.sh
 **/config.json
 .venv
 .venv_ssh
+paper_results/HPO/
+paper_results/HPO_overall_accuracy
