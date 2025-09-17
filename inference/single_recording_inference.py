@@ -57,32 +57,46 @@ def uniform_psg_columns(df: pd.DataFrame) -> pd.DataFrame:
     df.columns = [p2c.TIMESTAMP_COL, p2c.PSG_COL]
     return df
 
-def load_walch_csv(path: Path) -> pd.DataFrame:
+def load_space_sep_csv(path: Path) -> pd.DataFrame:
     """Load a Walch-format PSG CSV file and map labels to standard classes."""
     data = pd.read_csv(path, sep=' ', header=None)
     return data 
 
-def load_arcawatch_csv(path: Path) -> pd.DataFrame:
+def load_comma_sep_csv(path: Path) -> pd.DataFrame:
     """Load an ArcaWatch-format PSG CSV file and map labels to standard classes."""
     data = pd.read_csv(path, sep=',')
     return data
 
 def load_walch_psg(path: Path) -> pd.DataFrame:
     """Load a Walch-format PSG CSV file and map labels to standard classes."""
-    data = load_walch_csv(path)
+    data = load_space_sep_csv(path)
     data = uniform_psg_columns(data)
     return data
 
 def load_walch_accel(path: Path) -> pd.DataFrame:
     """Load a Walch-format accelerometer CSV file."""
-    data = load_walch_csv(path)
+    data = load_space_sep_csv(path)
     data = uniform_accel_columns(data)
     data = g_normalize(data, g_value=1.0)  # g=1.0 for Apple watch
     return data
 
+def load_hf_accel(path: Path) -> pd.DataFrame:
+    """Load a HF-format accelerometer CSV file."""
+    data = load_comma_sep_csv(path)
+    data = uniform_accel_columns(data)
+    data = g_normalize(data, g_value=1.0)  # g=64.0 for HF
+    return data
+
+def load_hf_psg(path: Path) -> pd.DataFrame:
+    """Load a HF-format PSG CSV file and map labels to standard classes."""
+    data = load_comma_sep_csv(path)
+    data = uniform_psg_columns(data)
+    data = pds.map_psg_to_numeric_hf_disordered(data)
+    return data
+
 def load_arcawatch_accel(path: Path) -> pd.DataFrame:
     """Load an ArcaWatch-format accelerometer CSV file."""
-    data = load_arcawatch_csv(path)
+    data = load_comma_sep_csv(path)
     data = uniform_accel_columns(data)
     data[p2c.TIMESTAMP_COL] /= 1000  # convert ms to s
     data = g_normalize(data, g_value=64.0)
@@ -90,7 +104,7 @@ def load_arcawatch_accel(path: Path) -> pd.DataFrame:
 
 def load_arcawatch_psg(path: Path) -> pd.DataFrame:
     """Load an ArcaWatch-format PSG CSV file and map labels to standard classes."""
-    data = load_arcawatch_csv(path)
+    data = load_comma_sep_csv(path)
     data = uniform_psg_columns(data)
     return data
 
@@ -102,7 +116,7 @@ def load_dreamt_psg(path: Path) -> pd.DataFrame:
     epoch_length = 30  # seconds
     start_time = data[p2c.TIMESTAMP_COL].iloc[0]
     end_time = data[p2c.TIMESTAMP_COL].iloc[-1]
-    epoch_times = np.arange(start_time, end_time, epoch_length)
+    epoch_times = np.arange(start_time, end_time+epoch_length, epoch_length)
     epoch_labels = []
     for t in epoch_times:
         mask = (data[p2c.TIMESTAMP_COL] >= t) & (data[p2c.TIMESTAMP_COL] < t + epoch_length)
@@ -139,6 +153,9 @@ def load_accel_and_psg(accel_path: str | Path, psg_path: str | Path | None,
     elif format == "dreamt":
         accel_data = load_dreamt_acc(accel_path)
         raw_psg_data = None if psg_path is None else load_dreamt_psg(psg_path)
+    elif format == "hf":
+        accel_data = load_hf_accel(accel_path)
+        raw_psg_data = None if psg_path is None else load_hf_psg(psg_path)
     else:
         raise ValueError(f"Unknown format: {format}")
     
@@ -213,10 +230,32 @@ def plot_results(
     save_path: str | Path | None = None,
 ):
     """Plot the results of the inference."""
+    time_in = inputs_xy.time
+    time_out = time_in[::2]  # assuming 30s epochs from 15s input steps
     y_true = inputs_xy.y[0]
     X_in = inputs_xy.X[0]
-    output_time_axis = np.arange(len(y_true)) * 30 / 3600  # in hours
-    input_time_axis = np.linspace(0, output_time_axis[-1], X_in.shape[0])
+
+
+    valid_time_select = y_true >= -1
+    y_true = y_true[valid_time_select]
+    predicted_classes = predicted_classes[valid_time_select]
+    if predicted_proba is not None:
+        predicted_proba = predicted_proba[valid_time_select]
+    output_time_axis = time_out[valid_time_select]
+
+    valid_input_time = np.repeat(valid_time_select, 2)
+    input_time_axis = time_in[valid_input_time]
+    print(f"Input times start like: {input_time_axis[:5]}")
+    X_in = X_in[valid_input_time]
+
+    assert len(output_time_axis) == len(y_true)
+    assert len(input_time_axis) == len(X_in)
+    assert len(input_time_axis) == 2 * len(output_time_axis)
+
+
+    # output_time_axis = np.arange(len(y_true)) * 30 / 3600  # in hours
+    # # input_time_axis = np.linspace(0, output_time_axis[-1], X_in.shape[0])
+    # input_time_axis = np.arange(X_in.shape[0]) * (15 / 3600)
     #spectrogram_time[:X_in.shape[0]] / 3600 \
         # if spectrogram_time is not None and spectrogram_time.shape[0] > X_in.shape[0] \
         #     else np.linspace(0, output_time_axis[-1], X_in.shape[0])
@@ -243,6 +282,7 @@ def plot_results(
     fig, axes = plt.subplot_mosaic(mosaic, figsize=(18, 12))
 
     ax_x = axes[x_in]
+    ax_y = axes[y_out]
     if spectrogram is not None:
         ax_spec = axes[spec_ax]
         # Plot spectrogram
@@ -252,42 +292,43 @@ def plot_results(
             Sxx = spectrogram[0]  # take first channel if multiple
         else:
             raise ValueError("Spectrogram has invalid number of dimensions")
-        Sxx = Sxx[:, : X_in.shape[0]]  # Trim to match input length if necessary
+        Sxx = Sxx[:, :X_in.shape[0]]  # Trim to match input length if necessary
+        print(f"Sxx shape: {Sxx.shape}")
         freq_bins = Sxx.shape[0]
-        time_steps = Sxx.shape[1]
+        # time_steps = Sxx.shape[1]
         # Compute log-power
         logPS_norm = 10 * np.log10(Sxx + 1e-10)
         vmin = np.percentile(logPS_norm, 25)
         vmax = np.percentile(logPS_norm, 99)
 
-        # true_times correspond to where the spectrogram actually sits in the full recording
-        true_times = output_time_axis[y_true >= 0]
-        t0 = float(true_times[0])
-        t1 = float(true_times[-1])
-        total_duration = len(output_time_axis) * 30 / 3600  # in hours
-        print(f"Estimated time duration: {t0} to {t1} ({t0 / total_duration:.2%} to {t1 / total_duration:.2%}) of total {total_duration:.5} hours")
-        # Guard against degenerate durations
-        if total_duration <= 0 or t1 <= t0:
-            left_pad = right_pad = 0
-        else:
-            # Estimate padding in spectrogram time steps proportional to the empty regions
-            left_fraction = max(0.0, t0 / total_duration)
-            right_fraction = max(0.0, (total_duration - t1) / total_duration)
-            spec_fraction = (time_steps / (t1 - t0)) * total_duration
-            spec_total_time_steps = min(int(round(spec_fraction)), X_in.shape[0])
-            print(f"Spectrogram time steps: {time_steps}, estimated total time steps: {spec_total_time_steps}")
-            left_pad = int(round(left_fraction * spec_total_time_steps))
-            right_pad = int(round(right_fraction * spec_total_time_steps))
-            print(f"Padding spectrogram with {left_pad} left and {right_pad} right time steps ({left_fraction:.2%} and {1 - right_fraction:.2%} of total)")
+        # # true_times correspond to where the spectrogram actually sits in the full recording
+        # true_times = output_time_axis[y_true >= 0]
+        # t0 = float(true_times[0])
+        # t1 = float(true_times[-1]) + 15 / 3600
+        # total_duration = len(output_time_axis) * 30 / 3600  # in hours
+        # print(f"Estimated time duration: {t0} to {t1} ({t0 / total_duration:.2%} to {t1 / total_duration:.2%}) of total {total_duration:.5} hours")
+        # # Guard against degenerate durations
+        # if total_duration <= 0 or t1 <= t0:
+        #     left_pad = right_pad = 0
+        # else:
+        #     # Estimate padding in spectrogram time steps proportional to the empty regions
+        #     left_fraction = max(0.0, t0 / total_duration)
+        #     right_fraction = max(0.0, (total_duration - t1) / total_duration)
+        #     spec_fraction = (time_steps / (t1 - t0)) * total_duration
+        #     spec_total_time_steps = min(int(round(spec_fraction)), X_in.shape[0])
+        #     print(f"Spectrogram time steps: {time_steps}, estimated total time steps: {spec_total_time_steps}")
+        #     left_pad = int(round(left_fraction * spec_total_time_steps))
+        #     right_pad = int(round(right_fraction * spec_total_time_steps))
+        #     print(f"Padding spectrogram with {left_pad} left and {right_pad} right time steps ({left_fraction:.2%} and {1 - right_fraction:.2%} of total)")
 
-        # Build a larger spectrogram with zeros and insert the real data in the middle
-        new_time_steps = time_steps + left_pad + right_pad
-        big_logPS = np.zeros((freq_bins, new_time_steps), dtype=logPS_norm.dtype)
-        big_logPS[:, left_pad : left_pad + time_steps] = logPS_norm
+        # # Build a larger spectrogram with zeros and insert the real data in the middle
+        # new_time_steps = time_steps + left_pad + right_pad
+        big_logPS = logPS_norm # np.zeros((freq_bins, time_steps), dtype=logPS_norm.dtype)
+        # big_logPS[:, left_pad : left_pad + time_steps] = logPS_norm
 
         # Create edge grids so the mesh spans 0..output_time_axis[-1]
-        t_edges = np.linspace(
-            input_time_axis[0], input_time_axis[-1], new_time_steps + 1)
+        input_time_diff = input_time_axis[1] - input_time_axis[0] if len(input_time_axis) > 1 else 15 / 3600
+        t_edges = np.linspace(input_time_axis[0], input_time_axis[-1] + input_time_diff, big_logPS.shape[1] + 1)
         f_edges = np.linspace(0.0, END_HZ / 2, freq_bins + 1)
 
         # Draw mesh using the big padded spectrogram
@@ -300,12 +341,13 @@ def plot_results(
         hand_sum = np.sum(big_logPS, axis=0)
         hand_sum -= np.median(hand_sum)
         hand_sum /= np.max(np.abs(hand_sum)) + 1e-10
+        hand_sum[hand_sum < 0] = 0
         hand_sum *= 20
-        print(f"X IN SHAPE: {X_in.shape[0]}")
-        total_trim = len(hand_sum) - len(input_time_axis)
-        if total_trim > 0:
-            hand_sum = hand_sum[total_trim // 2 : -(total_trim - total_trim // 2)]
-        ax_x.plot(input_time_axis, hand_sum, label="Mean Spectrum", color="blue", alpha=0.3)
+
+        print(f"X IN SHAPE: {X_in.shape}, specgram shape: {Sxx.shape}, hand sum shape: {hand_sum.shape}, input time shape: {input_time_axis.shape}")
+        ax_x.plot(input_time_axis, hand_sum, label="2nd Sum of Spectrum", color="blue", alpha=0.3)
+        # ax_y.plot(input_time_axis, 1 - (hand_sum / hand_sum.max()), label="2nd Sum of Spectrum", color="blue")
+        ax_spec.plot(input_time_axis, hand_sum, label="2nd Sum of Spectrum", color="blue")
         # Inset the colorbar inside the spectrogram axis so it behaves like a legend
         try:
             cax = inset_axes(ax_spec, width="3%", height="40%", loc='upper right',
@@ -326,10 +368,8 @@ def plot_results(
 
     # True vs Predicted stages (spans middle row)
 
-    drop_mask = y_true >= 0
-    ax_y = axes[y_out]
     ax_y.plot(output_time_axis, y_true, label="True PSG", drawstyle="steps-post")
-    ax_y.plot(output_time_axis[drop_mask], predicted_classes[drop_mask], label="Predicted Sleep Stages", drawstyle="steps-post", alpha=0.7)
+    # ax_y.plot(output_time_axis, predicted_classes, label="Predicted Sleep Stages", drawstyle="steps-post", alpha=0.7)
     # if predicted_proba is not None:
     #     # show soft probabilities as faint lines stacked slightly for visibility
     #     for i in range(predicted_proba.shape[1]):
@@ -343,7 +383,7 @@ def plot_results(
     ax_y.set_xlabel("Time (hours)")
     ax_y.set_ylabel("Sleep Stage")
     ax_y.set_title("Sleep Stage Prediction")
-    ax_y.legend(loc="upper right")
+    # ax_y.legend(loc="upper right")
     ax_y.grid(True)
     ax_y.set_xlim(0, output_time_axis[-1])
 
@@ -363,10 +403,10 @@ def plot_results(
     ax_roc = axes[wake_sleep_roc]
     if predicted_proba is not None:
         # Define positive = sleep (non-wake classes)
-        y_sleep = (y_true[drop_mask] != 0).astype(int)
+        y_sleep = (y_true != 0).astype(int)
         # Score: probability of being sleep = 1 - P(wake)
         if predicted_proba.ndim == 2:
-            p_wake = predicted_proba[drop_mask, 0]
+            p_wake = predicted_proba[:, 0]
             score = 1.0 - p_wake
         else:
             score = None
@@ -390,8 +430,8 @@ def plot_results(
     # Bottom-right: Stage distribution bar chart (true vs predicted)
     ax_bar = axes[stage_bar]
     # Ensure class order is 0..NUM_CLASSES-1
-    counts_true = np.bincount(y_true[y_true >= 0], minlength=NUM_CLASSES)
-    counts_pred = np.bincount(predicted_classes[y_true >= 0], minlength=NUM_CLASSES)
+    counts_true = np.bincount(y_true, minlength=NUM_CLASSES)
+    counts_pred = np.bincount(predicted_classes, minlength=NUM_CLASSES)
     ind = np.arange(NUM_CLASSES)
     width = 0.35
     ax_bar.bar(ind - width / 2, counts_true, width, label="True")
@@ -419,7 +459,7 @@ def main():
     parser.add_argument("--psg_path", type=str, default=None, help="Path to the PSG data file (CSV format). Optional.")
     parser.add_argument("--model_spec", type=str, required=True, help="Path to the model specification JSON file.")
     parser.add_argument("--output_plot", type=str, default=None, help="Path to save the output plot. If not provided, the plot will be shown.")
-    parser.add_argument("--format", type=str, choices=["walch", "arcawatch", "dreamt"], default="walch", help="Format of the input CSV files.")
+    parser.add_argument("--format", type=str, choices=["walch", "arcawatch", "dreamt", "hf"], default="walch", help="Format of the input CSV files.")
     parser.add_argument("--threshold", "-t", action="store_true", help="If you want to use the configured threshold for wake/sleep separation, or a simple argmax.")
     
     args = parser.parse_args()

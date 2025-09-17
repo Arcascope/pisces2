@@ -1,0 +1,25 @@
+{
+    "training_sets": [
+        "hf_raw"
+    ],
+    "testing_sets": [
+        "walch_et_al",
+        "hf_raw"
+    ],
+    "experiment_flag": "every_ms",
+    "leave_k_out": null,
+    "k_new": null,
+    "roc_legend": "Tr: Mix",
+    "run_extn": "LOO-every_ms",
+    "params": {
+        "base_filters": 8,
+        "filters_multiplier": 2,
+        "num_heads": 2,
+        "kernel_width": 76,
+        "base_dilation": 3,
+        "dilation_multiplier": 2,
+        "l1reg": 8.05398769437514e-06,
+        "initial_lr": 0.0062476904033137,
+        "weight_decay": 0.0048384357997628
+    }
+}

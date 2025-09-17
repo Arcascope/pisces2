@@ -19,7 +19,7 @@ from datetime import datetime
 TARGET_TRIALS = 500
 HPO_SCRIPT = "hyperparameter_optimization.py"
 DB_FILE = "sleep_hpo.db"
-OUTPUT_DIR = Path(__file__).parent.parent / "paper_results" / "HPO"
+OUTPUT_DIR = Path(__file__).parent.parent / "paper_results" / "HPO-auc"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 MAX_MEMORY_PERCENT = 95  # Restart if memory usage exceeds this
 MAX_CONSECUTIVE_FAILURES = 5

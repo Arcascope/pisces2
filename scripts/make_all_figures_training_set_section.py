@@ -29,8 +29,9 @@ from pisces2.stats import quick_ci95
 pisces_root = Path(__file__).parent.parent
 results_base_dir = pisces_root / "paper_results"
 results_dir = results_base_dir 
-loo_results_dir = results_dir/ "LOO-ljust"
-l3o_results_dir = results_dir / "L3O-ljust"
+tag = "every_ms"
+loo_results_dir = results_dir/ f"LOO-{tag}"
+l3o_results_dir = results_dir / f"L3O-{tag}"
 clinical_data_dir = pisces_root / "data" / "hf_raw" 
 
 
@@ -239,7 +240,7 @@ def plot_roc_curves(
     # ax.legend(bbox_to_anchor=(0., 1.02, 1, .102), loc='lower left', mode='expand')
     ax.legend(loc='lower right')
     
-    ax.grid(True, alpha=0.3)
+    # ax.grid(True, alpha=0.3)
     ax.set_xlim([0, 1])
     ax.set_ylim([0, 1])
 
@@ -534,8 +535,8 @@ def make_figure_1():
     fig, ax = plt.subplot_mosaic(
         mosaic=[
             # [loo_wake, loo_diagnosis],
-            [loo_diagnosis, loo_wake],
-            [loo_sleep, loo_roc],
+            [loo_sleep, loo_wake],
+            [loo_diagnosis, loo_roc],
             [l3o_wake, l3o_wake]
         ],
         sharex=False,
@@ -548,19 +549,24 @@ def make_figure_1():
     roc_data = load_rocs()
     for k in ax:
         make_plot_pretty(ax[k], fontsize_labels=25, fontsize_ticks=18)
-        ax[k].grid(True, axis='y')
+        # ax[k].grid(True, axis='y')
     
 
     #MARK: loo wake
     sns.violinplot(
         data=df_bundle.loo,
-        y=TRAINING_SET_COL,
-        x=WSS_FPR_COL,
+        x=TRAINING_SET_COL,
+        y=WAKE_ACC_COL,
         hue=TESTING_SET_COL,
         ax=ax[loo_wake],
         cut=0,
-        fill=False,
-        split=True, inner="quart"
+        fill=True,
+        split=True,
+        inner="quart",
+        inner_kws={
+            "linestyle": "-",
+            "linewidth": 7,
+        }
     ) 
     # ax[loo_wake].yaxis.set_label_position("right")
     ax[loo_wake].yaxis.set_ticks_position("right")
@@ -582,8 +588,8 @@ def make_figure_1():
     )
     ax[loo_sleep].axhline(y=0.95, ls=":", c="black")
     ax[loo_sleep].set_ylim(0, 1)
-    ax[loo_wake].set_xlim(0, 1)
-    ax[loo_wake].grid(True, axis='x')
+    # ax[loo_wake].set_xlim(0, 1)
+    # ax[loo_wake].grid(True, axis='x')
     #MARK: l3o wake
     sns.violinplot(
         data=df_bundle.l3o,
@@ -593,7 +599,11 @@ def make_figure_1():
         width=0.5,
         ax=ax[l3o_wake],
         cut=0,
-        fill=False, inner="quart"
+        fill=False,
+        inner="quart",
+        inner_kws={
+            "ls": "-",
+        }
     )
     ax[l3o_wake].set_ylim(0, 1)
     ax[l3o_wake].set_xlabel("Number of Clinical Subjects Added to Training Set")

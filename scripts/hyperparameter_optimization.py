@@ -40,7 +40,7 @@ os.environ["TF_GPU_ALLOCATOR"] = "cuda_malloc_async"
 os.environ["PYTHONMALLOC"] = "malloc"  # Use standard malloc
 
 PISCES_DIR = Path(__file__).parent.parent if __file__ else Path.cwd()
-OUTPUT_DIR = PISCES_DIR / "paper_results/HPO"
+OUTPUT_DIR = PISCES_DIR / "paper_results/HPO-auc"
 FEATURE_CACHE_DIR = PISCES_DIR / "paper_results/feature_cache"
 FEATURES_EXTENSION = ".pkl"
 DATASET_NAME = "walch_et_al"
@@ -54,7 +54,8 @@ NUM_CLASSES = 4
 CLASS_WEIGHTS = [10.0, 0.2, 1.0, 1.0]
 CLASS_NAMES = ["Wake", "Light", "Deep", "REM"]
 CLASS_INFO = {0: "Wake", 1: "Light", 2: "Deep", 3: "REM"}
-OBJECTIVE_METRIC = "overall_accuracy"
+# OBJECTIVE_METRIC = "overall_accuracy"
+OBJECTIVE_METRIC = "auc"
 MONITOR_METRIC = "val_masked_accuracy"  # Metric to monitor for early stopping
 METRIC_MODE = "max"
 SLEEP_CLASS_TARGET_ACCS = [0.95]
@@ -444,6 +445,8 @@ def calculate_metrics(model, X_train, y_train, X_test, y_test):
     )
     auc = sklearn.metrics.auc(fpr, tpr)
     roc = {'fpr': fpr, 'tpr': tpr, 'auc': auc}
+
+    metrics_test['auc'] = auc
 
     return metrics_train, metrics_test, roc
 

@@ -6,11 +6,11 @@
         "walch_et_al",
         "hf_raw"
     ],
-    "experiment_flag": "ljust",
+    "experiment_flag": "every_ms",
     "leave_k_out": null,
     "k_new": null,
     "roc_legend": "Tr: Healthy",
-    "run_extn": "LOO-ljust",
+    "run_extn": "LOO-every_ms",
     "params": {
         "base_filters": 8,
         "filters_multiplier": 2,

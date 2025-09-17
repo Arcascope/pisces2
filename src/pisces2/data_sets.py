@@ -311,7 +311,7 @@ def get_subject_data(data: DataSetObject, subject_id: str):
 
 def resample_accelerometer_data(
     acc_raw: pd.DataFrame,
-    every_ms: int,
+    every_ms: float,
     start_timestamp: Optional[float] = None,
     end_timestamp: Optional[float] = None,
     timestamp_col: str = TIMESTAMP_COL,
@@ -335,7 +335,12 @@ def resample_accelerometer_data(
     if end_timestamp is None:
         end_timestamp = max(t)
 
+    # end = 18990.0, start = 0.0
+    print("start: ", start_timestamp, " end: ", end_timestamp)
+    # 18990 * 1000 / (31.25) = 607_680
+    print("every_ms: ", every_ms)
     num_samples = int((end_timestamp - start_timestamp) * 1000 / every_ms)
+    print("num_samples: ", num_samples, "expected: 607_680")
     t_new = np.linspace(start_timestamp, end_timestamp, num_samples)
 
     x = np.interp(t_new, t, x)
@@ -520,11 +525,14 @@ def align_trim(
     psg_data = psg_data.sort_values(by=timestamp_col)
     # Trim data to common time range
     start_time = max(
-        accelerometer_data[timestamp_col].iloc[0], psg_data[timestamp_col].iloc[0]
+        PSG_DT * round(accelerometer_data[timestamp_col].iloc[0]/PSG_DT), psg_data[timestamp_col].iloc[0]
     )
     end_time = min(
-        accelerometer_data[timestamp_col].iloc[-1], psg_data[timestamp_col].iloc[-1]
+        PSG_DT * round(accelerometer_data[timestamp_col].iloc[-1]/PSG_DT), psg_data[timestamp_col].iloc[-1]
     )
+    print(f"Trimming data to common time range: {start_time} to {end_time}")
+    print(f"Accelerometer range: {accelerometer_data[timestamp_col].iloc[0]} to {accelerometer_data[timestamp_col].iloc[-1]}")
+    print(f"PSG range: {psg_data[timestamp_col].iloc[0]} to {psg_data[timestamp_col].iloc[-1]}")
     psg_data = psg_data[
         (psg_data[timestamp_col] >= start_time) & (psg_data[timestamp_col] <= end_time)
     ]
@@ -532,9 +540,12 @@ def align_trim(
     psg_end_time = psg_data[timestamp_col].iloc[-1]
 
     accelerometer_data = accelerometer_data[
-        (accelerometer_data[timestamp_col] >= psg_start_time)
-        & (accelerometer_data[timestamp_col] <= psg_end_time)
+        (accelerometer_data[timestamp_col] >= start_time)
+        & (accelerometer_data[timestamp_col] <= end_time)
     ]
+
+    print("UPdated accelerometer range: ", accelerometer_data[timestamp_col].iloc[0], " to ", accelerometer_data[timestamp_col].iloc[-1])
+    print("Updated PSG range: ", psg_data[timestamp_col].iloc[0], " to ", psg_data[timestamp_col].iloc[-1])
 
     return accelerometer_data, psg_data
 
@@ -890,13 +901,21 @@ def extract_motion(
     )
     start_resampling = trimmed_psg_data[TIMESTAMP_COL].min()
     end_resampling = trimmed_psg_data[TIMESTAMP_COL].max()
+    print(f"Resampling data from {start_resampling} to {end_resampling} seconds")
     resampled_accelerometer_data = resample_accelerometer_data(
         trimmed_accelerometer_data,
-        every_ms=int(1000 * 1 / resampling_frequency),
+        every_ms=1000 * 1 / resampling_frequency,
         acc_g_factor=acc_g_factor,
         start_timestamp=start_resampling,
         end_timestamp=end_resampling,
     )
+    trimmed_psg_data = trimmed_psg_data
+    print("Resampled accelerometer data time span: ",
+          resampled_accelerometer_data[TIMESTAMP_COL].iloc[0],
+          " to ",
+          resampled_accelerometer_data[TIMESTAMP_COL].iloc[-1])
+    print("N points:", len(resampled_accelerometer_data))
+    print("N 30 second epochs:", len(resampled_accelerometer_data) / (30 * resampling_frequency))
     # Mask PSG data and convert to class labels
     masked_psg_data = (
         mask_data(
@@ -951,6 +970,16 @@ def extract_motion(
         results["t_spec"],
         num_classes=num_classes,
     )
+    # missing last 2 PSG epochs, due to 1024 NFFT = 32 seconds, specgram skips non-full windows
+    aligned_labels = aligned_labels[:-2]
+
+    x_len = features.shape[0]
+    y_len = 2 * aligned_labels.shape[0]
+    print("PSG TIME ends like:\t", np.repeat(num_class_resolved_psg[TIMESTAMP_COL].iloc[-5:].to_numpy(), 2))
+    print("Feature time ends like:\t", results["t_spec"][-(9+(x_len - y_len)):])
+
+    print(">>>>>> X features shape:", features.shape)
+    print(">>>>>> y labels shape:", aligned_labels.shape)
 
     return MotionExtraction(
         **{
