@@ -1,13 +1,14 @@
 """
 We have a 1 figure budget to communicate the impact of the training data on the outcome on the testing set, but we can have multiple sub-figures.
 
-This produces this single figure, with 4 sub-figures arranged in a (2, 2) array.
+This produces this single figure, with 5 sub-figures arranged in a (2, 2) array with 1 double-wide plot at the bottom.
 
-The format is violin plots, for showing quartiles and distribution without multiple overlapping histograms, which can be difficult to interpret precisely.
 ---------------------------------
-| LOO Wake Acc  | L3O Wake Acc  |
+| LOO Wake Acc  | LOO Sleep Acc  |
 ---------------------------------
-| LOO Sleep Acc | LOO Wake by diagnosis     |
+| LOO Wake / diagnosis | LOO ROC |
+---------------------------------
+| ------- L3O Wake Acc -------   |
 ---------------------------------
 """
 from copy import deepcopy
