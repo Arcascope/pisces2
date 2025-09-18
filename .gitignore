@@ -17,3 +17,6 @@ launch_experiment.sh
 **/config.json
 .venv
 .venv_ssh
+paper_results/*
+inference/accel_files/*
+inference/psg_files/*

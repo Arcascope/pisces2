@@ -56,13 +56,13 @@ def plot_bland_altman_tst(
     ax.set_ylabel("TST Error (min)")
     ax.axhline(0, color="black", linestyle="--")
     means = cv_results.groupby(by=group_by_col)[TST_ERROR_COL].mean()
-    for i, (label, mean) in enumerate(means.items()):
+    for i, (label, mean) in enumerate(sorted(means.items())):
         ax.axhline(mean,
                       color=palette[i],
                       linestyle=":",
                       label=f"{label} Mean: {mean:.1f} min")
     if ci_col in cv_results.columns:
-        for i, (label, group) in enumerate(cv_results.groupby(by=group_by_col)):
+        for i, (label, group) in enumerate(sorted(cv_results.groupby(by=group_by_col))):
             for _, row in group.iterrows():
                 ax.plot([row[TRUE_SLEEP_COL], row[TRUE_SLEEP_COL]],
                         [row[TST_ERROR_COL] - row[ci_col],
