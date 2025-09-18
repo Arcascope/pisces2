@@ -10,6 +10,7 @@ The format is violin plots, for showing quartiles and distribution without multi
 | LOO Sleep Acc | LOO Wake by diagnosis     |
 ---------------------------------
 """
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, Tuple
@@ -26,10 +27,11 @@ from cycler import cycler
 import numpy as np
 
 from pisces2.stats import quick_ci95
+import pisces2.plotting as plotting
 pisces_root = Path(__file__).parent.parent
 results_base_dir = pisces_root / "paper_results"
 results_dir = results_base_dir 
-tag = "every_ms"
+tag = "hpo-auc"
 loo_results_dir = results_dir/ f"LOO-{tag}"
 l3o_results_dir = results_dir / f"L3O-{tag}"
 clinical_data_dir = pisces_root / "data" / "hf_raw" 
@@ -534,8 +536,7 @@ def make_figure_1():
     set_global_plotting_style()
     fig, ax = plt.subplot_mosaic(
         mosaic=[
-            # [loo_wake, loo_diagnosis],
-            [loo_sleep, loo_wake],
+            [ loo_wake, loo_sleep],
             [loo_diagnosis, loo_roc],
             [l3o_wake, l3o_wake]
         ],
@@ -551,6 +552,16 @@ def make_figure_1():
         make_plot_pretty(ax[k], fontsize_labels=25, fontsize_ticks=18)
         # ax[k].grid(True, axis='y')
     
+    violin_kws = {
+        "cut": 0,
+        "fill": True,
+        "split": True,
+        "inner": "quart",
+        "inner_kws": {
+            "linestyle": "-",
+            "linewidth": 5,
+        }
+    }
 
     #MARK: loo wake
     sns.violinplot(
@@ -559,14 +570,7 @@ def make_figure_1():
         y=WAKE_ACC_COL,
         hue=TESTING_SET_COL,
         ax=ax[loo_wake],
-        cut=0,
-        fill=True,
-        split=True,
-        inner="quart",
-        inner_kws={
-            "linestyle": "-",
-            "linewidth": 7,
-        }
+        **violin_kws
     ) 
     # ax[loo_wake].yaxis.set_label_position("right")
     ax[loo_wake].yaxis.set_ticks_position("right")
@@ -582,28 +586,25 @@ def make_figure_1():
         y="sleep_accuracy",
         hue=TESTING_SET_COL,
         ax=ax[loo_sleep],
-        cut=0,
-        fill=False,
-        split=True, inner="quart"
+        **violin_kws
     )
     ax[loo_sleep].axhline(y=0.95, ls=":", c="black")
     ax[loo_sleep].set_ylim(0, 1)
     # ax[loo_wake].set_xlim(0, 1)
     # ax[loo_wake].grid(True, axis='x')
     #MARK: l3o wake
+
+    l3o_violin_kwargs = deepcopy(violin_kws)
+    l3o_violin_kwargs['split'] = False
+
     sns.violinplot(
         data=df_bundle.l3o,
         x=N_ADDED_COL,
         y=WAKE_ACC_COL,
-        color="black",
+        color=cb_colors[2],
         width=0.5,
         ax=ax[l3o_wake],
-        cut=0,
-        fill=False,
-        inner="quart",
-        inner_kws={
-            "ls": "-",
-        }
+        **l3o_violin_kwargs
     )
     ax[l3o_wake].set_ylim(0, 1)
     ax[l3o_wake].set_xlabel("Number of Clinical Subjects Added to Training Set")
@@ -618,10 +619,8 @@ def make_figure_1():
         y=WAKE_ACC_COL,
         hue=TRAINING_SET_COL,
         ax=ax[loo_diagnosis],
-        cut=0,
-        fill=False,
         order=[ndiag_str, "Mild", "Moderate", "Severe"],
-        split=True, inner="quart"
+        **violin_kws
     )
     ax[loo_diagnosis].set_ylim(0, 1)
 
@@ -660,13 +659,19 @@ def make_figure_1():
                     legend_style_map=styles,
                     mean_curves_only=True,
                     add_ci_shading=False,
-                    average="median",
-                    # average="mean",
+                    # average="median",
+                    average="mean",
                     average_axis="y")
 
     ax[loo_sleep].set_ylabel("Sleep Accuracy")
     ax[l3o_wake].set_ylabel("Wake Accuracy")
 
+    title_font_size = 30
+    plotting.add_subplot_title(ax[loo_wake], "A", fontsize=title_font_size)
+    plotting.add_subplot_title(ax[loo_sleep], "B", fontsize=title_font_size)
+    plotting.add_subplot_title(ax[loo_diagnosis], "C", fontsize=title_font_size)
+    plotting.add_subplot_title(ax[loo_roc], "D", fontsize=title_font_size)
+    plotting.add_subplot_title(ax[l3o_wake], "E", fontsize=title_font_size)
     fig.tight_layout(pad=0.5)
     fig.savefig(results_dir / "figure_1.png", dpi=300)
 

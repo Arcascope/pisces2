@@ -510,7 +510,7 @@ class SleepClassifier(plearn.LOOClassifier):
         model = self.create_model(input_shape=X_train[0].shape)
 
         # Compile
-        optimizer = keras.optimizers.AdamW(learning_rate=self.config.initial_lr,
+        optimizer = keras.optimizers.AdamW(learning_rate=self.config.lr,
                                            weight_decay=self.config.weight_decay,
                                            clipnorm=1.0)
         model.compile(
@@ -1117,7 +1117,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     ids_test=np.array([test_subject]),
                     ids_train=subject_ids[train_indices],
                     sets_train=sets_train,
-                    initial_lr=self.config.initial_lr,
+                    initial_lr=self.config.lr,
                     test_key=test_key_i,
                     roc_legend_key=roc_legend_key,
                     training_sets=training_sets,
@@ -1187,22 +1187,23 @@ class SleepClassifier(plearn.LOOClassifier):
                             # this might do nothing, or it
                             # might cut off the padding added
                             # to the end of this subject.
-                            feature_times=big_time[: len(test_features)],
-                            y_pred_prob=y_pred_prob[: len(test_features)],
-                            true_psg=y_test[: len(test_features)],
-                            y_pred_class=y_pred_class[: len(test_features)],
+                            # [: len(test_features)]
+                            feature_times=big_time,
+                            y_pred_prob=y_pred_prob,
+                            true_psg=y_test,
+                            y_pred_class=y_pred_class,
                             num_classes=NUM_CLASSES,
                             class_names=CLASS_NAMES,
                             save_path=plot_save_path,
                             dataset_name=test_dataset,
                         )
-                        self.visualize_branch_activations(
-                            model=model,
-                            X_sample=test_features[0] if test_features.ndim == 3 else test_features,
-                            y_sample=y_test[0] if y_test.ndim == 2 else y_test,
-                            subject_id=test_subject,
-                            save_dir=self.output_dir / "branch_visualizations",
-                        )
+                        # self.visualize_branch_activations(
+                        #     model=model,
+                        #     X_sample=test_features[0] if test_features.ndim == 3 else test_features,
+                        #     y_sample=y_test[0] if y_test.ndim == 2 else y_test,
+                        #     subject_id=test_subject,
+                        #     save_dir=self.output_dir / "branch_visualizations",
+                        # )
                     except Exception as e:
                         print(f"Error plotting results for {test_key}: {e}")
                         raise e
@@ -1310,7 +1311,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     ids_test=test_subject,
                     ids_train=subject_ids[k_train],
                     sets_train=sets_train,
-                    initial_lr=self.config.initial_lr,
+                    initial_lr=self.config.lr,
                     test_key=test_key_i,
                     roc_legend_key=test_dataset,
                     training_sets=training_sets,
@@ -1440,7 +1441,7 @@ class SleepClassifier(plearn.LOOClassifier):
                             ids_test=test_subject,
                             ids_train=ids_train,
                             sets_train=sets_train,
-                            initial_lr=self.config.initial_lr,
+                            initial_lr=self.config.lr,
                             test_key=test_key_i,
                             roc_legend_key=roc_legend_key,
                             training_sets=training_sets,

@@ -886,7 +886,7 @@ class LOOClassifierConfig:
     filters_multiplier: int = 2  # Filters multiplier for each layer
     num_heads: int = 2 # Number of heads in the MultiHeadedAttention
     l1reg: float = 9.351844834782761e-05  # regularization strength
-    initial_lr: float = 0.0056
+    lr: float = 0.0056
     weight_decay: float = 0.008377428348159266
     adaptive_alpha_tuning: bool = False  # Whether to use adaptive alpha tuning
     balance_weights: bool = True  # Whether to balance class weights
