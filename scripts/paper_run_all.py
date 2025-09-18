@@ -65,16 +65,26 @@ dataset_configs = [
     ("walch_et_al", PISCES_DIR / "data/walch_et_al"),
     ("hf_disordered", PISCES_DIR / "data/hf_disordered"),
     ("hf_raw", PISCES_DIR / "data/hf_raw"),
-    # ("dreamt", PISCES_DIR / "data/dreamt"),
+    ("dreamt", PISCES_DIR / "data/dreamt"),
 ]
 # If None, all subjects will be used
 walch_ignored = ["7749105", "8258170", "5383425"]
-dreamt_ignored = ["S004"]
+subjects_with_zero_shift = [
+    'S002', 'S003', 'S005', 'S006', 'S007', 'S009', 'S010', 'S011', 'S013', 'S015',
+    'S016', 'S017', 'S018', 'S019', 'S020', 'S021', 'S022', 'S023', 'S024', 'S025',
+    'S027', 'S028', 'S029', 'S030', 'S032', 'S035', 'S036', 'S037', 'S038', 'S040',
+    'S042', 'S043', 'S045', 'S047', 'S048', 'S049', 'S051', 'S053', 'S054', 'S055',
+    'S056', 'S058', 'S059', 'S061', 'S062', 'S063', 'S065', 'S066', 'S067', 'S068',
+    'S071', 'S072', 'S075', 'S076', ' eveS078', 'S081', 'S082', 'S083', 'S084', 'S086',
+    'S087', 'S088', 'S089', 'S090', 'S093', 'S095', 'S096', 'S097', 'S098', 'S099',
+    'S102', 'S103'
+]
+dreamt_ignored = subjects_with_zero_shift + ['S046'] # S046 has bad accelerometer data
 hf_disordered_ignored = [
     "AWS001",  # healthy
-    # "AWS002",  # narcolepsy
-    # "AWS003",  # narcolepsy
-    # "AWS005",  # narcolepsy
+    "AWS002",  # narcolepsy
+    "AWS003",  # narcolepsy
+    "AWS005",  # narcolepsy
     "AWS014",  # very short recording
     # "AWS020",
     # "AWS022",
@@ -89,38 +99,19 @@ dataset_ignore_ids = {
     "hf_raw": hf_disordered_ignored,
 }
 
-# BEST_DICT = {
-#     "state": "1",
-#     "value": 0.8716844561151657,
-#     "params": {
-#     "base_filters": 8,
-#     "filters_multiplier": 2,
-#     "num_heads": 2,
-#     "kernel_width": 76,
-#     "base_dilation": 3,
-#     "dilation_multiplier": 2,
-#     "l1reg": 9.351844834782761e-05,
-#     "initial_lr": 0.0055460279963057595,
-#     "weight_decay": 0.008377428348159266
-#     },
-# }
-
-BEST_DICT = { "params": { "base_filters": 8,
-  "filters_multiplier": 2,
-  "num_heads": 2,
-  "kernel_width": 76,
-  "base_dilation": 3,
-  "dilation_multiplier": 2,
-  "l1reg": 8.05398769437514e-06,
-  "initial_lr": 0.0062476904033137,
-  "weight_decay": 0.0048384357997628,
-}}
-# KERNEL_WIDTH=76
-# BASE_FILTERS=8
-# BASE_DILATION=3
-# DILATION_MULTIPLIER=2
-# FILTERS_MULTIPLIER=2
-# NUM_HEADS = 2
+BEST_DICT = {
+    "params": {
+        "base_dilation": 2,
+        "base_filters": 8,
+        "dilation_multiplier": 3,
+        "filters_multiplier": 3,
+        "kernel_width": 76,
+        "l1reg": 3.0184161084745957e-06,
+        "lr": 0.004454505021481448,
+        "num_heads": 1,
+        "weight_decay": 0.003020833190612237
+    }
+}
 
 
 def run_with_config(config: plearn.LOOClassifierConfig,

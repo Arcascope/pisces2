@@ -5,7 +5,7 @@
     "testing_sets": [
         "hf_raw"
     ],
-    "experiment_flag": "every_ms",
+    "experiment_flag": "hpo-auc",
     "leave_k_out": 3,
     "leave_k_out_mc_iter": 1,
     "k_new": [
@@ -17,16 +17,16 @@
         -3
     ],
     "roc_legend": "Tr: Mix",
-    "run_extn": "L3O-every_ms",
+    "run_extn": "L3O-hpo-auc",
     "params": {
+        "base_dilation": 2,
         "base_filters": 8,
-        "filters_multiplier": 2,
-        "num_heads": 2,
+        "dilation_multiplier": 3,
+        "filters_multiplier": 3,
         "kernel_width": 76,
-        "base_dilation": 3,
-        "dilation_multiplier": 2,
-        "l1reg": 8.05398769437514e-06,
-        "initial_lr": 0.0062476904033137,
-        "weight_decay": 0.0048384357997628
+        "l1reg": 3.0184161084745957e-06,
+        "lr": 0.004454505021481448,
+        "num_heads": 1,
+        "weight_decay": 0.003020833190612237
     }
 }
