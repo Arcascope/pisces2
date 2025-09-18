@@ -44,9 +44,76 @@ class CSVBundle:
     clinical_diagnoses: pd.DataFrame
 
 
-@dataclass
-class ROCBundle:
-    curve: dict
+
+def move_legend_to_side(ax: plt.Axes, side: str, stretch: bool = True):
+    """
+    Move the legend outside of a plot to a specified side.
+    
+    Parameters:
+    -----------
+    ax : plt.Axes
+        The matplotlib axes object containing the plot
+    side : str
+        Which side to place the legend on: "left", "right", "top", or "bottom"
+    stretch : bool, default True
+        Whether to stretch the legend to match the axis dimension
+    
+    Raises:
+    -------
+    ValueError
+        If side is not one of the valid options
+    """
+    
+    valid_sides = {"left", "right", "top", "bottom"}
+    if side not in valid_sides:
+        raise ValueError(f"side must be one of {valid_sides}, got '{side}'")
+    
+    # Get the legend (create one if it doesn't exist)
+    legend = ax.get_legend()
+    if legend is None:
+        legend = ax.legend()
+    
+    # Configuration for each side
+    configs = {
+        "right": {
+            "bbox_to_anchor": (1.02, 1) if stretch else (1.02, 0.5),
+            "loc": "upper left" if stretch else "center left"
+        },
+        "left": {
+            "bbox_to_anchor": (-0.02, 1) if stretch else (-0.02, 0.5),
+            "loc": "upper right" if stretch else "center right"
+        },
+        "top": {
+            "bbox_to_anchor": (0.5, 1.02) if stretch else (0.5, 1.02),
+            "loc": "lower center"
+        },
+        "bottom": {
+            "bbox_to_anchor": (0.5, -0.02) if stretch else (0.5, -0.02),
+            "loc": "upper center"
+        }
+    }
+    
+    config = configs[side]
+    
+    # Apply the configuration
+    legend.set_bbox_to_anchor(config["bbox_to_anchor"])
+    legend.set_loc(config["loc"])
+    
+    # For top/bottom placement with stretch, configure ncol for horizontal layout
+    if side in ["top", "bottom"] and stretch:
+        # Get number of legend entries to spread them horizontally
+        handles, labels = ax.get_legend_handles_labels()
+        legend.remove()  # Remove the old legend
+        ax.legend(handles, labels, 
+                 bbox_to_anchor=config["bbox_to_anchor"],
+                 loc=config["loc"],
+                 ncol=len(handles),
+                 title=legend.get_title().get_text())
+    
+    # Adjust layout to prevent clipping
+    plt.tight_layout()
+
+
 
 def plot_roc_curves(
     roc_curves,
@@ -555,7 +622,7 @@ def make_figure_1():
     violin_kws = {
         "cut": 0,
         "fill": True,
-        "split": True,
+        "split": False,
         "inner": "quart",
         "inner_kws": {
             "linestyle": "-",
@@ -566,25 +633,27 @@ def make_figure_1():
     #MARK: loo wake
     sns.violinplot(
         data=df_bundle.loo,
-        x=TRAINING_SET_COL,
         y=WAKE_ACC_COL,
-        hue=TESTING_SET_COL,
+        # x=TRAINING_SET_COL,
+        # hue=TESTING_SET_COL,
+        x=TESTING_SET_COL,
+        hue=TRAINING_SET_COL,
         ax=ax[loo_wake],
         **violin_kws
     ) 
     # ax[loo_wake].yaxis.set_label_position("right")
-    ax[loo_wake].yaxis.set_ticks_position("right")
+    # ax[loo_wake].yaxis.set_ticks_position("right")
     # ax[loo_wake].set_ylabel("Wake Accuracy")
-    ax[loo_wake].set_ylabel(TRAINING_SET_COL)
+    ax[loo_wake].set_ylabel(WAKE_ACC_COL)
 
 
 
     #MARK: loo sleep
     sns.violinplot(
         data=df_bundle.loo,
-        x=TRAINING_SET_COL,
+        x=TESTING_SET_COL,
+        hue=TRAINING_SET_COL,
         y="sleep_accuracy",
-        hue=TESTING_SET_COL,
         ax=ax[loo_sleep],
         **violin_kws
     )
@@ -665,6 +734,23 @@ def make_figure_1():
 
     ax[loo_sleep].set_ylabel("Sleep Accuracy")
     ax[l3o_wake].set_ylabel("Wake Accuracy")
+    # move_legend_to_side(ax[loo_wake], side="top", stretch=True)
+    # move_legend_to_side(ax[loo_sleep], side="top", stretch=True)
+    # move_legend_to_side(ax[loo_diagnosis], side="top", stretch=True)
+    ax[loo_wake].get_legend().remove()
+    ax[loo_diagnosis].get_legend().remove()
+    
+    # make loo_sleep legend horizontal,
+    # with title
+    legend = ax[loo_sleep].get_legend()
+    handles, labels = ax[loo_sleep].get_legend_handles_labels()
+    ax[loo_sleep].legend(handles=handles,
+                         labels=labels,
+                         ncol=len(handles),
+                         title=legend.get_title().get_text(),
+                         loc='lower center')
+
+
 
     title_font_size = 30
     plotting.add_subplot_title(ax[loo_wake], "A", fontsize=title_font_size)
