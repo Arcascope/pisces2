@@ -1362,6 +1362,7 @@ class SleepClassifier(plearn.LOOClassifier):
         training_X = big_X_inputs[training_sel]
         training_y = big_y_inputs[training_sel]
         training_sets_array = dataset_array[training_sel]
+        training_ids = subject_ids[training_sel]
 
         testing_X = big_X_inputs[testing_sel]
         testing_y = big_y_inputs[testing_sel]
@@ -1429,6 +1430,8 @@ class SleepClassifier(plearn.LOOClassifier):
                         training_X, val_X = training_X[train_idx], training_X[val_idx]
                         training_y, val_y = training_y[train_idx], training_y[val_idx]
                         training_sets_array, val_sets_array = training_sets_array[train_idx], training_sets_array[val_idx]
+
+                        print(f"Validating on {len(val_X)} samples from training set: {training_ids[val_idx]}")
 
                         X_train: np.ndarray = np.concatenate(
                             [training_X, testing_X[test_added_to_train]], axis=0
