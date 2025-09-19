@@ -770,7 +770,7 @@ class SleepClassifier(plearn.LOOClassifier):
         if plot_curves:
             fig, ax = plotting.plot_roc_curves(
                 roc_curves,
-                figsize=(20, 10),
+                figsize=(35, 10),
                 title=title or "ROC Curves",
                 dataset_pretty_names=DATA_SET_PRETTY_NAMES,
                 fpr_to_mark=fpr_to_mark,
@@ -1140,7 +1140,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 self.add_result_row(row_data)
                 roc_curves[test_key_i] = roc_data
                 self.save_roc_data(roc_curves,
-                                   fpr_to_mark=per_test_set_avg_fpr,
+                                   fpr_to_mark=None,
                                    save_npz=True,
                                    plot_curves=True)
 

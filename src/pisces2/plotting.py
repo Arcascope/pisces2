@@ -14,6 +14,7 @@ from pisces2.stats import quick_ci95
 from .constants import *
 
 import matplotlib.pyplot as plt
+from cycler import cycler
 from collections import defaultdict
 from .data_sets import rescale_spectrogram
 from matplotlib.colors import LinearSegmentedColormap  # NEW
@@ -93,11 +94,80 @@ def set_colorblind_friendly_colors():
     
     return colors
 
+def move_legend_to_side(ax: plt.Axes, side: str, stretch: bool = True):
+    """
+    Move the legend outside of a plot to a specified side.
+    
+    Parameters:
+    -----------
+    ax : plt.Axes
+        The matplotlib axes object containing the plot
+    side : str
+        Which side to place the legend on: "left", "right", "top", or "bottom"
+    stretch : bool, default True
+        Whether to stretch the legend to match the axis dimension
+    
+    Raises:
+    -------
+    ValueError
+        If side is not one of the valid options
+    """
+    
+    valid_sides = {"left", "right", "top", "bottom"}
+    if side not in valid_sides:
+        raise ValueError(f"side must be one of {valid_sides}, got '{side}'")
+    
+    # Get the legend (create one if it doesn't exist)
+    legend = ax.get_legend()
+    if legend is None:
+        legend = ax.legend()
+    
+    # Configuration for each side
+    configs = {
+        "right": {
+            "bbox_to_anchor": (1.02, 1) if stretch else (1.02, 0.5),
+            "loc": "upper left" if stretch else "center left"
+        },
+        "left": {
+            "bbox_to_anchor": (-0.02, 1) if stretch else (-0.02, 0.5),
+            "loc": "upper right" if stretch else "center right"
+        },
+        "top": {
+            "bbox_to_anchor": (0.5, 1.02) if stretch else (0.5, 1.02),
+            "loc": "lower center"
+        },
+        "bottom": {
+            "bbox_to_anchor": (0.5, -0.02) if stretch else (0.5, -0.02),
+            "loc": "upper center"
+        }
+    }
+    
+    config = configs[side]
+    
+    # Apply the configuration
+    legend.set_bbox_to_anchor(config["bbox_to_anchor"])
+    legend.set_loc(config["loc"])
+    
+    # For top/bottom placement with stretch, configure ncol for horizontal layout
+    if side in ["top", "bottom"] and stretch:
+        # Get number of legend entries to spread them horizontally
+        handles, labels = ax.get_legend_handles_labels()
+        legend.remove()  # Remove the old legend
+        ax.legend(handles, labels, 
+                 bbox_to_anchor=config["bbox_to_anchor"],
+                 loc=config["loc"],
+                 ncol=len(handles),
+                 title=legend.get_title().get_text())
+    
+    # Adjust layout to prevent clipping
+    plt.tight_layout()
+
+
 def plot_roc_curves(
     roc_curves,
     mark_thresholds: bool=False,
     fpr_to_mark: float | Dict[str, float]=None,
-    figsize=(20, 8),
+    figsize=(35, 10),
     title="Sleep vs Wake ROC Curves",
     add_legend: bool = True,
     axis: plt.Axes = None,
@@ -163,6 +233,7 @@ def plot_roc_curves(
             dataset: cb_colors[i % len(cb_colors)] 
             for i, dataset in enumerate(dataset_curves.keys())
         }
+        dataset_colors = [dataset_color_map.get(ds, "#333333") for ds in dataset_curves.keys()]
 
     # Common threshold points for interpolation (for averaging)
     common_fpr = np.linspace(0, 1, 1001)
@@ -170,7 +241,8 @@ def plot_roc_curves(
     colors_used = []
 
     # Process each dataset
-    for dataset_idx, (dataset, curves) in enumerate(dataset_curves.items()):
+    sorted_data_curves = sorted(dataset_curves.items(), key=lambda x: x[0])
+    for dataset_idx, (dataset, curves) in enumerate(sorted_data_curves):
         n_curves = len(curves)
         dataset_color = dataset_color_map[dataset]
         interpolated_tprs = np.zeros((n_curves, common_fpr.shape[0]))
@@ -306,7 +378,8 @@ def plot_roc_curves(
     ax.set_title(title, fontsize=title_size, fontweight="bold")
     
     # Changed: Position legend outside the plot on the right side
-    ax.legend(bbox_to_anchor=(0., 1.02, 1, .102), loc='lower left', fontsize=legend_size, mode='expand')
+    # ax.legend(bbox_to_anchor=(0., 1.02, 1, .102), loc='lower left', fontsize=legend_size, mode='expand')
+    move_legend_to_side(ax, side="right", stretch=True)
     
     ax.grid(True, alpha=0.3)
     ax.set_xlim([0, 1])

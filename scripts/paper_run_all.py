@@ -98,6 +98,7 @@ hf_disordered_ignored = [
     "AWS003",  # narcolepsy
     "AWS005",  # narcolepsy
     "AWS014",  # very short recording
+    "AWS022",  # very short recording
     # "AWS020",
     # "AWS022",
     "AWS026",  # healthy
@@ -109,6 +110,7 @@ dataset_ignore_ids = {
     "dreamt": dreamt_ignored,
     "hf_disordered": hf_disordered_ignored,
     "hf_raw": hf_disordered_ignored,
+    "hf_cleaned": hf_disordered_ignored,
 }
 
 BEST_DICT = {
