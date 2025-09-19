@@ -1427,23 +1427,24 @@ class SleepClassifier(plearn.LOOClassifier):
                         k_val = max(1, n_training_X // 5)
                         val_idx = random.sample(range(n_training_X), k_val)
                         train_idx = [ i for i in range(n_training_X) if i not in val_idx ]
-                        training_X, val_X = training_X[train_idx], training_X[val_idx]
-                        training_y, val_y = training_y[train_idx], training_y[val_idx]
-                        training_sets_array, val_sets_array = training_sets_array[train_idx], training_sets_array[val_idx]
+                        training_X_no_val, val_X = training_X[train_idx], training_X[val_idx]
+                        training_y_no_val, val_y = training_y[train_idx], training_y[val_idx]
+                        training_sets_array_no_val, val_sets_array = training_sets_array[train_idx], training_sets_array[val_idx]
+                        training_ids_no_val, val_ids = training_ids[train_idx], training_ids[val_idx]
 
-                        print(f"Validating on {len(val_X)} samples from training set: {training_ids[val_idx]}")
+                        print(f"Validating on {len(val_X)} samples from training set: {val_ids}")
 
                         X_train: np.ndarray = np.concatenate(
-                            [training_X, testing_X[test_added_to_train]], axis=0
+                            [training_X_no_val, testing_X[test_added_to_train]], axis=0
                         )
                         y_train: np.ndarray = np.concatenate(
-                            [training_y, testing_y[test_added_to_train]], axis=0
+                            [training_y_no_val, testing_y[test_added_to_train]], axis=0
                         )
                         sets_train: np.ndarray = np.concatenate(
-                            [training_sets_array, testing_sets_array[test_added_to_train]], axis=0
+                            [training_sets_array_no_val, testing_sets_array[test_added_to_train]], axis=0
                         )
                         ids_train: np.ndarray = np.concatenate(
-                            [subject_ids[training_sel], subject_ids[testing_sel][test_added_to_train]], axis=0
+                            [training_ids_no_val, subject_ids[testing_sel][test_added_to_train]], axis=0
                         )
                         # test_dataset: np.ndarray = f"Clinical {k}LO, tr: H+C" 
 
