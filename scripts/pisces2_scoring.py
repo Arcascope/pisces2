@@ -490,6 +490,8 @@ class SleepClassifier(plearn.LOOClassifier):
     def _run_single_iteration(self,
                               X_train: np.ndarray,
                               y_train: np.ndarray,
+                              X_val: np.ndarray | None,
+                              y_val: np.ndarray | None,
                               X_test: np.ndarray,
                               y_test: np.ndarray,
                               sets_train: np.ndarray,
@@ -557,7 +559,8 @@ class SleepClassifier(plearn.LOOClassifier):
             y_train,
             batch_size=batch,
             epochs=epochs,
-            validation_split=0.2,
+            validation_data=(X_val, y_val) if X_val is not None else None,
+            validation_split=0.2 if X_val is None else 0.0,  # ignored if val data provided
             callbacks=callbacks,
             verbose=fit_verbose,
         )
@@ -1112,6 +1115,8 @@ class SleepClassifier(plearn.LOOClassifier):
                     y_train=y_train,
                     X_test=X_test,
                     y_test=y_test,
+                    X_val=None,
+                    y_val=None,
                     training_metrics=training_metrics,
                     loss=plearn.MaskedMetrics.masked_focal_loss,
                     ids_test=np.array([test_subject]),
@@ -1306,6 +1311,8 @@ class SleepClassifier(plearn.LOOClassifier):
                     y_train=y_train,
                     X_test=X_test,
                     y_test=y_test,
+                    X_val=None,
+                    y_val=None,
                     training_metrics= training_metrics,
                     loss=plearn.MaskedMetrics.masked_focal_loss,
                     ids_test=test_subject,
@@ -1414,6 +1421,15 @@ class SleepClassifier(plearn.LOOClassifier):
                         print(f"Leaving out k={k} from testing set  for scoring. {test_subject}")
                         print(f"Adding N={len(test_added_to_train)} from remaining testing set to training.")
 
+                        # get a 20% validation split from the training_X
+                        n_training_X = len(training_X)
+                        k_val = max(1, n_training_X // 5)
+                        val_idx = random.sample(range(n_training_X), k_val)
+                        train_idx = [ i for i in range(n_training_X) if i not in val_idx ]
+                        training_X, val_X = training_X[train_idx], training_X[val_idx]
+                        training_y, val_y = training_y[train_idx], training_y[val_idx]
+                        training_sets_array, val_sets_array = training_sets_array[train_idx], training_sets_array[val_idx]
+
                         X_train: np.ndarray = np.concatenate(
                             [training_X, testing_X[test_added_to_train]], axis=0
                         )
@@ -1436,6 +1452,8 @@ class SleepClassifier(plearn.LOOClassifier):
                             y_train=y_train,
                             X_test=X_test,
                             y_test=y_test,
+                            X_val=val_X,
+                            y_val=val_y,
                             training_metrics=training_metrics,
                             loss=plearn.MaskedMetrics.masked_focal_loss,
                             ids_test=test_subject,

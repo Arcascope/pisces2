@@ -3,9 +3,9 @@
         "walch_et_al"
     ],
     "testing_sets": [
-        "hf_raw"
+        "dreamt"
     ],
-    "experiment_flag": "hpo-auc",
+    "experiment_flag": "dreamt",
     "leave_k_out": 3,
     "leave_k_out_mc_iter": 1,
     "k_new": [
@@ -16,8 +16,8 @@
         20,
         -3
     ],
-    "roc_legend": "Tr: Mix",
-    "run_extn": "L3O-hpo-auc",
+    "roc_legend": "Tr: Dreamt + Healthy",
+    "run_extn": "L3O-dreamt",
     "params": {
         "base_dilation": 2,
         "base_filters": 8,

@@ -1,0 +1,28 @@
+{
+    "training_sets": [
+        "walch_et_al",
+        "hf_raw",
+        "dreamt"
+    ],
+    "testing_sets": [
+        "walch_et_al",
+        "hf_raw",
+        "dreamt"
+    ],
+    "experiment_flag": "dreamt",
+    "leave_k_out": null,
+    "k_new": null,
+    "roc_legend": "Tr: HCD",
+    "run_extn": "LOO-dreamt",
+    "params": {
+        "base_dilation": 2,
+        "base_filters": 8,
+        "dilation_multiplier": 3,
+        "filters_multiplier": 3,
+        "kernel_width": 76,
+        "l1reg": 3.0184161084745957e-06,
+        "lr": 0.004454505021481448,
+        "num_heads": 1,
+        "weight_decay": 0.003020833190612237
+    }
+}
