@@ -72,6 +72,27 @@ def plot_bland_altman_tst(
     ax.legend(bbox_to_anchor=(0.5, -0.25), loc='upper center', borderaxespad=0., ncol=2)
     ax.set_title("Bland-Altman Plot of TST Error by Model Type", fontsize=24)
 
+def set_colorblind_friendly_colors():
+    """
+    Set a colorblind-friendly color palette for the current matplotlib session.
+    This uses a variant of the Okabe-Ito colorblind-friendly palette.
+    """
+    # Okabe-Ito colorblind-friendly palette
+    colors = [
+        '#E69F00',  # orange
+        '#56B4E9',  # sky blue
+        '#009E73',  # bluish green
+        '#F0E442',  # yellow
+        '#0072B2',  # blue
+        '#D55E00',  # vermilion
+        '#CC79A7',  # reddish purple
+        '#000000',  # black
+    ]
+    
+    plt.rcParams['axes.prop_cycle'] = cycler('color', colors)
+    
+    return colors
+
 def plot_roc_curves(
     roc_curves,
     mark_thresholds: bool=False,
@@ -137,17 +158,10 @@ def plot_roc_curves(
         dataset_color_map = {k: to_rgba(v) for k, v in dataset_color_map.items()}
         dataset_colors = [dataset_color_map.get(ds, "#333333") for ds in dataset_curves.keys()]
     else:
-        n_sets = len(dataset_curves)
-        cmap = LinearSegmentedColormap.from_list(
-            "roc_gradient", [gradient_start_color, gradient_end_color]
-        )
-        if n_sets <= 1:
-            dataset_colors = [cmap(0.5)]
-        else:
-            dataset_colors = [cmap(x) for x in np.linspace(0.0, 1.0, n_sets)]
+        cb_colors = set_colorblind_friendly_colors()
         dataset_color_map = {
-            dataset: color
-            for dataset, color in zip(dataset_curves.keys(), dataset_colors)
+            dataset: cb_colors[i % len(cb_colors)] 
+            for i, dataset in enumerate(dataset_curves.keys())
         }
 
     # Common threshold points for interpolation (for averaging)

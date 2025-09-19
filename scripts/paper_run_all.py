@@ -65,21 +65,33 @@ dataset_configs = [
     ("walch_et_al", PISCES_DIR / "data/walch_et_al"),
     ("hf_disordered", PISCES_DIR / "data/hf_disordered"),
     ("hf_raw", PISCES_DIR / "data/hf_raw"),
+    ("hf_cleaned", PISCES_DIR / "data/hf_cleaned"),
     ("dreamt", PISCES_DIR / "data/dreamt"),
 ]
 # If None, all subjects will be used
 walch_ignored = ["7749105", "8258170", "5383425"]
-subjects_with_zero_shift = [
-    'S002', 'S003', 'S005', 'S006', 'S007', 'S009', 'S010', 'S011', 'S013', 'S015',
-    'S016', 'S017', 'S018', 'S019', 'S020', 'S021', 'S022', 'S023', 'S024', 'S025',
-    'S027', 'S028', 'S029', 'S030', 'S032', 'S035', 'S036', 'S037', 'S038', 'S040',
-    'S042', 'S043', 'S045', 'S047', 'S048', 'S049', 'S051', 'S053', 'S054', 'S055',
-    'S056', 'S058', 'S059', 'S061', 'S062', 'S063', 'S065', 'S066', 'S067', 'S068',
-    'S071', 'S072', 'S075', 'S076', ' eveS078', 'S081', 'S082', 'S083', 'S084', 'S086',
-    'S087', 'S088', 'S089', 'S090', 'S093', 'S095', 'S096', 'S097', 'S098', 'S099',
-    'S102', 'S103'
+subjects_with_None_disorders = [
+    "S098",
+    "S092",
+    "S088",
+    "S079",
+    "S070",
+    "S069",
+    "S052",
+    "S049",
 ]
-dreamt_ignored = subjects_with_zero_shift + ['S046'] # S046 has bad accelerometer data
+
+# subjects_with_zero_shift = [
+#     'S002', 'S003', 'S005', 'S006', 'S007', 'S009', 'S010', 'S011', 'S013', 'S015',
+#     'S016', 'S017', 'S018', 'S019', 'S020', 'S021', 'S022', 'S023', 'S024', 'S025',
+#     'S027', 'S028', 'S029', 'S030', 'S032', 'S035', 'S036', 'S037', 'S038', 'S040',
+#     'S042', 'S043', 'S045', 'S047', 'S048', 'S049', 'S051', 'S053', 'S054', 'S055',
+#     'S056', 'S058', 'S059', 'S061', 'S062', 'S063', 'S065', 'S066', 'S067', 'S068',
+#     'S071', 'S072', 'S075', 'S076', ' eveS078', 'S081', 'S082', 'S083', 'S084', 'S086',
+#     'S087', 'S088', 'S089', 'S090', 'S093', 'S095', 'S096', 'S097', 'S098', 'S099',
+#     'S102', 'S103'
+# ]
+dreamt_ignored = subjects_with_None_disorders + ['S046'] # S046 has bad accelerometer data
 hf_disordered_ignored = [
     "AWS001",  # healthy
     "AWS002",  # narcolepsy
@@ -272,8 +284,13 @@ def old_params_run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_ite
     run_with_config(classifier_config, 
                     [d for d in dataset_configs if d[0] in training_sets + testing_sets])
 
+set_names_pretty = {
+    "walch_et_al": "Healthy",
+    "hf_raw": "Clinical 1",
+    "dreamt": "Clinical 2",
+}
 def run_from_json(json_dict: dict):
-    run_time = int(time.time())
+    run_time = json_dict.get("run_time", int(time.time()))
     training_sets = json_dict['training_sets']
     testing_sets = json_dict['testing_sets']
     classifier_config = plearn.LOOClassifierConfig(
@@ -293,7 +310,9 @@ def run_from_json(json_dict: dict):
         leave_k_out_mc_iter=json_dict.get('leave_k_out_mc_iter', None),
         k_new=json_dict.get('k_new', []),
         mc_iter=json_dict.get('mc_iter', 1),
-        roc_legend=json_dict.get('roc_legend', f"Tr: {' + '.join(training_sets)}"),
+        roc_legend=json_dict.get(
+            'roc_legend',
+            f"Tr: {' + '.join(map(lambda t: set_names_pretty.get(t, t), training_sets))}"),
         run_extn=json_dict.get('run_extn', f"CV-{run_time}"),
     )
     run_with_config(classifier_config, 

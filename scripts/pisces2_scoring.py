@@ -94,22 +94,16 @@ SLEEP_CLASS_TARGET_ACCS = [0.95]
 
 DATA_SET_PRETTY_NAMES = {
     "walch_et_al": "Healthy",
-    "hf_disordered": "Clinical",
-    "hf_raw": "Clinical",
-    "dreamt": "DREAMT",
-}
-
-BASE_FREQUENCY = {
-    "walch": 50.0,  # Hz
-    "dreamt": 64.0,  # Hz
-    "hf_disordered": 50.0,  # Hz
-    "hf_raw": 50.0,  # Hz
+    "hf_raw": "Clinical 1",
+    "hf_cleaned": "Clinical 1",
+    "dreamt": "Clinical 2",
 }
 
 MASK = {
     "walch": True,  # Mask PSG for Walch dataset
     "hf_disordered": True,  # Mask PSG for HF Disordered dataset
     "hf_raw": True,  # Mask PSG for HF Disordered dataset
+    "hf_cleaned": True,  # Mask PSG for HF Cleaned dataset
     "dreamt": False,  # do not MASK PSG for Dreamt dataset
 }
 
@@ -117,6 +111,7 @@ ACC_G = {
     "walch": 1.0,  # g factor for Walch dataset
     "hf_disordered": 1.0,  # g factor for HF Disordered dataset
     "hf_raw": 1.0,  # g factor for HF Raw dataset
+    "hf_cleaned": 1.0,  # g factor for HF Cleaned dataset
     "dreamt": 1 / 64,  # g factor for Dreamt dataset
 }
 
@@ -151,12 +146,6 @@ ACC_G = {
         
 #         return True
 #     return False
-
-def get_base_freq(data_set_name):
-    for key in BASE_FREQUENCY:
-        if key in data_set_name:
-            return BASE_FREQUENCY[key]
-
 
 def should_mask_psg(data_set_name):
     for key in MASK:
@@ -973,10 +962,11 @@ class SleepClassifier(plearn.LOOClassifier):
             print(f"Could not extract attention weights: {e}")
     
     def make_violin_plot(self,
-                         x_col="train_dataset",
+                         x_col="test_dataset",
                          y_col="wake_accuracy",
-                         hue_col="test_dataset"):
+                         hue_col="train_dataset"):
                 # Violin plots of training results so far
+                cb_colors = plotting.set_colorblind_friendly_colors()
                 fig, (wake, kappa) = plt.subplots(nrows=2, figsize=(25,20), sharey=True)
                 loo = self.results
 
@@ -985,7 +975,11 @@ class SleepClassifier(plearn.LOOClassifier):
                             y=y_col,
                             hue=hue_col,
                             cut=0,
-                            fill=False,
+                            fill=True,
+                            inner="quart",
+                            inner_kws={
+                                "linewidth": 7
+                            },
                             ax=wake)
                 wake.set_xlabel("")
                 # remove x-axis tick labels, but preserve the ticks
@@ -997,9 +991,13 @@ class SleepClassifier(plearn.LOOClassifier):
                             y="kappa",
                             hue=hue_col,
                             cut=0,
-                            fill=False,
+                            fill=True,
+                            inner="quart",
+                            inner_kws={
+                                "linewidth": 7
+                            },
                             ax=kappa)
-                kappa.set_xlabel("Training data set")
+                kappa.set_xlabel("Test subject data set")
                 x_groups = kappa.get_xticklabels()
                 x_ticks = np.arange(len(x_groups))
                 kappa.set_xticks(x_ticks)
@@ -1147,9 +1145,9 @@ class SleepClassifier(plearn.LOOClassifier):
                                    plot_curves=True)
 
                 self.make_violin_plot(
-                    x_col="train_dataset",
+                    x_col="test_dataset",
                     y_col="wake_accuracy",
-                    hue_col="test_dataset"
+                    hue_col="train_dataset"
                 )
 
                 # Bland-Altman TST error plots
@@ -1475,7 +1473,7 @@ class SleepClassifier(plearn.LOOClassifier):
                         self.make_violin_plot(
                             x_col="roc_legend_key",
                             y_col="wake_accuracy",
-                            hue_col=None
+                            hue_col="test_dataset"
                         )
                         print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
                         # print(f"Head of ROC curve:")
