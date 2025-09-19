@@ -44,7 +44,8 @@ def determine_header_rows_and_delimiter(
                 return None, None
             line = line.strip()
             try:
-                int(line[0])
+                # handle negative start times
+                int(line[0]) if line[0] != "-" else int(line[:2])
                 header_found = True
             except ValueError:
                 header_row_count += 1
