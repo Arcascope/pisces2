@@ -775,7 +775,9 @@ class SleepClassifier(plearn.LOOClassifier):
                 dataset_pretty_names=DATA_SET_PRETTY_NAMES,
                 fpr_to_mark=fpr_to_mark,
                 mean_curves_only=True,
-                add_ci_shading=False
+                add_ci_shading=False,
+                hue="train",
+                style="test"
             )
             roc_plot_path = self.get_roc_plot_path()
             fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")

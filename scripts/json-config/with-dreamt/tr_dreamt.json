@@ -8,6 +8,7 @@
         "dreamt"
     ],
     "experiment_flag": "dreamt",
+    "run_time": 3,
     "leave_k_out": null,
     "k_new": null,
     "roc_legend": "Tr: Clinical 2",
