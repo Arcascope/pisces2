@@ -36,7 +36,7 @@ import pisces2.plotting as plotting
 pisces_root = Path(__file__).parent.parent
 results_base_dir = pisces_root / "paper_results"
 results_dir = results_base_dir
-tag = "hpo-auc"
+tag = "dreamt"
 loo_results_dir = results_dir / f"LOO-{tag}"
 loo_cache = loo_results_dir / "cache"
 l3o_results_dir = results_dir / f"L3O-{tag}"
@@ -213,7 +213,7 @@ def plot_roc_curves(
     # Process each dataset
     for dataset_idx, (dataset, curves) in enumerate(data_set_curve_list):
         n_curves = len(curves)
-        dataset_color = legend_color_map[dataset]
+        dataset_color = legend_color_map.get(dataset, "#333333")
         interpolated_prs = np.zeros((n_curves, common_pr.shape[0]))
         interpolated_thresholds = np.zeros((n_curves, common_pr.shape[0]))
         training_thresholds = np.full(n_curves, np.nan)
@@ -655,7 +655,20 @@ def make_figure_1():
 
     df_bundle = load_csvs()
     df_bundle = enrich_csvs(df_bundle)
+    df_bundle.loo = df_bundle.loo[
+        (df_bundle.loo["test_dataset"] != "dreamt")
+        & (~(df_bundle.loo["train_dataset"].str.contains("dreamt")))
+    ]
     roc_data = load_rocs()
+    roc_data = {
+        k: v
+        for k, v in roc_data.items()
+        if ("dreamt" not in k)
+        and ("Clinical 2" not in v["legend_key"])
+        and (
+            "Tr: Mix" not in v["legend_key"]
+        )  # Tr: H+C is the code for healthy+clinical
+    }
     for k in ax:
         make_plot_pretty(ax[k], fontsize_labels=25, fontsize_ticks=18)
         # ax[k].grid(True, axis='y')
@@ -695,11 +708,13 @@ def make_figure_1():
     ax[loo_sleep].set_ylim(0, 1)
 
     # MARK: l3o wake
-    l3o_violin_kwargs = deepcopy(violin_kws)
-    l3o_violin_kwargs["split"] = False
 
+    df_bundle.l3o = df_bundle.l3o[df_bundle.l3o["test_dataset"] != "dreamt"]
     # create a linear color map from cb_colors[0] to cb_colors[1]
     n_groups = df_bundle.l3o[N_ADDED_COL].nunique()
+
+    l3o_violin_kwargs = deepcopy(violin_kws)
+    l3o_violin_kwargs["split"] = False
     gradient_map = LinearSegmentedColormap.from_list(
         "l3o_palette",
         [cb_colors[0], cb_colors[2]],
@@ -714,7 +729,7 @@ def make_figure_1():
         data=df_bundle.l3o,
         x=N_ADDED_COL,
         y=WAKE_ACC_COL,
-        # hue=N_ADDED_COL,
+        hue=N_ADDED_COL,
         width=0.5,
         ax=ax[l3o_wake],
         **l3o_violin_kwargs,
@@ -744,7 +759,7 @@ def make_figure_1():
             return cb_colors[0]
         elif "Tr: Clinical" in s:
             return cb_colors[1]
-        elif "Tr: Mix" in s:
+        elif "Tr: Mix" in s or "Tr: H+C" in s:
             return cb_colors[2]
         elif "DREAMT" in s:
             return cb_colors[6]
@@ -860,10 +875,16 @@ def make_figure_2():
             set_cvr,
             x="easy_wakes",
             ax=axes[1][i],
+            stat="density",
             color=walch_hf_dreamt_colors[sets.index(s)],
         )
+        # add a vertical dashed line, black, at the median of easy_wakes
+        avg_easy = np.mean(set_cvr["easy_wakes"])
+        axes[1][i].axvline(x=avg_easy, color="black", linestyle="--")
         axes[0][i].set_title(DATA_SET_PRETTY_NAMES[s])
         axes[0][i].set_xlabel("")
+        axes[0][i].set_ylim(0.0, 1.05)
+        axes[1][i].set_ylim(0.0, 22)
         # ax.set_ylim(0.4, 1.05)
         if i == 0:
             axes[0][i].set_ylabel("AUROC")
