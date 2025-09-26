@@ -834,8 +834,119 @@ def easy_wake_level_t(
     )
     return c
 
+def make_figure_2_compact():
+    cb_colors = set_colorblind_friendly_colors()
 
-def make_figure_2():
+    # Create a 2-row layout: large regplot on top, compact boxen plot below (shared x-axis).
+    fig, (ax_reg, ax_box) = plt.subplots(
+        2,
+        1,
+        figsize=(10, 6),
+        gridspec_kw={"height_ratios": [3, 1], "hspace": 0.08},
+        sharex=True,
+    )
+
+    model_io = load_cached_model_in_out()
+    activity = model_io.X[..., 0]
+    yy = np.repeat(model_io.y, 2, axis=1)
+    wakes = yy == 0
+    non_masked = yy >= 0
+
+    easy = easy_wake_level_t(activity, wakes, non_masked, t=5)
+    easy_df = pd.DataFrame({"test_ids": model_io.subject_ids, "easy_wakes": easy})
+
+    rocs = load_rocs()
+    df_bundle = load_csvs()
+    df_bundle = enrich_csvs(df_bundle)
+
+    cvr = df_bundle.loo
+    aurocs = {
+        k: scipy.integrate.trapezoid(y=rocs[k]["tpr"], x=rocs[k]["fpr"]) for k in rocs
+    }
+    auroc_df = pd.DataFrame(list(aurocs.items()), columns=["unique_key", "auroc"])
+    cv_auc = pd.merge(cvr, auroc_df, on="unique_key")
+
+    cvr_plus = pd.merge(cv_auc, easy_df, on="test_ids")
+    cvr_diag = cvr_plus[(cvr_plus["train_dataset"] == cvr_plus["test_dataset"])]
+
+    # datasets of interest and mapping -> colors/markers/pretty names
+    sets = ["walch_et_al", "hf_cleaned", "dreamt"]
+    marker_map = {"walch_et_al": "o", "hf_cleaned": "s", "dreamt": "^"}
+    colors_map = dict(zip(sets, [cb_colors[0], cb_colors[1], cb_colors[6]]))
+    pretty = {k: DATA_SET_PRETTY_NAMES[k] for k in sets}
+
+    # --- Regression line fitted to all points (no scatter) ---
+    if len(cvr_diag) > 1:
+        sns.regplot(
+            data=cvr_diag,
+            x="easy_wakes",
+            y="auroc",
+            scatter=False,
+            ax=ax_reg,
+            line_kws={"color": "black", "linewidth": 2},
+            ci=95,
+        )
+
+    # --- Scatter points per dataset with different symbols, plotted on same axes ---
+    for ds in sets:
+        sub = cvr_diag[cvr_diag["test_dataset"] == ds]
+        if sub.shape[0] == 0:
+            continue
+        ax_reg.scatter(
+            sub["easy_wakes"],
+            sub["auroc"],
+            label=pretty[ds],
+            marker=marker_map[ds],
+            s=60,
+            c=[colors_map[ds]],
+            edgecolor="k",
+            alpha=0.9,
+        )
+
+    ax_reg.set_ylim(0.0, 1.05)
+    ax_reg.set_ylabel("AUROC")
+    ax_reg.set_xlabel("")  # shared x-label shown on the bottom axis
+    make_plot_pretty(ax_reg, fontsize_labels=16, fontsize_ticks=14)
+    ax_reg.legend(frameon=False, fontsize=12, loc="lower right")
+
+    # --- Embedded horizontal boxen (boxen ~ catplot boxen style) on bottom axis ---
+    # Use test_dataset as categorical y; orient horizontal so it aligns with x-axis
+    # Map dataset order to pretty names for nicer y tick labels and ordering
+    order = sets[::-1]  # reverse so top-to-bottom matches image style if desired
+    # Convert dataset column to categorical with desired order
+    cvr_diag["test_dataset"] = pd.Categorical(cvr_diag["test_dataset"], categories=order, ordered=True)
+
+    sns.boxenplot(
+        data=cvr_diag,
+        x="easy_wakes",
+        y="test_dataset",
+        order=order,
+        orient="h",
+        ax=ax_box,
+        palette=[colors_map[k] for k in order],
+        linewidth=1.0,
+    )
+
+    # Replace categorical tick labels with pretty names and remove spines for a cleaner look
+    ax_box.set_yticklabels([pretty[k] for k in order])
+    ax_box.set_xlabel("Fraction of Easy to Score Wakes")
+    ax_box.set_ylabel("")
+    make_plot_pretty(ax_box, fontsize_labels=14, fontsize_ticks=12)
+    ax_box.spines["top"].set_visible(False)
+    ax_box.spines["right"].set_visible(False)
+    ax_box.spines["left"].set_visible(False)
+
+    # Align x-limits between plots (use combined data extents with a small margin)
+    if not cvr_diag["easy_wakes"].empty:
+        xmin, xmax = cvr_diag["easy_wakes"].min(), cvr_diag["easy_wakes"].max()
+        margin = max(0.01, (xmax - xmin) * 0.05)
+        ax_reg.set_xlim(xmin - margin, xmax + margin)
+        ax_box.set_xlim(xmin - margin, xmax + margin)
+
+    fig.tight_layout()
+    fig.savefig(results_dir / "figure_2.png", dpi=300)
+
+def make_figure_2_supplemental():
     cb_colors = set_colorblind_friendly_colors()
     fig, axes = plt.subplots(2, 3, figsize=(17.6075, 7), sharey=False, sharex=True)
     model_io = load_cached_model_in_out()
@@ -900,9 +1011,9 @@ def make_figure_2():
         make_plot_pretty(axes[1][i], fontsize_labels=16, fontsize_ticks=14)
 
     fig.tight_layout()
-    fig.savefig(results_dir / "figure_2.png", dpi=300)
+    fig.savefig(results_dir / "figure_2_supplemental.png", dpi=300)
 
 
 if __name__ == "__main__":
     make_figure_1()
-    make_figure_2()
+    make_figure_2_compact()
