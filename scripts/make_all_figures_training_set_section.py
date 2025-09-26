@@ -36,19 +36,19 @@ import pisces2.plotting as plotting
 pisces_root = Path(__file__).parent.parent
 results_base_dir = pisces_root / "paper_results"
 results_dir = results_base_dir
-tag = "dreamt"
+tag = "final"
 loo_results_dir = results_dir / f"LOO-{tag}"
-loo_cache = loo_results_dir / "cache"
+loo_training_arts = loo_results_dir / "training_artifacts"
 l3o_results_dir = results_dir / f"L3O-{tag}"
 clinical_data_dir = pisces_root / "data" / "hf_raw"
 
 
 def set_tag(new_tag: str):
-    global tag, results_dir, loo_results_dir, loo_cache, l3o_results_dir
+    global tag, results_dir, loo_results_dir, loo_training_arts, l3o_results_dir
     tag = new_tag
     results_dir = results_base_dir
     loo_results_dir = results_dir / f"LOO-{tag}"
-    loo_cache = loo_results_dir / "cache"
+    loo_training_arts = loo_results_dir / "training_artifacts"
     l3o_results_dir = results_dir / f"L3O-{tag}"
 
 
@@ -374,7 +374,8 @@ class ModelIOBundle:
 def load_cached_model_in_out() -> ModelIOBundle:
     # returns
 
-    input_bundle = np.load(loo_cache / "cv_inputs.npz", allow_pickle=True)
+    # run time "5" contains the full data set, with all subjects
+    input_bundle = np.load(loo_training_arts / "cv_inputs_5.npz", allow_pickle=True)
     X, y, time, datasets, subids = (
         input_bundle["X"],
         input_bundle["y"],
@@ -834,7 +835,6 @@ def easy_wake_level_t(
 
 
 def make_figure_2():
-    set_tag("dreamt")
     cb_colors = set_colorblind_friendly_colors()
     fig, axes = plt.subplots(2, 3, figsize=(17.6075, 7), sharey=False, sharex=True)
     model_io = load_cached_model_in_out()
@@ -843,7 +843,7 @@ def make_figure_2():
     wakes = yy == 0
     non_masked = yy >= 0
 
-    easy = easy_wake_level_t(activity, wakes, non_masked, t=15)
+    easy = easy_wake_level_t(activity, wakes, non_masked, t=5)
     easy_df = pd.DataFrame({"test_ids": model_io.subject_ids, "easy_wakes": easy})
 
     rocs = load_rocs()

@@ -3,14 +3,14 @@
         "walch_et_al"
     ],
     "testing_sets": [
-        "walch_et_al",
-        "hf_cleaned"
+        "walch_et_al"
     ],
-    "experiment_flag": "hpo-auc",
+    "experiment_flag": "healthy",
+    "run_time": 6,
     "leave_k_out": null,
     "k_new": null,
     "roc_legend": "Tr: Healthy",
-    "run_extn": "LOO-hpo-auc",
+    "run_extn": "LOO-healthy",
     "params": {
         "base_dilation": 2,
         "base_filters": 8,
