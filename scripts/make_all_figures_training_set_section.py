@@ -40,7 +40,7 @@ tag = "final"
 loo_results_dir = results_dir / f"LOO-{tag}"
 loo_training_arts = loo_results_dir / "training_artifacts"
 l3o_results_dir = results_dir / f"L3O-{tag}"
-clinical_data_dir = pisces_root / "data" / "hf_raw"
+clinical_data_dir = pisces_root / "data" / "hf_cleaned"
 
 
 def set_tag(new_tag: str):
@@ -370,20 +370,21 @@ class ModelIOBundle:
     datasets: np.ndarray
     subject_ids: np.ndarray
 
+    @classmethod
+    def from_npz(cls, npz_path: Path) -> "ModelIOBundle":
+        input_bundle = np.load(npz_path, allow_pickle=True)
+        X, y, time, datasets, subids = (
+            input_bundle["X"],
+            input_bundle["y"],
+            input_bundle["time"],
+            input_bundle["datasets"],
+            input_bundle["subject_ids"],
+        )
+        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subids)
+
 
 def load_cached_model_in_out() -> ModelIOBundle:
-    # returns
-
-    # run time "5" contains the full data set, with all subjects
-    input_bundle = np.load(loo_training_arts / "cv_inputs_5.npz", allow_pickle=True)
-    X, y, time, datasets, subids = (
-        input_bundle["X"],
-        input_bundle["y"],
-        input_bundle["time"],
-        input_bundle["datasets"],
-        input_bundle["subject_ids"],
-    )
-    return ModelIOBundle(X=X, y=y, time=time, datasets=datasets, subject_ids=subids)
+    return ModelIOBundle.from_npz(loo_training_arts / "cv_inputs_1.npz")
 
 
 def load_rocs() -> dict:

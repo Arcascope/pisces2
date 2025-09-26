@@ -29,12 +29,12 @@ echo "LOO, train on mix of healthy + HF clinical, evaluate on healthy + HFC..."
 echo "LOO, training on DREAMT, evaluate on all..."
 ../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_dreamt.json && echo "Done tr_dreamt!"
 
-echo "LOO, training on DREAMT + HF, evaluate on all..."
-../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_dreamt_hf.json && echo "Done tr_dreamt_hf!"
+# echo "LOO, training on DREAMT + HF, evaluate on all..."
+# ../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_dreamt_hf.json && echo "Done tr_dreamt_hf!"
 
-echo "LOO all data..."
-../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_all.json && echo "Done tr_all!"
+# echo "LOO all data..."
+# ../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_all.json && echo "Done tr_all!"
 
 ./l3o.sh
 
-./make_all_figures_training_set_section.py
+python make_all_figures_training_set_section.py
