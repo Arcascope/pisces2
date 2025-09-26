@@ -24,6 +24,7 @@ import scipy
 import seaborn as sns
 
 import scipy
+from scipy import stats
 import matplotlib.pyplot as plt
 from matplotlib import rcParams
 import matplotlib.font_manager as fm
@@ -687,24 +688,24 @@ def make_figure_1():
     }
 
     # MARK: loo wake
-    sns.violinplot(
+    sns.boxenplot(
         data=df_bundle.loo,
         y=WAKE_ACC_COL,
         x=TESTING_SET_COL,
         hue=TRAINING_SET_COL,
         ax=ax[loo_wake],
-        **violin_kws,
+        # **violin_kws,
     )
     ax[loo_wake].set_ylabel(WAKE_ACC_COL)
 
     # MARK: loo sleep
-    sns.violinplot(
+    sns.boxenplot(
         data=df_bundle.loo,
         x=TESTING_SET_COL,
         hue=TRAINING_SET_COL,
         y="sleep_accuracy",
         ax=ax[loo_sleep],
-        **violin_kws,
+        # **violin_kws,
     )
     # ax[loo_sleep].axhline(y=0.95, ls=":", c="black")
     ax[loo_sleep].set_ylim(0, 1)
@@ -727,14 +728,15 @@ def make_figure_1():
     gradient_colors = [gradient_map(i / (n_groups - 1)) for i in range(n_groups)]
     l3o_violin_kwargs["palette"] = gradient_colors
 
-    sns.violinplot(
+    sns.boxenplot(
         data=df_bundle.l3o,
         x=N_ADDED_COL,
         y=WAKE_ACC_COL,
         hue=N_ADDED_COL,
         width=0.5,
         ax=ax[l3o_wake],
-        **l3o_violin_kwargs,
+        palette=gradient_colors,
+        # **l3o_violin_kwargs,
     )
     ax[l3o_wake].set_ylim(0, 1)
     ax[l3o_wake].set_xlabel("Number of Clinical Subjects Added to Training Set")
@@ -743,14 +745,14 @@ def make_figure_1():
     # MARK: loo vs diagnosis
     just_clinicals = df_bundle.loo  # [df_bundle.loo['test_dataset'] == "hf_raw"]
     ndiag_str = "Healthy"
-    sns.violinplot(
+    sns.boxenplot(
         data=just_clinicals.fillna(value=ndiag_str),
         x=OSA_COL,
         y=WAKE_ACC_COL,
         hue=TRAINING_SET_COL,
         ax=ax[loo_diagnosis],
         order=[ndiag_str, "Mild", "Moderate", "Severe"],
-        **violin_kws,
+        # **violin_kws,
     )
     ax[loo_diagnosis].set_ylim(0, 1)
     print(df_bundle.loo["roc_legend_key"].unique())
@@ -907,14 +909,26 @@ def make_figure_2_compact():
     ax_reg.set_ylabel("AUROC")
     ax_reg.set_xlabel("")  # shared x-label shown on the bottom axis
     make_plot_pretty(ax_reg, fontsize_labels=16, fontsize_ticks=14)
+    # moved legend to bottom-right as requested
     ax_reg.legend(frameon=False, fontsize=12, loc="lower right")
 
+    # compute p-value for the overall fit and add bottom-center text
+    p_value = np.nan
+    if cvr_diag.shape[0] >= 2:
+        x = cvr_diag["easy_wakes"].to_numpy(dtype=float)
+        y = cvr_diag["auroc"].to_numpy(dtype=float)
+        try:
+
+            lr = stats.linregress(x, y)
+            p_value = lr.pvalue
+        except Exception:
+            p_value = np.nan
+
     # --- Embedded horizontal boxen (boxen ~ catplot boxen style) on bottom axis ---
-    # Use test_dataset as categorical y; orient horizontal so it aligns with x-axis
-    # Map dataset order to pretty names for nicer y tick labels and ordering
-    order = sets[::-1]  # reverse so top-to-bottom matches image style if desired
-    # Convert dataset column to categorical with desired order
-    cvr_diag["test_dataset"] = pd.Categorical(cvr_diag["test_dataset"], categories=order, ordered=True)
+    order = sets[::-1]
+    cvr_diag["test_dataset"] = pd.Categorical(
+        cvr_diag["test_dataset"], categories=order, ordered=True
+    )
 
     sns.boxenplot(
         data=cvr_diag,
@@ -944,6 +958,11 @@ def make_figure_2_compact():
         ax_box.set_xlim(xmin - margin, xmax + margin)
 
     fig.tight_layout()
+
+    # embed p-value text at bottom-center of the figure
+    p_text = f"p={p_value:.3g}" if not np.isnan(p_value) else "p=nan"
+    fig.text(0.5, 0.5, p_text, ha="center", va="bottom", fontsize=12)
+
     fig.savefig(results_dir / "figure_2.png", dpi=300)
 
 def make_figure_2_supplemental():
