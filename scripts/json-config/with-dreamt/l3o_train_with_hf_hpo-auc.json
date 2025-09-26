@@ -5,7 +5,7 @@
     "testing_sets": [
         "hf_cleaned"
     ],
-    "experiment_flag": "dreamt",
+    "experiment_flag": "final",
     "leave_k_out": 3,
     "leave_k_out_mc_iter": 1,
     "k_new": [
@@ -17,7 +17,7 @@
         -3
     ],
     "roc_legend": "Tr: Healthy + Clinical 1",
-    "run_extn": "L3O-dreamt",
+    "run_extn": "L3O-final",
     "params": {
         "base_dilation": 2,
         "base_filters": 8,

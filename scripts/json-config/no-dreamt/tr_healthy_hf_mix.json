@@ -7,12 +7,12 @@
         "walch_et_al",
         "hf_cleaned"
     ],
-    "experiment_flag": "dreamt",
+    "experiment_flag": "final",
     "run_time": 6,
     "leave_k_out": null,
     "k_new": null,
     "roc_legend": "Tr: H+C",
-    "run_extn": "LOO-dreamt",
+    "run_extn": "LOO-final",
     "params": {
         "base_dilation": 2,
         "base_filters": 8,

@@ -8,11 +8,11 @@
         "dreamt"
     ],
     "run_time": 1,
-    "experiment_flag": "dreamt",
+    "experiment_flag": "final",
     "leave_k_out": null,
     "k_new": null,
     "roc_legend": "Tr: Healthy",
-    "run_extn": "LOO-dreamt",
+    "run_extn": "LOO-final",
     "params": {
         "base_dilation": 2,
         "base_filters": 8,
