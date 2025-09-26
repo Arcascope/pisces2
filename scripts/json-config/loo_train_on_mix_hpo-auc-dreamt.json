@@ -1,12 +1,12 @@
 {
     "training_sets": [
         "walch_et_al",
-        "hf_raw",
+        "hf_cleaned",
         "dreamt"
     ],
     "testing_sets": [
         "walch_et_al",
-        "hf_raw",
+        "hf_cleaned",
         "dreamt"
     ],
     "experiment_flag": "dreamt",

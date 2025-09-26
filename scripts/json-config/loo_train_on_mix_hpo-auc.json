@@ -1,11 +1,11 @@
 {
     "training_sets": [
         "walch_et_al",
-        "hf_raw"
+        "hf_cleaned"
     ],
     "testing_sets": [
         "walch_et_al",
-        "hf_raw"
+        "hf_cleaned"
     ],
     "experiment_flag": "hpo-auc",
     "leave_k_out": null,

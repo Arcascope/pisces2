@@ -12,6 +12,7 @@ from typing import Callable, Dict, List, Tuple
 import scipy
 import seaborn as sns
 import tensorflow as tf
+
 tf.data.experimental.enable_debug_mode()
 tf.config.run_functions_eagerly(True)  # Disable ALL tf.function compilation
 import keras
@@ -119,33 +120,34 @@ ACC_G = {
 #     """Force cleanup if memory usage exceeds threshold."""
 #     import psutil
 #     import gc
-    
+
 #     process = psutil.Process()
 #     mem_gb = process.memory_info().rss / 1e9
-    
+
 #     if mem_gb > threshold_gb:
 #         print(f"Memory usage {mem_gb:.1f}GB exceeds threshold, forcing cleanup...")
-        
+
 #         # Clear all TensorFlow state
 #         keras.backend.clear_session()
-        
+
 #         # Force garbage collection
 #         for _ in range(3):
 #             gc.collect()
-        
+
 #         # Optional: restart TensorFlow
 #         # This is drastic but effective
 #         import sys
 #         tf_modules = [m for m in sys.modules if 'tensorflow' in m]
 #         for m in tf_modules:
 #             del sys.modules[m]
-        
+
 #         # Re-import
 #         import tensorflow as tf
 #         tf.config.run_functions_eagerly(True)
-        
+
 #         return True
 #     return False
+
 
 def should_mask_psg(data_set_name):
     for key in MASK:
@@ -157,7 +159,6 @@ def get_acc_g_factor(data_set_name):
     for key in ACC_G:
         if key in data_set_name:
             return ACC_G[key]
-
 
 
 class SleepClassifier(plearn.LOOClassifier):
@@ -224,7 +225,6 @@ class SleepClassifier(plearn.LOOClassifier):
                         raw_psg_data = pds.map_psg_to_numeric_hf_disordered(
                             raw_psg_data
                         )
-                    
 
                     # Extract features
                     set_freq = END_HZ
@@ -332,17 +332,19 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # Create debug model for visualization
         debug_outputs = {
-            'main_branch': main_branch,
-            'wide_branch': wide_branch, 
-            'combined': combined,
-            'attention_output': pre_output,
-            'final_output': output
+            "main_branch": main_branch,
+            "wide_branch": wide_branch,
+            "combined": combined,
+            "attention_output": pre_output,
+            "final_output": output,
         }
-        debug_model = keras.Model(inputs=main_input, outputs=debug_outputs, name=f"{name}_debug")
+        debug_model = keras.Model(
+            inputs=main_input, outputs=debug_outputs, name=f"{name}_debug"
+        )
         model.debug_model = debug_model
 
         return model
-    
+
     def create_wide_path(
         self,
         main_input: layers.Input,
@@ -394,7 +396,12 @@ class SleepClassifier(plearn.LOOClassifier):
         return main_branch
 
     def conv1d_block(
-        self, x, filters: int, kernel_size: int, dilation_rate: int = 1, name: str = None
+        self,
+        x,
+        filters: int,
+        kernel_size: int,
+        dilation_rate: int = 1,
+        name: str = None,
     ):
         y = layers.Conv1D(
             filters,
@@ -410,19 +417,19 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return y
 
-    def attention_block(self, x, num_heads=4, ff_filters=None, ff_kernel_size=3, block_idx: int = 0):
+    def attention_block(
+        self, x, num_heads=4, ff_filters=None, ff_kernel_size=3, block_idx: int = 0
+    ):
         if ff_filters is None:
             ff_filters = x.shape[-1] * 2
 
         # Multi-head attention with causal masking for temporal dependencies
         attention = layers.MultiHeadAttention(
-            num_heads=num_heads, 
-            key_dim=x.shape[-1] // num_heads,
-            dropout=0.1
+            num_heads=num_heads, key_dim=x.shape[-1] // num_heads, dropout=0.1
         )
-        
+
         attn_out = attention(x, x, use_causal_mask=True)
-            
+
         x = layers.Add(name=f"attn_add_0_{block_idx}")([x, attn_out])
         x = layers.LayerNormalization(name=f"attn_ln_0_{block_idx}")(x)
 
@@ -438,15 +445,15 @@ class SleepClassifier(plearn.LOOClassifier):
         )(x)
         ff = layers.Dropout(0.1, name=f"attn_dropout_{block_idx}")(ff)
         ff = layers.Conv1D(
-            x.shape[-1], 
-            kernel_size=ff_kernel_size, 
+            x.shape[-1],
+            kernel_size=ff_kernel_size,
             padding="same",
             kernel_regularizer=self._regularizer(),
-            name=f"attn_c2_{block_idx}"
+            name=f"attn_c2_{block_idx}",
         )(ff)
         x = layers.Add(name=f"attn_add_1_{block_idx}")([x, ff])
         x = layers.LayerNormalization(name=f"attn_ln_1_{block_idx}")(x)
-        
+
         return x
 
     def perform_cross_validation(
@@ -468,42 +475,45 @@ class SleepClassifier(plearn.LOOClassifier):
             return self.leave_one_out_cv(
                 all_features,
             )
-        
 
     def print_memory_usage(self):
         import psutil
 
         process = psutil.Process()
         print(f"Memory usage: {process.memory_info().rss / 1024 / 1024:.1f} MB")
-    
-    def _run_single_iteration(self,
-                              X_train: np.ndarray,
-                              y_train: np.ndarray,
-                              X_val: np.ndarray | None,
-                              y_val: np.ndarray | None,
-                              X_test: np.ndarray,
-                              y_test: np.ndarray,
-                              sets_train: np.ndarray,
-                              ids_test: np.ndarray,
-                              ids_train: np.ndarray,
-                              roc_legend_key: str,
-                              training_sets: List[str],
-                              testing_sets: List[str],
-                              training_metrics: List[Callable],
-                              loss: Callable,
-                              initial_lr: float,
-                              test_key: str,
-                              epochs: int,
-                              batch: int,
-                              fit_verbose: int = 0):
+
+    def _run_single_iteration(
+        self,
+        X_train: np.ndarray,
+        y_train: np.ndarray,
+        X_val: np.ndarray | None,
+        y_val: np.ndarray | None,
+        X_test: np.ndarray,
+        y_test: np.ndarray,
+        sets_train: np.ndarray,
+        ids_test: np.ndarray,
+        ids_train: np.ndarray,
+        roc_legend_key: str,
+        training_sets: List[str],
+        testing_sets: List[str],
+        training_metrics: List[Callable],
+        loss: Callable,
+        initial_lr: float,
+        test_key: str,
+        epochs: int,
+        batch: int,
+        fit_verbose: int = 0,
+    ):
         start = time.time()
         # Create and compile model
         model = self.create_model(input_shape=X_train[0].shape)
 
         # Compile
-        optimizer = keras.optimizers.AdamW(learning_rate=self.config.lr,
-                                           weight_decay=self.config.weight_decay,
-                                           clipnorm=1.0)
+        optimizer = keras.optimizers.AdamW(
+            learning_rate=self.config.lr,
+            weight_decay=self.config.weight_decay,
+            clipnorm=1.0,
+        )
         model.compile(
             optimizer=optimizer,
             loss=loss,
@@ -549,13 +559,14 @@ class SleepClassifier(plearn.LOOClassifier):
             batch_size=batch,
             epochs=epochs,
             validation_data=(X_val, y_val) if X_val is not None else None,
-            validation_split=0.2 if X_val is None else 0.0,  # ignored if val data provided
+            validation_split=(
+                0.2 if X_val is None else 0.0
+            ),  # ignored if val data provided
             callbacks=callbacks,
             verbose=fit_verbose,
         )
         end = time.time()
         print(f">>>>>>> Took {end - start:.2f} seconds to train 1 split")
-
 
         # contextualize the results, compare stats of train and test sets
         print(
@@ -568,15 +579,10 @@ class SleepClassifier(plearn.LOOClassifier):
         test_stds = np.std(X_test, axis=0)
         while test_stds.ndim > 1:
             test_stds = np.std(test_stds, axis=0)
-        print(
-            f"X_test\n\tmean: {test_means}\n\t std: {test_stds}"
-        )
+        print(f"X_test\n\tmean: {test_means}\n\t std: {test_stds}")
 
         if testing_sets:
-            set_select = np.full(
-                shape=sets_train.shape,
-                fill_value=False,
-                dtype=bool)
+            set_select = np.full(shape=sets_train.shape, fill_value=False, dtype=bool)
             for ds in testing_sets:
                 if ds in training_sets:
                     set_select = np.logical_or(set_select, sets_train == ds)
@@ -584,7 +590,9 @@ class SleepClassifier(plearn.LOOClassifier):
                 X_train_from_test_set = X_train[set_select]
                 y_train_from_test_set = y_train[set_select]
             else:
-                print("Warning: No training data from testing sets, using all training data for thresholding.")
+                print(
+                    "Warning: No training data from testing sets, using all training data for thresholding."
+                )
                 X_train_from_test_set = X_train
                 y_train_from_test_set = y_train
         else:
@@ -646,9 +654,7 @@ class SleepClassifier(plearn.LOOClassifier):
         if outputs_1d:
             y_test_logits = y_test_logits[..., -1]  # Get logits for the sleep class
             y_test_proba = 1 / (1 + np.exp(-y_test_logits))
-            y_test_proba = tf.stack(
-                [1 - y_test_proba, y_test_proba], axis=-1
-            ).numpy()
+            y_test_proba = tf.stack([1 - y_test_proba, y_test_proba], axis=-1).numpy()
         else:
             y_test_proba = tf.nn.softmax(y_test_logits, axis=-1).numpy()
         y_pred_class, y_pred_prob, metrics = plearn.evaluate_predictions(
@@ -663,8 +669,7 @@ class SleepClassifier(plearn.LOOClassifier):
         )
         plearn.print_metrics(metrics)
 
-
-        #MARK: Save the model
+        # MARK: Save the model
         model_save_path = self.cache_dir / "final" / f"model_{test_key}.keras"
         os.makedirs(model_save_path.parent, exist_ok=True)
         model.save(model_save_path)
@@ -689,7 +694,7 @@ class SleepClassifier(plearn.LOOClassifier):
             y_test=y_test,
             y_test_proba=y_test_proba,
             legend_key=roc_legend_key,
-            test_ids=ids_test
+            test_ids=ids_test,
         )
 
         # remove confusion matrix
@@ -700,7 +705,7 @@ class SleepClassifier(plearn.LOOClassifier):
         print(f">>>>>>> Single split took {end - start:.2f} seconds.")
 
         return row_data, roc_data, y_pred_prob, y_pred_class, model
-    
+
     def load_csv_results(self, csv_path: Path):
         """Load results from a CSV file."""
 
@@ -710,10 +715,10 @@ class SleepClassifier(plearn.LOOClassifier):
             return
 
         self.results = None
-    
-    def add_result_row(self,
-                       row_data: Dict[str, float | int | str],
-                       save_csv: bool = True):
+
+    def add_result_row(
+        self, row_data: Dict[str, float | int | str], save_csv: bool = True
+    ):
         if self.results is None:
             print(f"Setting up new results table. First row: {row_data}")
             self.results = pd.DataFrame([row_data])
@@ -728,32 +733,34 @@ class SleepClassifier(plearn.LOOClassifier):
             print(f"Results saved to {csv_path}")
 
         return len(self.results)
-    
+
     def get_csv_path(self) -> Path:
         """Get the path to the CSV file where results are saved."""
         return self.output_dir / f"cv_results_{NUM_CLASSES}_stages.csv"
-    
+
     def get_lko_add_n_path(self) -> Path:
         """Get the path to the leave-k-out cross-validation results file."""
         return self.output_dir / f"lko_add_n_results_{NUM_CLASSES}_stages.csv"
-    
+
     def get_roc_path(self) -> Path:
         """Get the path to the ROC curves file."""
         return self.get_roc_extn_path("npz")
-    
+
     def get_roc_plot_path(self) -> Path:
         """Get the path to the ROC curves plot."""
         return self.get_roc_extn_path("png")
-    
+
     def get_roc_extn_path(self, extn: str) -> Path:
         return self.output_dir / f"roc_curves.{extn}"
-    
-    def save_roc_data(self,
-                     roc_curves: Dict[str, np.ndarray | float],
-                     fpr_to_mark: float | Dict[str, float] = None,
-                     title: str | None = None,
-                     save_npz: bool = True,
-                     plot_curves: bool = True) -> Dict[str, np.ndarray | float]:
+
+    def save_roc_data(
+        self,
+        roc_curves: Dict[str, np.ndarray | float],
+        fpr_to_mark: float | Dict[str, float] = None,
+        title: str | None = None,
+        save_npz: bool = True,
+        plot_curves: bool = True,
+    ) -> Dict[str, np.ndarray | float]:
         """Add ROC data to the existing dictionary and optionally save it."""
         roc_path = self.get_roc_path()
         if roc_curves is None:
@@ -761,8 +768,7 @@ class SleepClassifier(plearn.LOOClassifier):
             roc_curves = {}
             if roc_path.exists():
                 with np.load(roc_path, allow_pickle=True) as data:
-                    roc_curves = data['arr_0'].item()
-
+                    roc_curves = data["arr_0"].item()
 
         if save_npz:
             np.savez(roc_path, roc_curves, allow_pickle=True)
@@ -777,7 +783,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 mean_curves_only=True,
                 add_ci_shading=False,
                 hue="train",
-                style="test"
+                style="test",
             )
             roc_plot_path = self.get_roc_plot_path()
             fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")
@@ -788,18 +794,24 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return roc_curves
 
-    def compute_roc_data(self,
-                          y_test: np.ndarray,
-                          y_test_proba: np.ndarray,
-                          test_ids: np.ndarray,
-                          legend_key: str,
-                          plot_bottom_tpr: bool = False):
-        #MARK: ROC Curves
+    def compute_roc_data(
+        self,
+        y_test: np.ndarray,
+        y_test_proba: np.ndarray,
+        test_ids: np.ndarray,
+        legend_key: str,
+        plot_bottom_tpr: bool = False,
+    ):
+        # MARK: ROC Curves
         # Now use sklearn to compute ROC curves for wake vs sleep
         # with sleep as the positive class
-        y_test_sleep_proba = (1 - y_test_proba[..., WAKE_CLASS])
-        y_test_proba_flat_sleep = y_test_sleep_proba.reshape(-1,)
-        y_test_flat = y_test.reshape(-1,)
+        y_test_sleep_proba = 1 - y_test_proba[..., WAKE_CLASS]
+        y_test_proba_flat_sleep = y_test_sleep_proba.reshape(
+            -1,
+        )
+        y_test_flat = y_test.reshape(
+            -1,
+        )
         y_test_valid = y_test_flat >= 0  # discard -1 labels
         y_test_flat = y_test_flat[y_test_valid]
         y_test_proba_flat_sleep = y_test_proba_flat_sleep[y_test_valid]
@@ -829,13 +841,15 @@ class SleepClassifier(plearn.LOOClassifier):
             #     y_test_pred = y_test_pred[None, ...]
             for i in range(y_test_pred.shape[0]):
                 subject_id = test_ids[i]
-                print(f"Plotting hypnogram for {subject_id} with bottom threshold {bottom_threshold}")
+                print(
+                    f"Plotting hypnogram for {subject_id} with bottom threshold {bottom_threshold}"
+                )
                 this_y_true = y_test[i]
                 this_y_pred = y_test_pred[i]
                 this_mask = this_y_true >= 0
                 this_y_true_filt = this_y_true[this_mask]
                 this_y_pred_filt = this_y_pred[this_mask]
-                true_wakes = this_y_true_filt != WAKE_CLASS 
+                true_wakes = this_y_true_filt != WAKE_CLASS
                 correct_pred_wakes = this_y_pred_filt[true_wakes] != WAKE_CLASS
                 this_tpr = np.mean(correct_pred_wakes)
                 plotting.plot_hypnogram(
@@ -847,119 +861,147 @@ class SleepClassifier(plearn.LOOClassifier):
                     saveto=self.output_dir / f"{subject_id}_bottom_tpr_hypnogram.png",
                 )
 
-
         return roc_data
-    
-    def visualize_branch_activations(self, model, X_sample, y_sample, subject_id="unknown", save_dir=None):
+
+    def visualize_branch_activations(
+        self, model, X_sample, y_sample, subject_id="unknown", save_dir=None
+    ):
         """Visualize what each branch (main, wide, attention) is learning."""
         import matplotlib.pyplot as plt
         from mpl_toolkits.axes_grid1 import make_axes_locatable
-        
-        if not hasattr(model, 'debug_model'):
-            print("Model doesn't have debug_model. Create model with visualization enabled.")
+
+        if not hasattr(model, "debug_model"):
+            print(
+                "Model doesn't have debug_model. Create model with visualization enabled."
+            )
             return
-            
+
         if save_dir is None:
             save_dir = self.output_dir / "branch_visualizations"
         save_dir = Path(save_dir)
         save_dir.mkdir(exist_ok=True, parents=True)
-        
+
         # Get intermediate outputs
         debug_outputs = model.debug_model(X_sample[None, ...])
-        
+
         # Create subplots for each branch + final with consistent alignment
         fig, axes = plt.subplots(6, 1, figsize=(20, 24))
-        
+
         # Plot input features
         ax = axes[0]
-        im = ax.imshow(X_sample.T, aspect='auto', cmap='viridis', interpolation='nearest')
-        ax.set_title(f'Input Features - Subject {subject_id}')
-        ax.set_ylabel('Feature Channel')
+        im = ax.imshow(
+            X_sample.T, aspect="auto", cmap="viridis", interpolation="nearest"
+        )
+        ax.set_title(f"Input Features - Subject {subject_id}")
+        ax.set_ylabel("Feature Channel")
         ax.set_xlim(0, len(X_sample))
-        
+
         # Plot main branch activations (average across filters)
         ax = axes[1]
-        main_avg = np.mean(debug_outputs['main_branch'][0], axis=-1)
-        ax.imshow(debug_outputs['main_branch'][0].numpy().T, label='Main Branch (Short-term)', aspect="auto", cmap="spring")
-        ax.set_title('Main Branch: Short-term Temporal Features')
-        ax.set_ylabel('Activation')
+        main_avg = np.mean(debug_outputs["main_branch"][0], axis=-1)
+        ax.imshow(
+            debug_outputs["main_branch"][0].numpy().T,
+            label="Main Branch (Short-term)",
+            aspect="auto",
+            cmap="spring",
+        )
+        ax.set_title("Main Branch: Short-term Temporal Features")
+        ax.set_ylabel("Activation")
         ax.set_xlim(0, len(main_avg))
-        
+
         # Plot wide branch activations
-        ax = axes[2] 
-        wide_avg = np.mean(debug_outputs['wide_branch'][0], axis=-1)
-        ax.imshow(debug_outputs['wide_branch'][0].numpy().T, label='Wide Branch (Long-term)', aspect="auto", cmap='summer')
+        ax = axes[2]
+        wide_avg = np.mean(debug_outputs["wide_branch"][0], axis=-1)
+        ax.imshow(
+            debug_outputs["wide_branch"][0].numpy().T,
+            label="Wide Branch (Long-term)",
+            aspect="auto",
+            cmap="summer",
+        )
         # ax.plot(wide_avg, label='Wide Branch (Long-term)', color='red')
-        ax.set_title('Wide Branch: Long-term Temporal Features (Dilated)')
-        ax.set_ylabel('Activation')
+        ax.set_title("Wide Branch: Long-term Temporal Features (Dilated)")
+        ax.set_ylabel("Activation")
         ax.set_xlim(0, len(wide_avg))
-        
+
         # Plot attention output
         ax = axes[3]
-        attn_avg = np.mean(debug_outputs['attention_output'][0], axis=-1)
-        ax.imshow(debug_outputs['attention_output'][0].numpy().T, label='Attention Output', aspect="auto", cmap='cool')
+        attn_avg = np.mean(debug_outputs["attention_output"][0], axis=-1)
+        ax.imshow(
+            debug_outputs["attention_output"][0].numpy().T,
+            label="Attention Output",
+            aspect="auto",
+            cmap="cool",
+        )
         # ax.plot(attn_avg, label='Attention Output', color='green')
-        ax.set_title('Attention Block: Sequence Dependencies')
-        ax.set_ylabel('Activation')
+        ax.set_title("Attention Block: Sequence Dependencies")
+        ax.set_ylabel("Activation")
         ax.set_xlim(0, len(attn_avg))
-        
+
         # Plot final predictions vs ground truth
         ax = axes[4]
-        final_logits = debug_outputs['final_output'][0]
+        final_logits = debug_outputs["final_output"][0]
         if final_logits.shape[-1] == 1:
             # Binary case
             probs = 1 / (1 + np.exp(-final_logits[..., 0]))
-            ax.plot(probs, label='Sleep Probability', color='purple')
+            ax.plot(probs, label="Sleep Probability", color="purple")
         else:
-            # Multi-class case  
+            # Multi-class case
             probs = tf.nn.softmax(final_logits, axis=-1).numpy()
             ax.stackplot(
                 np.arange(final_logits.shape[0]),
                 *[probs[:, i] for i, class_name in enumerate(CLASS_NAMES)],
                 labels=CLASS_NAMES,
-                )
-        
+            )
+
         # Plot ground truth
         valid_mask = y_sample >= 0
         if np.any(valid_mask):
             y_valid = y_sample[valid_mask]
             time_valid = np.arange(len(y_sample))[valid_mask]
-            ax.scatter(time_valid, y_valid / max(NUM_CLASSES-1, 1), 
-                      label='Ground Truth', color='black', alpha=0.6, s=10)
-        
-        ax.set_title('Final Predictions vs Ground Truth')
-        ax.set_ylabel('Probability / Scaled GT')
+            ax.scatter(
+                time_valid,
+                y_valid / max(NUM_CLASSES - 1, 1),
+                label="Ground Truth",
+                color="black",
+                alpha=0.6,
+                s=10,
+            )
+
+        ax.set_title("Final Predictions vs Ground Truth")
+        ax.set_ylabel("Probability / Scaled GT")
         ax.set_xlim(0, len(y_sample))
         ax.legend()
-        
+
         # Feature correlation heatmap
         ax = axes[5]
-        combined_features = debug_outputs['combined'][0].numpy()  # [time, features]
+        combined_features = debug_outputs["combined"][0].numpy()  # [time, features]
         corr_matrix = np.corrcoef(combined_features.T)
-        im = ax.imshow(corr_matrix, cmap='coolwarm', vmin=-1, vmax=1)
-        ax.set_title('Combined Feature Correlations')
-        ax.set_xlabel('Feature Index')
-        ax.set_ylabel('Feature Index')
-        
+        im = ax.imshow(corr_matrix, cmap="coolwarm", vmin=-1, vmax=1)
+        ax.set_title("Combined Feature Correlations")
+        ax.set_xlabel("Feature Index")
+        ax.set_ylabel("Feature Index")
+
         plt.tight_layout()
-        
+
         # Save plot
         save_path = save_dir / f"branch_analysis_{subject_id}.png"
-        plt.savefig(save_path, dpi=200, bbox_inches='tight')
+        plt.savefig(save_path, dpi=200, bbox_inches="tight")
         print(f"Branch visualization saved to: {save_path}")
         plt.close()
-        
+
         # Also save attention weights if possible
         self._visualize_attention_weights(model, X_sample, subject_id, save_dir)
-        
+
         return debug_outputs
-    
+
     def _visualize_attention_weights(self, model, X_sample, subject_id, save_dir):
         """Extract and visualize attention weights."""
         try:
             # This is trickier - need to modify attention block to return weights
             # For now, just placeholder
-            print(f"Attention weight visualization for {subject_id} - TODO: implement weight extraction")
+            print(
+                f"Attention weight visualization for {subject_id} - TODO: implement weight extraction"
+            )
         except Exception as e:
             print(f"Could not extract attention weights: {e}")
     
@@ -1043,7 +1085,6 @@ class SleepClassifier(plearn.LOOClassifier):
                 fig.savefig(self.output_dir / f"violin_plot.png", dpi=300)
                 plt.close('all')
 
-
     def leave_one_out_cv(
         self,
         all_features: Dict[str, pds.MotionExtraction],
@@ -1052,13 +1093,19 @@ class SleepClassifier(plearn.LOOClassifier):
         unique_keys = list(all_features.keys())
         results = []
 
-        subject_ids, big_X_inputs, big_y_inputs, big_time, dataset_array = self.prepare_data_arrays(all_features, unique_keys)
+        subject_ids, big_X_inputs, big_y_inputs, big_time, dataset_array = (
+            self.prepare_data_arrays(all_features, unique_keys)
+        )
 
         # save these inputs
-        np.savez_compressed(self.cache_dir / f"cv_inputs.npz",
-                            X=big_X_inputs, y=big_y_inputs, time=big_time, datasets=dataset_array,
-                            subject_ids=subject_ids)
-
+        np.savez_compressed(
+            self.cache_dir / f"cv_inputs.npz",
+            X=big_X_inputs,
+            y=big_y_inputs,
+            time=big_time,
+            datasets=dataset_array,
+            subject_ids=subject_ids,
+        )
 
         training_sets = self.config.training_sets
         testing_sets = self.config.testing_sets
@@ -1070,8 +1117,8 @@ class SleepClassifier(plearn.LOOClassifier):
         if roc_path.exists():
             print(f"Loading existing ROC curves from {roc_path}")
             with np.load(roc_path, allow_pickle=True) as data:
-                roc_curves = data['arr_0'].item()
-        
+                roc_curves = data["arr_0"].item()
+
         hypno_dir = self.output_dir / "hypnograms"
         bland_atlman_dir = self.output_dir / "bland_altman"
         os.makedirs(hypno_dir, exist_ok=True)
@@ -1085,7 +1132,7 @@ class SleepClassifier(plearn.LOOClassifier):
                         idx, class_name=CLASS_NAMES[idx]
                     )
                 )
-        
+
         cv_tqdm = tqdm(total=len(big_X_inputs), desc="LOO non-MC Cross-validation")
         # MARK: LOO Split for loop
         for mc_i in range(self.config.mc_iter):
@@ -1095,10 +1142,13 @@ class SleepClassifier(plearn.LOOClassifier):
             per_test_set_count = defaultdict(int)
 
             def update_thresholds(roc_legend_key, row_data):
-                per_test_set_cumul_fpr[roc_legend_key] += 1 - row_data['wake_accuracy']
+                per_test_set_cumul_fpr[roc_legend_key] += 1 - row_data["wake_accuracy"]
                 per_test_set_count[roc_legend_key] += 1
 
-                per_test_set_avg_fpr[roc_legend_key] = per_test_set_cumul_fpr[roc_legend_key] / per_test_set_count[roc_legend_key] 
+                per_test_set_avg_fpr[roc_legend_key] = (
+                    per_test_set_cumul_fpr[roc_legend_key]
+                    / per_test_set_count[roc_legend_key]
+                )
 
             for i in range(len(big_X_inputs)):
                 test_subject = subject_ids[i]
@@ -1111,15 +1161,21 @@ class SleepClassifier(plearn.LOOClassifier):
                 final_model_id = f"model_{test_dataset}_{test_subject}_mc_{mc_i+1}_of_{self.config.mc_iter}.keras"
                 test_key_i = f"{test_key}_LOO_mc_{mc_i+1}_of_{self.config.mc_iter}_{self.config.tag}"
                 if (self.cache_dir / "final" / final_model_id).exists():
-                    print(f"Skipping {test_dataset}_{test_subject} MC {mc_i+1} of {self.config.mc_iter} as it's already been computed.")
-                    model_row = self.results[self.results['unique_key'] == test_key_i].to_dict()
+                    print(
+                        f"Skipping {test_dataset}_{test_subject} MC {mc_i+1} of {self.config.mc_iter} as it's already been computed."
+                    )
+                    model_row = self.results[
+                        self.results["unique_key"] == test_key_i
+                    ].to_dict()
                     update_thresholds(roc_legend_key, model_row)
                     continue
                 # Prepare train/test split
                 # Get test data
                 X_test: np.ndarray = big_X_inputs[i]
                 y_test: np.ndarray = big_y_inputs[i]
-                if testing_sets and not any([ts in test_dataset for ts in testing_sets]):
+                if testing_sets and not any(
+                    [ts in test_dataset for ts in testing_sets]
+                ):
                     print(
                         f"Skipping subject {test_subject} from dataset {test_dataset} as it's not in testing sets."
                     )
@@ -1129,36 +1185,38 @@ class SleepClassifier(plearn.LOOClassifier):
                 train_indices = np.array(range(len(big_X_inputs))) != i
                 if training_sets:
                     # filter out those training sets that are not in the training_sets list
-                    train_indices = train_indices & np.isin(dataset_array, training_sets)
+                    train_indices = train_indices & np.isin(
+                        dataset_array, training_sets
+                    )
                 X_train: np.ndarray = big_X_inputs[train_indices]
                 y_train: np.ndarray = big_y_inputs[train_indices]
                 sets_train: np.ndarray = dataset_array[train_indices]
-
-
 
                 # MARK: Random iteration for loop
                 if test_key_i in roc_curves:
                     print(f"Skipping {test_key_i} as it's already been computed.")
                     continue
-                row_data, roc_data, y_pred_prob, y_pred_class, model = self._run_single_iteration(
-                    X_train=X_train,
-                    y_train=y_train,
-                    X_test=X_test,
-                    y_test=y_test,
-                    X_val=None,
-                    y_val=None,
-                    training_metrics=training_metrics,
-                    loss=plearn.MaskedMetrics.masked_focal_loss,
-                    ids_test=np.array([test_subject]),
-                    ids_train=subject_ids[train_indices],
-                    sets_train=sets_train,
-                    initial_lr=self.config.lr,
-                    test_key=test_key_i,
-                    roc_legend_key=roc_legend_key,
-                    training_sets=training_sets,
-                    testing_sets=[test_dataset],
-                    epochs=self.config.epochs,
-                    batch=self.config.batch,
+                row_data, roc_data, y_pred_prob, y_pred_class, model = (
+                    self._run_single_iteration(
+                        X_train=X_train,
+                        y_train=y_train,
+                        X_test=X_test,
+                        y_test=y_test,
+                        X_val=None,
+                        y_val=None,
+                        training_metrics=training_metrics,
+                        loss=plearn.MaskedMetrics.masked_focal_loss,
+                        ids_test=np.array([test_subject]),
+                        ids_train=subject_ids[train_indices],
+                        sets_train=sets_train,
+                        initial_lr=self.config.lr,
+                        test_key=test_key_i,
+                        roc_legend_key=roc_legend_key,
+                        training_sets=training_sets,
+                        testing_sets=[test_dataset],
+                        epochs=self.config.epochs,
+                        batch=self.config.batch,
+                    )
                 )
 
                 row_data = {
@@ -1167,19 +1225,15 @@ class SleepClassifier(plearn.LOOClassifier):
                     "subject_id": test_subject,
                 }
 
-                update_thresholds(roc_legend_key=roc_legend_key,
-                                  row_data=row_data)
+                update_thresholds(roc_legend_key=roc_legend_key, row_data=row_data)
                 self.add_result_row(row_data)
                 roc_curves[test_key_i] = roc_data
-                self.save_roc_data(roc_curves,
-                                   fpr_to_mark=None,
-                                   save_npz=True,
-                                   plot_curves=True)
+                self.save_roc_data(
+                    roc_curves, fpr_to_mark=None, save_npz=True, plot_curves=True
+                )
 
                 self.make_violin_plot(
-                    x_col="test_dataset",
-                    y_col="wake_accuracy",
-                    hue_col="train_dataset"
+                    x_col="test_dataset", y_col="wake_accuracy", hue_col="train_dataset"
                 )
 
                 # Bland-Altman TST error plots
@@ -1191,21 +1245,28 @@ class SleepClassifier(plearn.LOOClassifier):
                     ax=ax,
                 )
                 fig.tight_layout()
-                fig.savefig(bland_atlman_dir / f"bland_altman_tst_mc_{mc_i+1}_of_{self.config.mc_iter}.png", dpi=300)
+                fig.savefig(
+                    bland_atlman_dir
+                    / f"bland_altman_tst_mc_{mc_i+1}_of_{self.config.mc_iter}.png",
+                    dpi=300,
+                )
 
                 # Optional: print memory usage
                 if i % 2 == 0:
                     import psutil
 
                     process = psutil.Process()
-                    print(f"Memory usage: {process.memory_info().rss / 1024 / 1024:.1f} MB")
+                    print(
+                        f"Memory usage: {process.memory_info().rss / 1024 / 1024:.1f} MB"
+                    )
 
-                
                 if mc_i == 0:
                     plot_save_path = hypno_dir / f"{test_key}_results.png"
                     # Plot results
                     test_features = X_test
-                    y_pred_prob = y_pred_prob[0] if y_pred_prob.shape[0] == 1 else y_pred_prob
+                    y_pred_prob = (
+                        y_pred_prob[0] if y_pred_prob.shape[0] == 1 else y_pred_prob
+                    )
                     if NUM_CLASSES <= 2:
                         y_pred_prob = y_pred_prob[
                             ..., -1
@@ -1247,41 +1308,60 @@ class SleepClassifier(plearn.LOOClassifier):
                     plt.close("all")
 
                 self.print_memory_usage()
-                print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
+                print(
+                    f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb"
+                )
                 # print(f"Head of ROC curve:")
                 # print(f"fpr: {roc_data['fpr'][:7]}"
                 #         f"\ntpr: {roc_data['tpr'][:7]}"
                 #         f"\nthresholds: {roc_data['thresholds'][:7]}")
-
 
         # Print summary of model architecture
         summary_model = self.create_model(input_shape=big_X_inputs[0].shape)
         summary_model.summary()
 
         return results
-    
-    def leave_k_out_mc(self,
+
+    def leave_k_out_mc(
+        self,
         all_features: Dict[str, pds.MotionExtraction],
     ):
         """Perform leave-k-out cross-validation over union of all subjects."""
         banner = "*" * 50
         print(banner)
-        print(f"Running leave-k-out cross-validation with k={self.config.k_new} and {self.config.mc_iter} Monte Carlo iterations.")
+        print(
+            f"Running leave-k-out cross-validation with k={self.config.k_new} and {self.config.mc_iter} Monte Carlo iterations."
+        )
         print(banner)
         unique_keys = list(all_features.keys())
 
-        subject_ids, big_X_inputs, big_y_inputs, big_time, dataset_array = self.prepare_data_arrays(all_features, unique_keys)
+        subject_ids, big_X_inputs, big_y_inputs, big_time, dataset_array = (
+            self.prepare_data_arrays(all_features, unique_keys)
+        )
 
         # save these inputs
-        np.savez_compressed(self.cache_dir / f"cv_inputs.npz",
-                            X=big_X_inputs, y=big_y_inputs, time=big_time, datasets=dataset_array,
-                            subject_ids=subject_ids)
+        np.savez_compressed(
+            self.cache_dir / f"cv_inputs.npz",
+            X=big_X_inputs,
+            y=big_y_inputs,
+            time=big_time,
+            datasets=dataset_array,
+            subject_ids=subject_ids,
+        )
 
         training_sets = self.config.training_sets
         testing_sets = self.config.testing_sets
 
-        training_sel = np.isin(dataset_array, training_sets) if training_sets else np.ones(len(dataset_array), dtype=bool)
-        testing_sel = np.isin(dataset_array, testing_sets) if testing_sets else np.ones(len(dataset_array), dtype=bool)
+        training_sel = (
+            np.isin(dataset_array, training_sets)
+            if training_sets
+            else np.ones(len(dataset_array), dtype=bool)
+        )
+        testing_sel = (
+            np.isin(dataset_array, testing_sets)
+            if testing_sets
+            else np.ones(len(dataset_array), dtype=bool)
+        )
 
         training_X = big_X_inputs[training_sel]
         training_y = big_y_inputs[training_sel]
@@ -1298,13 +1378,14 @@ class SleepClassifier(plearn.LOOClassifier):
         if roc_path.exists():
             print(f"Loading existing ROC curves from {roc_path}")
             with np.load(roc_path, allow_pickle=True) as data:
-                roc_curves = data['arr_0'].item()
+                roc_curves = data["arr_0"].item()
 
         cv_tqdm = tqdm(total=len(big_X_inputs), desc="Cross-validation")
 
         def make_test_key(k: int, mc_i: int) -> str:
             """Create a unique test key for the current iteration."""
             return f"{self.config.tag}_lko_k_{k}_mc_{mc_i+1}_of_{self.config.mc_iter}"
+
         training_metrics = [plearn.MaskedMetrics.masked_accuracy]
         if NUM_CLASSES > 1:
             # Add per-class accuracy metrics for multi-class
@@ -1314,7 +1395,7 @@ class SleepClassifier(plearn.LOOClassifier):
                         idx, class_name=CLASS_NAMES[idx]
                     )
                 )
-        
+
         # MARK: MC loop
         training_n = len(training_X)
         if isinstance(self.config.leave_k_out, int):
@@ -1326,14 +1407,14 @@ class SleepClassifier(plearn.LOOClassifier):
                 cv_tqdm.set_postfix({"MC Iter": (mc_i + 1, self.config.mc_iter)})
                 k_sel = np.array(random.sample(range(training_n), k))
                 print(f"Leaving out idx {k_sel}")
-                k_train = np.array([ i for i in range(training_n) if i not in k_sel ])
+                k_train = np.array([i for i in range(training_n) if i not in k_sel])
                 test_subject = subject_ids[k_sel]
                 X_test: np.ndarray = training_X[k_sel]
                 y_test: np.ndarray = training_y[k_sel]
                 X_train: np.ndarray = training_X[k_train]
                 y_train: np.ndarray = training_y[k_train]
                 sets_train: np.ndarray = training_sets_array[k_train]
-                test_dataset: np.ndarray = f"Leave {k} out" 
+                test_dataset: np.ndarray = f"Leave {k} out"
 
                 test_key_i = f"{make_test_key(k=k, mc_i=mc_i)}"
 
@@ -1344,7 +1425,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     y_test=y_test,
                     X_val=None,
                     y_val=None,
-                    training_metrics= training_metrics,
+                    training_metrics=training_metrics,
                     loss=plearn.MaskedMetrics.masked_focal_loss,
                     ids_test=test_subject,
                     ids_train=subject_ids[k_train],
@@ -1355,40 +1436,62 @@ class SleepClassifier(plearn.LOOClassifier):
                     training_sets=training_sets,
                     testing_sets=testing_sets,
                     epochs=self.config.epochs,
-                    batch=self.config.batch,)
+                    batch=self.config.batch,
+                )
                 self.add_result_row(row_data)
-                print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
+                print(
+                    f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb"
+                )
                 # print(f"Head of ROC curve:")
                 # print(f"fpr: {roc_data['fpr'][:7]}"
                 #         f"\ntpr: {roc_data['tpr'][:7]}"
                 #         f"\nthresholds: {roc_data['thresholds'][:7]}")
                 roc_curves[test_key_i] = roc_data
-                self.save_roc_data(roc_curves=roc_curves,
-                                save_npz=True, plot_curves=True)
+                self.save_roc_data(
+                    roc_curves=roc_curves, save_npz=True, plot_curves=True
+                )
         return self.results
 
-    def add_new_leave_k_out_fixed_mc(self,
-                                     all_features: Dict[str, pds.MotionExtraction],
-                                     ): 
+    def add_new_leave_k_out_fixed_mc(
+        self,
+        all_features: Dict[str, pds.MotionExtraction],
+    ):
         """Perform leave-k-out cross-validation over union of all subjects."""
         banner = "*" * 50
         print(banner)
-        print(f"Running leave-k-out cross-validation with k={self.config.k_new} and {self.config.mc_iter} Monte Carlo iterations.")
+        print(
+            f"Running leave-k-out cross-validation with k={self.config.k_new} and {self.config.mc_iter} Monte Carlo iterations."
+        )
         print(banner)
         unique_keys = list(all_features.keys())
 
-        subject_ids, big_X_inputs, big_y_inputs, big_time, dataset_array = self.prepare_data_arrays(all_features, unique_keys)
+        subject_ids, big_X_inputs, big_y_inputs, big_time, dataset_array = (
+            self.prepare_data_arrays(all_features, unique_keys)
+        )
 
         # save these inputs
-        np.savez_compressed(self.cache_dir / f"cv_inputs.npz",
-                            X=big_X_inputs, y=big_y_inputs, time=big_time, datasets=dataset_array,
-                            subject_ids=subject_ids)
+        np.savez_compressed(
+            self.cache_dir / f"cv_inputs.npz",
+            X=big_X_inputs,
+            y=big_y_inputs,
+            time=big_time,
+            datasets=dataset_array,
+            subject_ids=subject_ids,
+        )
 
         training_sets = self.config.training_sets
         testing_sets = self.config.testing_sets
 
-        training_sel = np.isin(dataset_array, training_sets) if training_sets else np.ones(len(dataset_array), dtype=bool)
-        testing_sel = np.isin(dataset_array, testing_sets) if testing_sets else np.ones(len(dataset_array), dtype=bool)
+        training_sel = (
+            np.isin(dataset_array, training_sets)
+            if training_sets
+            else np.ones(len(dataset_array), dtype=bool)
+        )
+        testing_sel = (
+            np.isin(dataset_array, testing_sets)
+            if testing_sets
+            else np.ones(len(dataset_array), dtype=bool)
+        )
 
         training_X = big_X_inputs[training_sel]
         training_y = big_y_inputs[training_sel]
@@ -1407,14 +1510,14 @@ class SleepClassifier(plearn.LOOClassifier):
         if roc_path.exists():
             print(f"Loading existing ROC curves from {roc_path}")
             with np.load(roc_path, allow_pickle=True) as data:
-                roc_curves = data['arr_0'].item()
+                roc_curves = data["arr_0"].item()
 
         cv_tqdm = tqdm(total=len(big_X_inputs), desc="Cross-validation")
 
         def make_test_key(k: int, k_mc_i: int, add_mc_i: int, added: int) -> str:
             """Create a unique test key for the current iteration."""
             return f"{self.config.tag}_{k}_lo_{k_mc_i+1}_of_{self.config.leave_k_out_mc_iter}_add_{added}_mc_{add_mc_i+1}_of_{self.config.mc_iter}"
-        
+
         training_metrics = [plearn.MaskedMetrics.masked_accuracy]
         if NUM_CLASSES > 1:
             # Add per-class accuracy metrics for multi-class
@@ -1432,38 +1535,56 @@ class SleepClassifier(plearn.LOOClassifier):
             for k in self.config.leave_k_out:
                 # Prepare train/test split
                 # Choose k subjects to leave out
-                test_idx = np.random.choice(
-                    range(testing_n), k, replace=False
-                )
+                test_idx = np.random.choice(range(testing_n), k, replace=False)
                 test_subject = testing_ids[test_idx]
                 test_set_names = testing_sets_array[test_idx]
                 X_test: np.ndarray = testing_X[test_idx]
                 y_test: np.ndarray = testing_y[test_idx]
-                idx_to_add = [ i for i in range(testing_n) if i not in test_idx ]
+                idx_to_add = [i for i in range(testing_n) if i not in test_idx]
                 # Get test data
                 for mc_i in range(self.config.mc_iter):
                     for add_n in self.config.k_new:
                         if add_n < 0:
                             # allow for specifying how many to leave out with negative numbers
                             add_n = len(idx_to_add) + add_n
-                        cv_tqdm.set_postfix({"MC Iter": (mc_i + 1, self.config.mc_iter)})
+                        cv_tqdm.set_postfix(
+                            {"MC Iter": (mc_i + 1, self.config.mc_iter)}
+                        )
                         test_added_to_train = np.random.choice(
                             idx_to_add, add_n, replace=False
                         )
-                        print(f"Leaving out k={k} from testing set  for scoring. {test_subject}")
-                        print(f"Adding N={len(test_added_to_train)} from remaining testing set to training.")
+                        print(
+                            f"Leaving out k={k} from testing set  for scoring. {test_subject}"
+                        )
+                        print(
+                            f"Adding N={len(test_added_to_train)} from remaining testing set to training."
+                        )
 
                         # get a 20% validation split from the training_X
                         n_training_X = len(training_X)
                         k_val = max(1, n_training_X // 5)
                         val_idx = random.sample(range(n_training_X), k_val)
-                        train_idx = [ i for i in range(n_training_X) if i not in val_idx ]
-                        training_X_no_val, val_X = training_X[train_idx], training_X[val_idx]
-                        training_y_no_val, val_y = training_y[train_idx], training_y[val_idx]
-                        training_sets_array_no_val, val_sets_array = training_sets_array[train_idx], training_sets_array[val_idx]
-                        training_ids_no_val, val_ids = training_ids[train_idx], training_ids[val_idx]
+                        train_idx = [i for i in range(n_training_X) if i not in val_idx]
+                        training_X_no_val, val_X = (
+                            training_X[train_idx],
+                            training_X[val_idx],
+                        )
+                        training_y_no_val, val_y = (
+                            training_y[train_idx],
+                            training_y[val_idx],
+                        )
+                        training_sets_array_no_val, val_sets_array = (
+                            training_sets_array[train_idx],
+                            training_sets_array[val_idx],
+                        )
+                        training_ids_no_val, val_ids = (
+                            training_ids[train_idx],
+                            training_ids[val_idx],
+                        )
 
-                        print(f"Validating on {len(val_X)} samples from training set: {val_ids}")
+                        print(
+                            f"Validating on {len(val_X)} samples from training set: {val_ids}"
+                        )
 
                         X_train: np.ndarray = np.concatenate(
                             [training_X_no_val, testing_X[test_added_to_train]], axis=0
@@ -1472,12 +1593,20 @@ class SleepClassifier(plearn.LOOClassifier):
                             [training_y_no_val, testing_y[test_added_to_train]], axis=0
                         )
                         sets_train: np.ndarray = np.concatenate(
-                            [training_sets_array_no_val, testing_sets_array[test_added_to_train]], axis=0
+                            [
+                                training_sets_array_no_val,
+                                testing_sets_array[test_added_to_train],
+                            ],
+                            axis=0,
                         )
                         ids_train: np.ndarray = np.concatenate(
-                            [training_ids_no_val, subject_ids[testing_sel][test_added_to_train]], axis=0
+                            [
+                                training_ids_no_val,
+                                subject_ids[testing_sel][test_added_to_train],
+                            ],
+                            axis=0,
                         )
-                        # test_dataset: np.ndarray = f"Clinical {k}LO, tr: H+C" 
+                        # test_dataset: np.ndarray = f"Clinical {k}LO, tr: H+C"
 
                         test_key_i = f"{make_test_key(k=k, k_mc_i=k_mc_i, add_mc_i=mc_i, added=add_n)}"
 
@@ -1509,17 +1638,22 @@ class SleepClassifier(plearn.LOOClassifier):
                         self.make_violin_plot(
                             x_col="roc_legend_key",
                             y_col="wake_accuracy",
-                            hue_col="test_dataset"
+                            hue_col="test_dataset",
                         )
-                        print(f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb")
+                        print(
+                            f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb"
+                        )
                         # print(f"Head of ROC curve:")
                         # print(f"fpr: {roc_data['fpr'][:7]}"
                         #         f"\ntpr: {roc_data['tpr'][:7]}"
                         #         f"\nthresholds: {roc_data['thresholds'][:7]}")
                         roc_curves[test_key_i] = roc_data
-                        self.save_roc_data(roc_curves=roc_curves,
-                                        title=f"{'+'.join(map(lambda t: DATA_SET_PRETTY_NAMES.get(t, t), np.unique(test_set_names).tolist()))} ROC Curves",
-                                        save_npz=True, plot_curves=True)
+                        self.save_roc_data(
+                            roc_curves=roc_curves,
+                            title=f"{'+'.join(map(lambda t: DATA_SET_PRETTY_NAMES.get(t, t), np.unique(test_set_names).tolist()))} ROC Curves",
+                            save_npz=True,
+                            plot_curves=True,
+                        )
 
         # return the CSV
         return self.results
@@ -1566,7 +1700,9 @@ class SleepClassifier(plearn.LOOClassifier):
             print(f">>> {unique_key} unique labels: {np.unique(labels)}")
 
             all_sequences_with_source.append(
-                plearn.ModelXY(X=features, y=labels, time=times, data_set_name=dataset_name)
+                plearn.ModelXY(
+                    X=features, y=labels, time=times, data_set_name=dataset_name
+                )
             )
             subject_ids.append(subject_id)
 
@@ -1574,13 +1710,14 @@ class SleepClassifier(plearn.LOOClassifier):
             all_sequences_with_source,
             num_classes=self.config.num_classes,
         )
-        
-        return (np.array(subject_ids),
-                big_X_inputs,
-                big_y_trues,
-                big_time,
-                dataset_array)
 
+        return (
+            np.array(subject_ids),
+            big_X_inputs,
+            big_y_trues,
+            big_time,
+            dataset_array,
+        )
 
     def summarize_results(self, cv_results: pd.DataFrame, hist_path=None, cm_path=None):
         """Summarize cross-validation results with dataset breakdown."""
@@ -1613,73 +1750,3 @@ class SleepClassifier(plearn.LOOClassifier):
             print("Metrics may not be available or improperly formatted.")
 
         return pd.DataFrame(all_metrics)
-
-
-# Example usage
-if __name__ == "__main__":
-    # Example 1: Run analysis on multiple datasets
-    pisces_dir = Path(__file__).parent.parent if __file__ else Path.cwd()
-    results_base_dir = pisces_dir / "results" / "mc_iter"
-    dataset_configs = [
-        ("walch_et_al", pisces_dir / "data/walch_et_al"),
-        ("hf_disordered", pisces_dir / "data/hf_disordered"),
-        # ("dreamt", pisces_dir / "data/dreamt"),
-    ]
-
-    # Optional: Specify which subjects to use from each dataset
-    # If None, all subjects will be used
-    walch_ignored = ["7749105", "8258170", "5383425"]
-    dreamt_ignored = ["S004"]
-    hf_disordered_ignored = ["AWS020", "AWS022"]
-    dataset_ignore_ids = {
-        "walch_et_al": walch_ignored,
-        "dreamt": dreamt_ignored,
-        "hf_disordered": hf_disordered_ignored,
-    }
-
-    # Run the multi-dataset analysis
-    import time
-    start_time = time.time()
-    add_k_dir = results_base_dir / "add_k"
-    lko = 1
-    WALCH_TOTAL = 28
-    WALCH_LEFT = WALCH_TOTAL - lko
-    WALCH_K_NEW = [20, 25]
-    if WALCH_LEFT > 0:
-        WALCH_K_NEW = WALCH_K_NEW + [WALCH_LEFT]
-    classifier_config = plearn.LOOClassifierConfig(
-        num_classes=NUM_CLASSES,
-        epochs=50,
-        focal_alpha=CLASS_WEIGHTS,
-        sleep_class_label=SLEEP_CLASS,
-        kernel_width=KERNEL_WIDTH,
-        base_filters=BASE_FILTERS,
-        base_dilation=BASE_DILATION,
-        dilation_multiplier=2,  # Dilation multiplier for each layer
-        filters_multiplier=2,  # Filters multiplier for each layer
-        adaptive_alpha_tuning=ALPHA_TUNING,  # Whether to use adaptive alpha tuning
-        balance_weights=BALANCE_WEIGHTS,  # Whether to balance class weights
-        # training_sets=["walch_et_al"],  # Datasets to use for testing
-        training_sets=["walch_et_al", "hf_disordered"],  # Datasets to use for testing
-        testing_sets=["hf_disordered"],  # Datasets to use for testing
-        # testing_sets=["walch_et_al"],
-        # testing_sets=['dreamt'],
-        k_new=[0],
-        leave_k_out=lko,
-        leave_k_out_mc_iter=77,
-        mc_iter=1,
-        feature_cache_dir=results_base_dir / "feature_cache",
-        tag=f"{int(start_time)}",
-        force_retrain=False
-    )
-    # classifier, results, summary | None
-    _ = plearn.run_multi_dataset_analysis(
-        dataset_configs,
-        SleepClassifier,
-        dataset_ignore_ids=dataset_ignore_ids,
-        results_base_dir=add_k_dir,
-        # results_base_dir=results_base_dir,
-        config=classifier_config,
-    )
-    end_time = time.time()
-    print(f"Analysis completed in {end_time - start_time:.2f} seconds.")
