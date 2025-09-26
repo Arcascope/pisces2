@@ -969,9 +969,10 @@ class SleepClassifier(plearn.LOOClassifier):
                          hue_col="train_dataset"):
                 # Violin plots of training results so far
                 cb_colors = plotting.set_colorblind_friendly_colors()
-                fig, (wake, kappa) = plt.subplots(nrows=2, figsize=(25,20), sharey=True)
+                fig, (wake, sleep, kappa) = plt.subplots(nrows=3, figsize=(25,20), sharey=True)
                 loo = self.results
 
+                order = sorted(loo[x_col].unique())
                 sns.violinplot(loo, 
                             x=x_col, 
                             y=y_col,
@@ -982,11 +983,30 @@ class SleepClassifier(plearn.LOOClassifier):
                             inner_kws={
                                 "linewidth": 7
                             },
-                            ax=wake)
+                            ax=wake,
+                            order=order)
                 wake.set_xlabel("")
                 # remove x-axis tick labels, but preserve the ticks
                 wake.set_xticklabels([])
                 wake.set_ylabel("Wake accuracy")
+
+
+                sns.violinplot(loo, 
+                            x=x_col, 
+                            y="sleep_accuracy",
+                            hue=hue_col,
+                            cut=0,
+                            fill=True,
+                            inner="quart",
+                            inner_kws={
+                                "linewidth": 7
+                            },
+                            ax=sleep,
+                            order=order)
+                sleep.set_xlabel("")
+                # remove x-axis tick labels, but preserve the ticks
+                sleep.set_xticklabels([])
+                sleep.set_ylabel("Sleep accuracy")
 
                 sns.violinplot(loo,
                             x=x_col,
@@ -998,21 +1018,30 @@ class SleepClassifier(plearn.LOOClassifier):
                             inner_kws={
                                 "linewidth": 7
                             },
-                            ax=kappa)
+                            ax=kappa,
+                            order=order)
                 kappa.set_xlabel("Test subject data set")
                 x_groups = kappa.get_xticklabels()
                 x_ticks = np.arange(len(x_groups))
                 kappa.set_xticks(x_ticks)
                 x_tick_labels = [
-                    f"...{group.get_text()[-15:]}"
+                    f"{group.get_text()[-15:]}"
                     for group in x_groups
                 ]
                 kappa.set_xticklabels(x_tick_labels)
                 kappa.set_ylabel("Kappa agreement")
                 kappa.set_ylim(0, 1)
+
+                # turn off legend for all but top plot
+                sleep.get_legend().remove()
+                kappa.get_legend().remove()
+                plotting.move_legend_to_side(wake, "top", stretch=True)
+
+
                 # fig.suptitle("Clinical validation")
                 fig.tight_layout()
                 fig.savefig(self.output_dir / f"violin_plot.png", dpi=300)
+                plt.close('all')
 
 
     def leave_one_out_cv(
@@ -1077,6 +1106,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 test_key = f"{test_dataset}_{test_subject}"
                 pretty_test_set = DATA_SET_PRETTY_NAMES.get(test_dataset, test_dataset)
                 roc_legend_key = f"{self.config.roc_legend} (Test: {pretty_test_set})"
+                print(f">>>> Leaving out {test_subject} from {pretty_test_set}.")
                 cv_tqdm.set_postfix({"Leaving out": (pretty_test_set, test_subject)})
                 final_model_id = f"model_{test_dataset}_{test_subject}_mc_{mc_i+1}_of_{self.config.mc_iter}.keras"
                 test_key_i = f"{test_key}_LOO_mc_{mc_i+1}_of_{self.config.mc_iter}_{self.config.tag}"
@@ -1156,7 +1186,8 @@ class SleepClassifier(plearn.LOOClassifier):
                 bland_altman_rows.append(row_data)
                 fig, ax = plt.subplots(figsize=(15, 10))
                 plotting.plot_bland_altman_tst(
-                    cv_results=pd.DataFrame(bland_altman_rows),
+                    # cv_results=pd.DataFrame(bland_altman_rows),
+                    cv_results=self.results,
                     ax=ax,
                 )
                 fig.tight_layout()
@@ -1450,7 +1481,8 @@ class SleepClassifier(plearn.LOOClassifier):
 
                         test_key_i = f"{make_test_key(k=k, k_mc_i=k_mc_i, add_mc_i=mc_i, added=add_n)}"
 
-                        roc_legend_key = f"{self.config.roc_legend} add {add_n}"
+                        str_n = f"{"0" if add_n < 10 else ""}{add_n}"
+                        roc_legend_key = f"Tr: Add {str_n} (Test: {'+'.join(map(lambda t: DATA_SET_PRETTY_NAMES.get(t, t), np.unique(test_set_names).tolist()))})"
                         row_data, roc_data, *_ = self._run_single_iteration(
                             X_train=X_train,
                             y_train=y_train,
@@ -1471,6 +1503,8 @@ class SleepClassifier(plearn.LOOClassifier):
                             epochs=self.config.epochs,
                             batch=self.config.batch,
                             fit_verbose=0)
+                        # custom mod for this scenario
+                        row_data['roc_legend_key'] = f"Add {str_n}"
                         self.add_result_row(row_data)
                         self.make_violin_plot(
                             x_col="roc_legend_key",

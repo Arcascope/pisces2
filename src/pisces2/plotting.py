@@ -59,7 +59,7 @@ def plot_bland_altman_tst(
     means = cv_results.groupby(by=group_by_col)[TST_ERROR_COL].mean()
     for i, (label, mean) in enumerate(sorted(means.items())):
         ax.axhline(mean,
-                      color=palette[i],
+                      color=palette[i % len(palette)],
                       linestyle=":",
                       label=f"{label} Mean: {mean:.1f} min")
     if ci_col in cv_results.columns:

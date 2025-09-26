@@ -7,6 +7,10 @@ cd $DIR/../scripts
 
 ../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_healthy.json
 ../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_hf.json
+../warning_grep.sh python paper_run_all.py --json json-config/no-dreamt/tr_healthy_hf_mix.json
+
 ../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_dreamt.json
 ../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_dreamt_hf.json
 ../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_all.json
+
+./l3o.sh
