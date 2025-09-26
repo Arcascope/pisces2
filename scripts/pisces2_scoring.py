@@ -1084,6 +1084,8 @@ class SleepClassifier(plearn.LOOClassifier):
                 fig.tight_layout()
                 fig.savefig(self.output_dir / f"violin_plot.png", dpi=300)
                 plt.close('all')
+    def get_training_data_path(self) -> Path:
+        return self.cache_dir / f"cv_inputs_{self.config.tag}.npz"
 
     def leave_one_out_cv(
         self,
@@ -1099,7 +1101,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # save these inputs
         np.savez_compressed(
-            self.cache_dir / f"cv_inputs.npz",
+            self.get_training_data_path(),
             X=big_X_inputs,
             y=big_y_inputs,
             time=big_time,
@@ -1261,7 +1263,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     )
 
                 if mc_i == 0:
-                    plot_save_path = hypno_dir / f"{test_key}_results.png"
+                    plot_save_path = hypno_dir / f"{test_key}_results_{self.config.tag}.png"
                     # Plot results
                     test_features = X_test
                     y_pred_prob = (
@@ -1341,7 +1343,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # save these inputs
         np.savez_compressed(
-            self.cache_dir / f"cv_inputs.npz",
+            self.get_training_data_path(),
             X=big_X_inputs,
             y=big_y_inputs,
             time=big_time,
@@ -1471,7 +1473,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         # save these inputs
         np.savez_compressed(
-            self.cache_dir / f"cv_inputs.npz",
+            self.get_training_data_path(),
             X=big_X_inputs,
             y=big_y_inputs,
             time=big_time,
