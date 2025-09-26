@@ -341,7 +341,6 @@ def resample_accelerometer_data(
     # 18990 * 1000 / (31.25) = 607_680
     print("every_ms: ", every_ms)
     num_samples = int((end_timestamp - start_timestamp) * 1000 / every_ms)
-    print("num_samples: ", num_samples, "expected: 607_680")
     t_new = np.linspace(start_timestamp, end_timestamp, num_samples)
 
     x = np.interp(t_new, t, x)

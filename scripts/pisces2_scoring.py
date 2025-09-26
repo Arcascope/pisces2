@@ -1075,10 +1075,10 @@ class SleepClassifier(plearn.LOOClassifier):
                 kappa.set_ylim(0, 1)
 
                 # turn off legend for all but top plot
-                if sleep_legend := sleep.get_legend() is not None:
+                if (sleep_legend := sleep.get_legend()) is not None:
                     sleep_legend.remove()
-                
-                if kappa_legend := kappa.get_legend() is not None:
+
+                if (kappa_legend := kappa.get_legend()) is not None:
                     kappa_legend.remove()
                 plotting.move_legend_to_side(wake, "top", stretch=True)
 
@@ -1161,7 +1161,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 test_key = f"{test_dataset}_{test_subject}"
                 pretty_test_set = DATA_SET_PRETTY_NAMES.get(test_dataset, test_dataset)
                 roc_legend_key = f"{self.config.roc_legend} (Test: {pretty_test_set})"
-                print(f">>>> Leaving out {test_subject} from {pretty_test_set}.")
+                print(f">>>> Leaving out {test_subject} from {pretty_test_set}, Legend key: {roc_legend_key}.")
                 cv_tqdm.set_postfix({"Leaving out": (pretty_test_set, test_subject)})
                 final_model_id = f"model_{test_dataset}_{test_subject}_mc_{mc_i+1}_of_{self.config.mc_iter}.keras"
                 test_key_i = f"{test_key}_LOO_mc_{mc_i+1}_of_{self.config.mc_iter}_{self.config.tag}"
