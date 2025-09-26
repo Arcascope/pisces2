@@ -15,24 +15,24 @@ if [ "$1" == "clean" ]; then
 fi
 
 
-printf "Running all experiments for the paper...\n"
-printf "----------------------------------------\n"
-printf "LOO, train on healthy, evaluate on healthy + HF clinical (HFC) + DREAMT...\n"
+echo "Running all experiments for the paper..."
+echo "----------------------------------------"
+echo "LOO, train on healthy, evaluate on healthy + HF clinical (HFC) + DREAMT..."
 ../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_healthy.json && echo "Done tr_healthy!"
 
-printf "LOO, train on healthy + HFC...\n"
+echo "LOO, train on healthy + HFC..."
 ../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_hf.json && echo "Done tr_hf!"
 
-printf "LOO, train on mix of healthy + HF clinical, evaluate on healthy + HFC...\n"
+echo "LOO, train on mix of healthy + HF clinical, evaluate on healthy + HFC..."
 ../warning_grep.sh python paper_run_all.py --json json-config/no-dreamt/tr_healthy_hf_mix.json && echo "Done tr_healthy_hf_mix!"
 
-printf "LOO, training on DREAMT, evaluate on all...\n"
+echo "LOO, training on DREAMT, evaluate on all..."
 ../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_dreamt.json && echo "Done tr_dreamt!"
 
-printf "LOO, training on DREAMT + HF, evaluate on all...\n"
+echo "LOO, training on DREAMT + HF, evaluate on all..."
 ../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_dreamt_hf.json && echo "Done tr_dreamt_hf!"
 
-printf "LOO all data...\n"
+echo "LOO all data..."
 ../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_all.json && echo "Done tr_all!"
 
 ./l3o.sh

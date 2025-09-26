@@ -1075,8 +1075,11 @@ class SleepClassifier(plearn.LOOClassifier):
                 kappa.set_ylim(0, 1)
 
                 # turn off legend for all but top plot
-                sleep.get_legend().remove()
-                kappa.get_legend().remove()
+                if sleep_legend := sleep.get_legend() is not None:
+                    sleep_legend.remove()
+                
+                if kappa_legend := kappa.get_legend() is not None:
+                    kappa_legend.remove()
                 plotting.move_legend_to_side(wake, "top", stretch=True)
 
 

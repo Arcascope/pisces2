@@ -152,12 +152,13 @@ def move_legend_to_side(ax: plt.Axes, side: str, stretch: bool = True):
     if side in ["top", "bottom"] and stretch:
         # Get number of legend entries to spread them horizontally
         handles, labels = ax.get_legend_handles_labels()
-        legend.remove()  # Remove the old legend
-        ax.legend(handles, labels, 
-                 bbox_to_anchor=config["bbox_to_anchor"],
-                 loc=config["loc"],
-                 ncol=len(handles),
-                 title=legend.get_title().get_text())
+        if len(handles) > 1:
+            legend.remove()  # Remove the old legend
+            ax.legend(handles, labels, 
+                    bbox_to_anchor=config["bbox_to_anchor"],
+                    loc=config["loc"],
+                    ncol=len(handles),
+                    title=legend.get_title().get_text())
     
     # Adjust layout to prevent clipping
     plt.tight_layout()
