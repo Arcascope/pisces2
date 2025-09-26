@@ -951,9 +951,9 @@ class LOOClassifier:
             self.features_cache_dir = Path(config.feature_cache_dir)
         else:
             # Default to run-specific if not specified (backward compatibility)
-            self.features_cache_dir = self.cache_dir
-        self.cache_dir = self.output_dir / "cache"  # Run-specific cache for models/CV
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
+            self.features_cache_dir = self.training_artifacts
+        self.training_artifacts = self.output_dir / "training_artifacts"  # Run-specific cache for models/CV
+        self.training_artifacts.mkdir(parents=True, exist_ok=True)
 
     def __init__(
         self,

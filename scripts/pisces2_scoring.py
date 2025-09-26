@@ -520,7 +520,7 @@ class SleepClassifier(plearn.LOOClassifier):
             metrics=training_metrics,
         )
         # Setup callbacks
-        checkpoint_path = self.cache_dir / f"best_model_{test_key}.keras"
+        checkpoint_path = self.training_artifacts / f"best_model_{test_key}.keras"
         monitor_metric = "val_masked_accuracy"
         metric_mode = "max"  # We want to maximize accuracy
         callbacks = [
@@ -670,7 +670,7 @@ class SleepClassifier(plearn.LOOClassifier):
         plearn.print_metrics(metrics)
 
         # MARK: Save the model
-        model_save_path = self.cache_dir / "final" / f"model_{test_key}.keras"
+        model_save_path = self.training_artifacts / "final" / f"model_{test_key}.keras"
         os.makedirs(model_save_path.parent, exist_ok=True)
         model.save(model_save_path)
         print(f"Model saved to {model_save_path}")
@@ -1085,7 +1085,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 fig.savefig(self.output_dir / f"violin_plot.png", dpi=300)
                 plt.close('all')
     def get_training_data_path(self) -> Path:
-        return self.cache_dir / f"cv_inputs_{self.config.tag}.npz"
+        return self.training_artifacts / f"cv_inputs_{self.config.tag}.npz"
 
     def leave_one_out_cv(
         self,
@@ -1162,7 +1162,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 cv_tqdm.set_postfix({"Leaving out": (pretty_test_set, test_subject)})
                 final_model_id = f"model_{test_dataset}_{test_subject}_mc_{mc_i+1}_of_{self.config.mc_iter}.keras"
                 test_key_i = f"{test_key}_LOO_mc_{mc_i+1}_of_{self.config.mc_iter}_{self.config.tag}"
-                if (self.cache_dir / "final" / final_model_id).exists():
+                if (self.training_artifacts / "final" / final_model_id).exists():
                     print(
                         f"Skipping {test_dataset}_{test_subject} MC {mc_i+1} of {self.config.mc_iter} as it's already been computed."
                     )
