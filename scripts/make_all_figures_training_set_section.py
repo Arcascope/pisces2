@@ -836,6 +836,7 @@ def easy_wake_level_t(
     )
     return c
 
+
 def make_figure_2_compact():
     cb_colors = set_colorblind_friendly_colors()
 
@@ -854,7 +855,17 @@ def make_figure_2_compact():
     wakes = yy == 0
     non_masked = yy >= 0
 
-    easy = easy_wake_level_t(activity, wakes, non_masked, t=5)
+    wakes30 = model_io.y == 0
+    non_masked30 = model_io.y >= 0
+
+    easy = easy_wake_level_t(
+        np.sum(activity.reshape(activity.shape[0], -1, 2), axis=2),
+        wakes30,
+        non_masked30,
+        # wakes,
+        # non_masked,
+        t=5,
+    )
     easy_df = pd.DataFrame({"test_ids": model_io.subject_ids, "easy_wakes": easy})
 
     rocs = load_rocs()
@@ -964,6 +975,7 @@ def make_figure_2_compact():
     fig.text(0.5, 0.5, p_text, ha="center", va="bottom", fontsize=12)
 
     fig.savefig(results_dir / "figure_2.png", dpi=300)
+
 
 def make_figure_2_supplemental():
     cb_colors = set_colorblind_friendly_colors()
