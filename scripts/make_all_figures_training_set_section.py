@@ -851,19 +851,16 @@ def make_figure_2_compact():
 
     model_io = load_cached_model_in_out()
     activity = model_io.X[..., 0]
-    yy = np.repeat(model_io.y, 2, axis=1)
-    wakes = yy == 0
-    non_masked = yy >= 0
+    # bin wake activity into 30s epochs, currently at 15 seconds
+    activity30 = activity.reshape(activity.shape[0], -1, 2).sum(axis=2)
 
-    wakes30 = model_io.y == 0
-    non_masked30 = model_io.y >= 0
+    wakes = model_io.y == 0
+    non_masked = model_io.y >= 0
 
     easy = easy_wake_level_t(
-        np.sum(activity.reshape(activity.shape[0], -1, 2), axis=2),
-        wakes30,
-        non_masked30,
-        # wakes,
-        # non_masked,
+        activity30,
+        wakes,
+        non_masked,
         t=5,
     )
     easy_df = pd.DataFrame({"test_ids": model_io.subject_ids, "easy_wakes": easy})
