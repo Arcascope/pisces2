@@ -237,18 +237,20 @@ def plot_tst_bland_altman(
         ax.axhline(
             y=mean_y,
             color=color,
-            linestyle=test_style_map.get(test_name, ":"),
+            linestyle="-",
             linewidth=2,
-            alpha=0.8,
         )
 
         # Add confidence interval shading
-        ax.fill_between(
-            [group[true_sleep_col].min(), group[true_sleep_col].max()],
+        ax.axhline(
             mean_y - ci,
+            color=color,
+            linestyle="--",
+        )
+        ax.axhline(
             mean_y + ci,
             color=color,
-            alpha=0.15,
+            linestyle="--",
         )
 
         # Store data for legend
