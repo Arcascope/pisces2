@@ -22,6 +22,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import scipy
 import seaborn as sns
+from matplotlib.lines import Line2D
 
 import scipy
 from scipy import stats
@@ -130,6 +131,104 @@ def move_legend_to_side(ax: plt.Axes, side: str, stretch: bool = True):
 
     # Adjust layout to prevent clipping
     plt.tight_layout()
+
+
+TRUE_SLEEP_COL = "true_sleep_minutes"
+TST_ERROR_COL = "tst_error"
+
+
+def plot_tst_bland_altman(
+    cv_results: pd.DataFrame,
+    true_sleep_col: str = TRUE_SLEEP_COL,
+    tst_error_col: str = TST_ERROR_COL,
+    palette: List[str] = None,
+    axis: plt.Axes = None,
+) -> Tuple[plt.Figure, plt.Axes]:
+    """
+    Create a Bland-Altman plot showing true sleep time on the x-axis and the difference between predicted and true sleep time on the y-axis.
+
+    Parameters:
+    -----------
+    cv_results : pd.DataFrame
+        DataFrame containing cross-validation results with true sleep and TST error columns.
+    """
+    if axis is None:
+        fig, ax = plt.subplots(figsize=(8, 6))
+    else:
+        fig, ax = axis.figure, axis
+
+    # Scatter plot of true sleep vs TST error
+    # Use seaborn for better aesthetics
+    sns.scatterplot(
+        data=cv_results,
+        x=true_sleep_col,
+        y=tst_error_col,
+        style="test_dataset",
+        hue="train_dataset",
+        palette=palette,
+        ax=ax,
+        alpha=0.6,
+        edgecolor="w",
+        s=50,
+        legend=False,
+    )
+
+    # group by train_dataset and plot mean points
+    # Plot mean and 95% CI per train_dataset segment
+    grouped = cv_results.groupby("train_dataset")
+    palette_map = {}
+    if palette is not None:
+        unique_datasets = grouped.groups.keys()
+        if isinstance(palette, dict):
+            palette_map = {k: palette.get(k, "#333333") for k in unique_datasets}
+        else:
+            palette_map = {
+                k: palette[i % len(palette)] for i, k in enumerate(unique_datasets)
+            }
+    else:
+        palette_map = {k: None for k in grouped.groups.keys()}
+
+    # Now we  will add a legend and mark the means with horizontal lines
+    ax_handles = []
+    # Build legend handles for train_dataset means
+
+    for name in grouped.groups.keys():
+        color = palette_map.get(name, "#333333")
+        handle = Line2D(
+            [0],
+            [0],
+            color=color,
+            linestyle="--",
+            linewidth=2,
+            label=name,
+        )
+        ax_handles.append(handle)
+    ax.legend(handles=ax_handles, title="Training Dataset", loc="upper right")
+    for i, (name, group) in enumerate(grouped):
+        mean_y = group[tst_error_col].mean()
+        ci = quick_ci95(group[tst_error_col])
+        color = palette_map.get(name, None)
+        ax.axhline(y=mean_y, color=color, linestyle="--", linewidth=1)
+        ax.fill_between(
+            [group[true_sleep_col].min(), group[true_sleep_col].max()],
+            mean_y - ci,
+            mean_y + ci,
+            color=color,
+            alpha=0.1,
+        )
+        ax.text(
+            group[true_sleep_col].max() + 5,
+            mean_y,
+            f"{name} {mean_y:.1f} ± {ci:.1f}",
+            color=color,
+        )
+
+    # Labels and title
+    ax.set_xlabel("True Sleep Time (minutes)")
+    ax.set_ylabel("Predicted - True Sleep Time (minutes)")
+    ax.set_title("Bland-Altman Plot of TST Prediction Errors")
+
+    return fig, ax
 
 
 def plot_roc_curves(
@@ -742,6 +841,13 @@ def make_figure_1():
     ax[l3o_wake].set_xlabel("Number of Clinical Subjects Added to Training Set")
     ax[l3o_wake].set_ylabel("Wake Accuracy")
 
+    # Add text below each boxen indicating the median value to 3 decimals
+    medians = df_bundle.l3o.groupby(N_ADDED_COL)[WAKE_ACC_COL].median().values
+    for i, median in enumerate(medians):
+        ax[l3o_wake].text(
+            i, median, f"{median:.3f}", ha="center", va="bottom", fontsize=12
+        )
+
     # MARK: loo vs diagnosis
     just_clinicals = df_bundle.loo  # [df_bundle.loo['test_dataset'] == "hf_raw"]
     ndiag_str = "Healthy"
@@ -1042,6 +1148,40 @@ def make_figure_2_supplemental():
     fig.savefig(results_dir / "figure_2_supplemental.png", dpi=300)
 
 
+def make_bland_altman():
+    """Loads the data as the other functions do, and use the Bland Altman method from this script to make a figure."""
+    cb_colors = set_colorblind_friendly_colors()
+    palette = {
+        "Healthy": cb_colors[0],
+        "Clinical": cb_colors[1],
+        "Healthy + Clinical": cb_colors[2],
+    }
+    df_bundle = load_csvs()
+    df_bundle = enrich_csvs(df_bundle)
+    df_loo = df_bundle.loo[
+        (df_bundle.loo["test_dataset"] != "dreamt")
+        & (~(df_bundle.loo["train_dataset"].str.contains("dreamt")))
+    ]
+
+    df_loo = df_loo[
+        df_loo["train_dataset"].isin(
+            ["walch_et_al", "hf_cleaned", "walch_et_al+hf_cleaned"]
+        )
+    ]
+    pretty_names = {
+        "walch_et_al": "Healthy",
+        "hf_cleaned": "Clinical",
+        "walch_et_al+hf_cleaned": "Healthy + Clinical",
+    }
+    df_loo["train_dataset"] = df_loo["train_dataset"].map(pretty_names)
+    df_loo["test_dataset"] = df_loo["test_dataset"].map(pretty_names)
+    fig, ax = plt.subplots(figsize=(8, 8))
+    make_plot_pretty(ax, fontsize_labels=16, fontsize_ticks=14)
+    plot_tst_bland_altman(df_loo, axis=ax, palette=palette)
+    fig.savefig(results_dir / "figure_bland_altman.png", dpi=300)
+
+
 if __name__ == "__main__":
-    make_figure_1()
-    make_figure_2_compact()
+    # make_figure_1()
+    # make_figure_2_compact()
+    make_bland_altman()
