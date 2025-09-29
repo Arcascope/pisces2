@@ -13,12 +13,21 @@ from typing import List, Tuple, Dict
 from .data_sets import DataSetObject, MotionExtraction
 from .utils import get_git_commit_hash
 from .scoring import ThresholdFinder
-from sklearn.metrics import cohen_kappa_score, f1_score, confusion_matrix, accuracy_score
-from .constants import MAX_INPUT_LEN, PSG_CLASS_TO_NAME, SLEEP_CLASS_LABEL, WAKE_CLASS_LABEL
+from sklearn.metrics import (
+    cohen_kappa_score,
+    f1_score,
+    confusion_matrix,
+    accuracy_score,
+)
+from .constants import (
+    MAX_INPUT_LEN,
+    PSG_CLASS_TO_NAME,
+    SLEEP_CLASS_LABEL,
+    WAKE_CLASS_LABEL,
+)
 
 TST_ERROR_COL = "tst_error"
 TRUE_SLEEP_COL = "true_sleep_minutes"
-
 
 
 class MaskedMetrics:
@@ -27,8 +36,7 @@ class MaskedMetrics:
     focal_alpha: List[float] = [9.0, 1.0]
     focal_gamma: float = 2.0
     num_classes: int = 2
-    psg_dt_minutes: float = 30/60
-
+    psg_dt_minutes: float = 30 / 60
 
     @staticmethod
     def get_class_accuracy(class_idx, class_name=None):
@@ -178,26 +186,29 @@ class MaskedMetrics:
             )
 
             return mean_loss
-        
+
     @staticmethod
     # @tf.function(reduce_retracing=True)
-    def masked_total_sleep_time(y_wake_sleep: np.ndarray,
-                                sleep_class_label: int = SLEEP_CLASS_LABEL,
-                                mask_value: int = -1,
-                                ):
+    def masked_total_sleep_time(
+        y_wake_sleep: np.ndarray,
+        sleep_class_label: int = SLEEP_CLASS_LABEL,
+        mask_value: int = -1,
+    ):
         """Compute total sleep time ignoring -1 labels."""
         total_sleep_indices = np.sum(y_wake_sleep == sleep_class_label)
         return total_sleep_indices * MaskedMetrics.psg_dt_minutes  # convert to minutes
 
     @staticmethod
-    # @tf.function(reduce_retracing=True) 
-    def masked_tst_error(y_true: np.ndarray,
-                         y_pred: np.ndarray,
-                         sleep_class_label: int = SLEEP_CLASS_LABEL,
-                         mask_value: int = -1,) -> Tuple[int, int]:
+    # @tf.function(reduce_retracing=True)
+    def masked_tst_error(
+        y_true: np.ndarray,
+        y_pred: np.ndarray,
+        sleep_class_label: int = SLEEP_CLASS_LABEL,
+        mask_value: int = -1,
+    ) -> Tuple[int, int]:
         """Compute SIGNED total sleep time error ignoring -1 labels:
         TRUE - PREDICTED
-        
+
         - Negative means over-estimating sleep, PREDICTED > TRUE
         - Positive means under-estimating sleep, PREDICTED < TRUE
         """
@@ -209,13 +220,14 @@ class MaskedMetrics:
         y_true_flat = y_true_flat[not_masked]
         y_pred_flat = y_pred_flat[not_masked]
 
-        true_tst = MaskedMetrics.masked_total_sleep_time(y_true_flat, sleep_class_label, mask_value)
-        pred_tst = MaskedMetrics.masked_total_sleep_time(y_pred_flat, sleep_class_label, mask_value)
+        true_tst = MaskedMetrics.masked_total_sleep_time(
+            y_true_flat, sleep_class_label, mask_value
+        )
+        pred_tst = MaskedMetrics.masked_total_sleep_time(
+            y_pred_flat, sleep_class_label, mask_value
+        )
 
         return (true_tst - pred_tst), true_tst
-
-
-
 
 
 @dataclass
@@ -615,8 +627,8 @@ def evaluate_predictions(
         sleep_mask = y_true_filtered == sleep_class_label
         wake_mask = y_true_filtered == wake_class_label
         tst_error, true_sleep = MaskedMetrics.masked_tst_error(
-                y_true_filtered, y_pred_filtered, sleep_class_label=sleep_class_label
-            ).numpy() / n_subjects
+            y_true_filtered, y_pred_filtered, sleep_class_label=sleep_class_label
+        )
 
         metrics: Dict[str, float | np.ndarray] = {
             "sleep_accuracy": (
@@ -640,7 +652,9 @@ def evaluate_predictions(
     else:
         # Multi-class classification
         y_pred_prob = tf.nn.softmax(y_pred, axis=-1).numpy() if from_logits else y_pred
-        sleep_prob = stage_probabilities_to_sleep(y_pred_prob, wake_class=wake_class_label)
+        sleep_prob = stage_probabilities_to_sleep(
+            y_pred_prob, wake_class=wake_class_label
+        )
         # Use a threshold to pick out the wake, then go with most likely
         y_pred_class = (
             np.argmax(y_pred_prob, axis=-1)
@@ -678,7 +692,7 @@ def evaluate_predictions(
                 metrics[f"{class_name.lower()}_accuracy"] = 0.0
 
         # compute a sleep accuracy by bundling all non-wake together
-        # note we have already removed masked timestamps, 
+        # note we have already removed masked timestamps,
         # so != wake_class_label is equivalent to "> 0" when wake is 0.
         sleep_mask = (y_true_filtered != wake_class_label).astype(int)
         sleep_pred = (sleep_prob >= sleep_threshold).flatten().astype(int)
@@ -688,19 +702,26 @@ def evaluate_predictions(
         tst_error = true_sleep_time - pred_sleep_time
 
         metrics["threshold"] = float(sleep_threshold)
-        metrics["sleep_accuracy"] = np.mean(sleep_pred_filtered * sleep_mask) \
-            if np.sum(sleep_mask) > 0 else 0.0
-        metrics["kappa"] = cohen_kappa_score(sleep_mask, sleep_pred_filtered) \
-            if len(sleep_mask) > 0 else 0.0
+        metrics["sleep_accuracy"] = (
+            np.mean(sleep_pred_filtered * sleep_mask) if np.sum(sleep_mask) > 0 else 0.0
+        )
+        metrics["kappa"] = (
+            cohen_kappa_score(sleep_mask, sleep_pred_filtered)
+            if len(sleep_mask) > 0
+            else 0.0
+        )
         metrics[TST_ERROR_COL] = tst_error
         metrics[TRUE_SLEEP_COL] = true_sleep_time
 
     return y_pred_class, y_pred_prob, metrics
 
-def stage_probabilities_to_sleep(y_pred_proba: np.ndarray,
-                                 wake_class: int = 0) -> np.ndarray:
+
+def stage_probabilities_to_sleep(
+    y_pred_proba: np.ndarray, wake_class: int = 0
+) -> np.ndarray:
     sleep_proba = 1 - y_pred_proba[..., wake_class]
     return sleep_proba
+
 
 def argmax_with_wake_preference(
     y_pred_proba,
@@ -716,12 +737,14 @@ def argmax_with_wake_preference(
     y_pred_classes = np.where(wake_pred, wake_class, y_pred_classes)
     return y_pred_classes
 
+
 @dataclass
 class ModelXY:
     X: np.ndarray
     time: np.ndarray
     y: np.ndarray | None
     data_set_name: str | None = None
+
 
 def prepare_io(
     all_sequences_by_source: List[ModelXY],
@@ -771,13 +794,9 @@ def prepare_io(
     # This helps us select the padded part of channel 0 in the original big_X
     big_X_channel_0_select = np.full_like(big_X_inputs, True, dtype=bool)
     if num_classes == 1:
-        big_y_inputs = np.full(
-            (len(all_X_sequences), max_y_len), -1, dtype=np.int32
-        )
+        big_y_inputs = np.full((len(all_X_sequences), max_y_len), -1, dtype=np.int32)
     else:
-        big_y_inputs = np.full(
-            (len(all_X_sequences), max_y_len), -1, dtype=np.int32
-        )
+        big_y_inputs = np.full((len(all_X_sequences), max_y_len), -1, dtype=np.int32)
     big_time = (
         np.arange(max_X_len, dtype=np.float32) * feature_dt
     )  # Time axis for each sequence
@@ -800,9 +819,7 @@ def prepare_io(
         pad_after = max_X_len - X_seq.shape[0] - pad_before
         X_data_select = np.full_like(X_seq, True, dtype=bool)
         channel_0_select = np.full_like(X_seq[:, 0], True, dtype=bool)
-        X_seq_padded = np.pad(
-            X_seq, ((pad_before, pad_after), (0, 0)), mode="constant"
-        )
+        X_seq_padded = np.pad(X_seq, ((pad_before, pad_after), (0, 0)), mode="constant")
         # pad this boolean array with "False" entries, to show where we do NOT have data
         X_data_select_padded = np.pad(
             X_data_select,
@@ -841,24 +858,26 @@ def prepare_io(
         # 2 is the freq sum axis
         INACTIVE_THRESHOLD = 4.0
         dataset_to_normalize = dataset_to_normalize.reshape(-1, dataset_X.shape[-1])
-        inactive_sel = dataset_to_normalize[..., 0] < INACTIVE_THRESHOLD 
+        inactive_sel = dataset_to_normalize[..., 0] < INACTIVE_THRESHOLD
         mean_value = np.mean(dataset_to_normalize[inactive_sel], axis=0)
         std_value = np.std(dataset_to_normalize[inactive_sel], axis=0)
-        dataset_X = (dataset_X - mean_value) / (
-            std_value + 1e-7
-        )
+        dataset_X = (dataset_X - mean_value) / (std_value + 1e-7)
         dataset_X[~dataset_not_padded] = 0.0  # zero out padding
         dataset_X[~big_X_channel_0_select[select]] = INACTIVE_THRESHOLD
         big_X_inputs[select] = dataset_X
 
     return big_X_inputs, big_y_inputs, big_time, dataset_array
 
+
 class PreparedIO:
-    def __init__(self, X: np.ndarray, y: np.ndarray, time: np.ndarray, dataset_names: np.ndarray):
+    def __init__(
+        self, X: np.ndarray, y: np.ndarray, time: np.ndarray, dataset_names: np.ndarray
+    ):
         self.X = X
         self.y = y
         self.time = time
         self.dataset_names = dataset_names
+
 
 def prepare_io_2(
     all_sequences_by_source: List[ModelXY],
@@ -871,6 +890,7 @@ def prepare_io_2(
 @dataclass
 class LOOClassifierConfig:
     """Configuration for LOOClassifier."""
+
     num_classes: int  # Number of classes
     results_base_dir: Path  # Folder into which the results are written. There are sub-folders organized by artifact type here.
     feature_cache_dir: Path  # Preprocessed features are saved in here.
@@ -878,13 +898,15 @@ class LOOClassifierConfig:
     sleep_class_label: int  # Label for sleep class
     epochs: int = 50
     batch: int = 8
-    force_retrain: bool = False  # Whether to force retraining even if results exist. Setting to False will skip training if results already exist, allowing multi-session experiments to pick up where they left off/crashed.
+    force_retrain: bool = (
+        False  # Whether to force retraining even if results exist. Setting to False will skip training if results already exist, allowing multi-session experiments to pick up where they left off/crashed.
+    )
     kernel_width: int = 61  # Default kernel width
     base_filters: int = 4  # Base number of filters
     base_dilation: int = 2  # Base dilation factor
     dilation_multiplier: int = 2  # Dilation multiplier for each layer
     filters_multiplier: int = 2  # Filters multiplier for each layer
-    num_heads: int = 2 # Number of heads in the MultiHeadedAttention
+    num_heads: int = 2  # Number of heads in the MultiHeadedAttention
     l1reg: float = 9.351844834782761e-05  # regularization strength
     lr: float = 0.0056
     weight_decay: float = 0.008377428348159266
@@ -901,11 +923,13 @@ class LOOClassifierConfig:
     mc_iter: int = 1
     leave_k_out_mc_iter: int = 1  # Used in certain multi-tiered MC scenarios
     tag: str | None = None  # Optional tag for the experiment, use defined by classifier
-    roc_legend: str | None = None,  # Optional legend entry for ROC plots, if None defaults to loop-defined one.
+    roc_legend: str | None = (
+        None,
+    )  # Optional legend entry for ROC plots, if None defaults to loop-defined one.
     # Allows setting an ultimate end extension.
-    # If None, classifiers tend to put things in 
+    # If None, classifiers tend to put things in
     # results_base_dir / "<dataset_names_combined>" / "<start_time>_<last_commit_hash>"
-    run_extn: str | None = None  
+    run_extn: str | None = None
 
 
 class LOOClassifier:
@@ -936,14 +960,24 @@ class LOOClassifier:
         if config.run_extn is not None:
             self.output_dir = results_dir / config.run_extn
         else:
-            existing_dirs = list(results_dir.glob(f"{dataset_names_combined}/*_{commit_hash}"))
+            existing_dirs = list(
+                results_dir.glob(f"{dataset_names_combined}/*_{commit_hash}")
+            )
             if existing_dirs and not config.force_retrain:
                 # Extract the start time from the existing directory name
                 self.start_time = "_".join(existing_dirs[0].name.split("_")[:2])
-                print(f"FOUND EXISTING DIR, setting 'start_time' to existing name {self.start_time}")
+                print(
+                    f"FOUND EXISTING DIR, setting 'start_time' to existing name {self.start_time}"
+                )
             else:
-                print(f"NEW RUN, setting 'start_time' to current time {self.start_time}")
-            self.output_dir = results_dir / dataset_names_combined / f"{self.start_time}_{commit_hash}"
+                print(
+                    f"NEW RUN, setting 'start_time' to current time {self.start_time}"
+                )
+            self.output_dir = (
+                results_dir
+                / dataset_names_combined
+                / f"{self.start_time}_{commit_hash}"
+            )
         if config.feature_cache_dir is None:
             config.feature_cache_dir = results_dir / "all_features"
         config.feature_cache_dir.mkdir(parents=True, exist_ok=True)
@@ -952,7 +986,9 @@ class LOOClassifier:
         else:
             # Default to run-specific if not specified (backward compatibility)
             self.features_cache_dir = self.training_artifacts
-        self.training_artifacts = self.output_dir / "training_artifacts"  # Run-specific cache for models/CV
+        self.training_artifacts = (
+            self.output_dir / "training_artifacts"
+        )  # Run-specific cache for models/CV
         self.training_artifacts.mkdir(parents=True, exist_ok=True)
 
     def __init__(
@@ -975,7 +1011,6 @@ class LOOClassifier:
         self.filters_multiplier = config.filters_multiplier
         self.num_classes = config.num_classes
 
-
     def extract_all_features_multi_dataset(
         self,
         dataset_ignore_ids: Optional[Dict[str, List[str]]] = None,
@@ -983,10 +1018,11 @@ class LOOClassifier:
     ):
         """Extract features from all subjects across multiple datasets."""
         raise NotImplementedError("Subclasses should implement this method.")
-    
-    def perform_cross_validation(self,
-                                 all_features: Dict[str, MotionExtraction],
-                                 ):
+
+    def perform_cross_validation(
+        self,
+        all_features: Dict[str, MotionExtraction],
+    ):
         """Perform cross-validation on the extracted features."""
         raise NotImplementedError("Subclasses should implement this method.")
 
@@ -1036,7 +1072,7 @@ def main_pipeline(
         try:
             config_path = classifier.output_dir / "config.json"
             config_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(config_path, 'w') as f:
+            with open(config_path, "w") as f:
                 config_dict = jsonify_dict(config.__dict__)
                 json.dump(config_dict, f, indent=2)
         except Exception as e:
@@ -1047,6 +1083,7 @@ def main_pipeline(
     except Exception as e:
         raise e
 
+
 def jsonify_dict(d: dict):
     for k in d:
         if isinstance(d[k], Path):
@@ -1056,6 +1093,7 @@ def jsonify_dict(d: dict):
         if isinstance(d[k], np.ndarray):
             d[k] = d[k].tolist()
     return d
+
 
 def run_multi_dataset_analysis(
     dataset_configs: List[Tuple[str, str]],

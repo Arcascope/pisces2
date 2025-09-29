@@ -143,6 +143,7 @@ def plot_tst_bland_altman(
     tst_error_col: str = TST_ERROR_COL,
     palette: List[str] = None,
     axis: plt.Axes = None,
+    add_title: bool = True,
 ) -> Tuple[plt.Figure, plt.Axes]:
     """
     Create a Bland-Altman plot showing true sleep time on the x-axis and the difference between predicted and true sleep time on the y-axis.
@@ -157,76 +158,167 @@ def plot_tst_bland_altman(
     else:
         fig, ax = axis.figure, axis
 
+    # Define color and style mappers following the same pattern as plot_roc_curves
+    cb_colors = set_colorblind_friendly_colors()
+
+    # apply color based on the testing set
+    def color_mapper(s: str):
+        if "+" in s:
+            return cb_colors[2]
+        elif "Healthy" in s:
+            return cb_colors[0]
+        elif "Clinical" in s:
+            return cb_colors[1]
+        elif "DREAMT" in s:
+            return cb_colors[6]
+        else:
+            return "#333333"
+
+    # colors = {key: color_mapper(key) for key in np.unique(cv_results[""])}
+
+    def style_mapper(s: str):
+        if "Healthy" in s:
+            return ":"
+        else:
+            return "-"
+
+    def marker_mapper(s: str):
+        marker_map = {"Healthy": "o", "Clinical": "s", "DREAMT": "^"}
+        return marker_map.get(s, "o")
+
+    # styles = ["-", ":"]
+    # # apply style based on if clinical was included
+    # styles = {
+    #     key: styles[int("Test: Healthy" in key)]
+    #     for i, key in enumerate(np.unique(cv_results["roc_legend_key"]))
+    # }
+
+    # # Create color and style maps for train and test datasets
+    color_col = "train_dataset"
+    style_col = "test_dataset"
+    color_datasets = cv_results[color_col].unique()
+    style_datasets = cv_results[style_col].unique()
+
+    color_map = {ds: color_mapper(ds) for ds in color_datasets}
+    test_style_map = {ds: style_mapper(ds) for ds in style_datasets}
+
+    # Use palette if provided, otherwise use color mapper
+    if palette is not None and isinstance(palette, dict):
+        color_map.update(palette)
+
     # Scatter plot of true sleep vs TST error
-    # Use seaborn for better aesthetics
     sns.scatterplot(
         data=cv_results,
         x=true_sleep_col,
         y=tst_error_col,
-        style="test_dataset",
-        hue="train_dataset",
-        palette=palette,
+        style=style_col,
+        hue=color_col,
+        palette=color_map,
+        markers={ds: marker_mapper(ds) for ds in style_datasets},
         ax=ax,
         alpha=0.6,
         edgecolor="w",
         s=50,
-        legend=False,
+        legend=False,  # We'll create custom legend
     )
 
-    # group by train_dataset and plot mean points
-    # Plot mean and 95% CI per train_dataset segment
-    grouped = cv_results.groupby("train_dataset")
-    palette_map = {}
-    if palette is not None:
-        unique_datasets = grouped.groups.keys()
-        if isinstance(palette, dict):
-            palette_map = {k: palette.get(k, "#333333") for k in unique_datasets}
-        else:
-            palette_map = {
-                k: palette[i % len(palette)] for i, k in enumerate(unique_datasets)
-            }
-    else:
-        palette_map = {k: None for k in grouped.groups.keys()}
+    # Plot mean lines and calculate statistics for legend
+    legend_data = []
 
-    # Now we  will add a legend and mark the means with horizontal lines
-    ax_handles = []
-    # Build legend handles for train_dataset means
+    # Group by both train and test datasets to get all combinations
+    grouped = cv_results.groupby(["train_dataset", "test_dataset"])
 
-    for name in grouped.groups.keys():
-        color = palette_map.get(name, "#333333")
-        handle = Line2D(
-            [0],
-            [0],
-            color=color,
-            linestyle="--",
-            linewidth=2,
-            label=name,
-        )
-        ax_handles.append(handle)
-    ax.legend(handles=ax_handles, title="Training Dataset", loc="upper right")
-    for i, (name, group) in enumerate(grouped):
+    for (train_name, test_name), group in grouped:
         mean_y = group[tst_error_col].mean()
         ci = quick_ci95(group[tst_error_col])
-        color = palette_map.get(name, None)
-        ax.axhline(y=mean_y, color=color, linestyle="--", linewidth=1)
+        color = color_map.get(train_name, "#333333")
+
+        # Plot mean line
+        ax.axhline(
+            y=mean_y,
+            color=color,
+            linestyle=test_style_map.get(test_name, ":"),
+            linewidth=2,
+            alpha=0.8,
+        )
+
+        # Add confidence interval shading
         ax.fill_between(
             [group[true_sleep_col].min(), group[true_sleep_col].max()],
             mean_y - ci,
             mean_y + ci,
             color=color,
-            alpha=0.1,
+            alpha=0.15,
         )
-        ax.text(
-            group[true_sleep_col].max() + 5,
-            mean_y,
-            f"{name} {mean_y:.1f} ± {ci:.1f}",
-            color=color,
+
+        # Store data for legend
+        legend_data.append(
+            {
+                "train_dataset": train_name,
+                "test_dataset": test_name,
+                "mean_error": mean_y,
+                "ci": ci,
+                "color": color,
+                "style": test_style_map.get(test_name, ":"),
+            }
         )
+
+    # Create custom legend below the plot
+    legend_handles = []
+    legend_labels = []
+
+    # Sort legend data for consistent ordering
+    legend_data.sort(key=lambda x: (x["train_dataset"], x["test_dataset"]))
+
+    for item in legend_data:
+        # Create legend handle
+        handle = Line2D(
+            [0],
+            [0],
+            color=item["color"],
+            linestyle=item["style"],
+            linewidth=2,
+            marker=marker_mapper(item["test_dataset"]),
+            markersize=6,
+            markerfacecolor=item["color"],
+            markeredgecolor="white",
+            alpha=0.8,
+        )
+
+        # Create legend label with both training and testing info plus mean error
+        label = f"Training: {item['train_dataset']}, Testing: {item['test_dataset']} | Mean Error: {item['mean_error']:.1f}±{item['ci']:.1f} min"
+
+        legend_handles.append(handle)
+        legend_labels.append(label)
+
+    # Position legend below the plot
+    legend = ax.legend(
+        legend_handles,
+        legend_labels,
+        bbox_to_anchor=(0.5, -0.20),
+        loc="upper center",
+        ncol=1,
+        frameon=True,
+        fancybox=True,
+        shadow=True,
+        fontsize=15,
+        title="Training Dataset (Color) & Testing Dataset | Mean TST Error",
+    )
+
+    # Style the legend box
+    legend.get_frame().set_facecolor("white")
+    legend.get_frame().set_alpha(0.9)
+    legend.get_frame().set_edgecolor("gray")
+
+    # Style the legend title
+    legend.get_title().set_fontsize(17)
+    legend.get_title().set_weight("bold")
 
     # Labels and title
     ax.set_xlabel("True Sleep Time (minutes)")
-    ax.set_ylabel("Predicted - True Sleep Time (minutes)")
-    ax.set_title("Bland-Altman Plot of TST Prediction Errors")
+    ax.set_ylabel("True - Predicted Sleep")
+    if add_title:
+        ax.set_title("Bland-Altman Plot of TST Prediction Errors")
 
     return fig, ax
 
@@ -1175,10 +1267,89 @@ def make_bland_altman():
     }
     df_loo["train_dataset"] = df_loo["train_dataset"].map(pretty_names)
     df_loo["test_dataset"] = df_loo["test_dataset"].map(pretty_names)
-    fig, ax = plt.subplots(figsize=(8, 8))
-    make_plot_pretty(ax, fontsize_labels=16, fontsize_ticks=14)
-    plot_tst_bland_altman(df_loo, axis=ax, palette=palette)
-    fig.savefig(results_dir / "figure_bland_altman.png", dpi=300)
+
+    # Create 2x3 grid: rows for test datasets, columns for training datasets
+    fig, axes = plt.subplots(2, 3, figsize=(15, 10), sharey=True, sharex=True)
+
+    # Define the order for training and test datasets
+    train_order = ["Healthy", "Healthy + Clinical", "Clinical"]
+    test_order = ["Healthy", "Clinical"]
+
+    for test_idx, test_dataset in enumerate(test_order):
+        for train_idx, train_dataset in enumerate(train_order):
+            ax = axes[test_idx, train_idx]
+
+            # Filter data for this specific train/test combination
+            subset = df_loo[
+                (df_loo["train_dataset"] == train_dataset)
+                & (df_loo["test_dataset"] == test_dataset)
+            ]
+
+            # Apply basic styling
+            ax.spines["top"].set_visible(False)
+            ax.spines["right"].set_visible(False)
+            ax.tick_params(axis="both", which="major", labelsize=12)
+            ax.grid(False)
+
+            if len(subset) > 0:
+                # Plot the Bland-Altman for this subset (without legend and title)
+                plot_tst_bland_altman(subset, axis=ax, palette=palette, add_title=False)
+
+                # Remove the legend from individual subplots
+                legend = ax.get_legend()
+                if legend is not None:
+                    legend.remove()
+            else:
+                # If no data for this combination, add a "No Data" message
+                ax.text(
+                    0.5,
+                    0.5,
+                    "No Data",
+                    ha="center",
+                    va="center",
+                    transform=ax.transAxes,
+                    fontsize=14,
+                    alpha=0.7,
+                )
+
+            # Add column headers (training datasets) only on top row
+            if test_idx == 0:  # Top row
+                ax.set_title(
+                    f"Training: {train_dataset}", fontweight="bold", fontsize=14
+                )
+
+            # Add row labels (testing datasets) only on rightmost column
+            if train_idx == 2:  # Rightmost column (Clinical training)
+                ax.text(
+                    1.15,
+                    0.5,
+                    f"Testing: {test_dataset}",
+                    ha="center",
+                    va="center",
+                    transform=ax.transAxes,
+                    rotation=270,  # Rotate clockwise
+                    fontweight="bold",
+                    fontsize=14,
+                )
+
+            # Set axis labels only for edge subplots
+            if test_idx == 1:  # Bottom row
+                ax.set_xlabel("True Sleep Time (minutes)", fontsize=12)
+            if train_idx == 0:  # Left column
+                ax.set_ylabel("True - Predicted Sleep Time (minutes)", fontsize=12)
+
+    # Add overall title
+    fig.suptitle(
+        "Bland-Altman Plots by Training and Testing Dataset",
+        fontsize=16,
+        fontweight="bold",
+    )
+
+    # Adjust layout
+    plt.tight_layout()
+    plt.subplots_adjust(top=0.92)  # Make room for suptitle
+
+    fig.savefig(results_dir / "figure_bland_altman.png", dpi=300, bbox_inches="tight")
 
 
 if __name__ == "__main__":
