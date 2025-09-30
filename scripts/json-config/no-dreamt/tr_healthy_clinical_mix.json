@@ -11,7 +11,7 @@
     "run_time": 3,
     "leave_k_out": null,
     "k_new": null,
-    "roc_legend": "Tr: H+C",
+    "roc_legend": "Tr: Healthy + Clinical",
     "run_extn": "LOO-final",
     "params": {
         "base_dilation": 2,

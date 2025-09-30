@@ -558,7 +558,7 @@ def plot_roc_curves(
 
 
 def load_cached_model_in_out() -> pds.ModelIOBundle:
-    return pds.ModelIOBundle.from_npz(loo_training_arts / "cv_inputs_1.npz")
+    return pds.ModelIOBundle.from_npz(loo_training_arts / "cv_inputs_1_b.npz")
 
 
 def load_rocs() -> dict:

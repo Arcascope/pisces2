@@ -10,7 +10,7 @@
     "run_time": 1,
     "leave_k_out": null,
     "k_new": null,
-    "roc_legend": "Tr: H",
+    "roc_legend": "Tr: Healthy",
     "run_extn": "LOO-final",
     "params": {
         "base_dilation": 2,

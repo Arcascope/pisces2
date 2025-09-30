@@ -1,16 +1,16 @@
 {
     "training_sets": [
-        "walch_et_al",
         "hf_cleaned"
     ],
     "testing_sets": [
+        "walch_et_al",
         "hf_cleaned"
     ],
     "experiment_flag": "final",
     "run_time": 2,
     "leave_k_out": null,
     "k_new": null,
-    "roc_legend": "Tr: C",
+    "roc_legend": "Tr: Clinical 1",
     "run_extn": "LOO-final",
     "params": {
         "base_dilation": 2,

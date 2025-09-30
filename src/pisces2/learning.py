@@ -661,21 +661,22 @@ def evaluate_predictions(
     pred_sleep_time = np.sum(sleep_pred_filtered) * MaskedMetrics.psg_dt_minutes
     tst_error = true_sleep_time - pred_sleep_time
 
-    metrics[TST_ERROR_COL] = tst_error
+    metrics[TST_ERROR_COL] = float(tst_error)
 
-    metrics[PRED_SLEEP_COL] = pred_sleep_time
-    metrics[TRUE_SLEEP_COL] = true_sleep_time
+    metrics[PRED_SLEEP_COL] = float(pred_sleep_time)
+    metrics[TRUE_SLEEP_COL] = float(true_sleep_time)
 
     # now repeat for wake
     wake_mask = (y_true_filtered == wake_class_label).astype(int)
     wake_pred_filtered = sleep_pred[mask] == wake_class_label
     true_wake_time = np.sum(wake_mask) * MaskedMetrics.psg_dt_minutes
     pred_wake_time = np.sum(wake_pred_filtered) * MaskedMetrics.psg_dt_minutes
-    metrics[PRED_WAKE_COL] = pred_wake_time
-    metrics[TRUE_WAKE_COL] = true_wake_time
+    metrics[PRED_WAKE_COL] = float(pred_wake_time)
+    metrics[TRUE_WAKE_COL] = float(true_wake_time)
 
     # wake after sleep onset (WASO)
     # count the number of wake epochs between the first and last sleep epoch
+
     if np.sum(sleep_mask) > 0:
         sleep_indices = np.where(sleep_mask)[0]
         first_sleep_idx = sleep_indices[0]
@@ -687,8 +688,23 @@ def evaluate_predictions(
     else:
         waso = 0.0
         waso_count = 0
-    metrics["waso_count"] = waso_count
-    metrics["waso_minutes"] = waso
+    metrics["true_waso_count"] = int(waso_count)
+    metrics["true_waso_minutes"] = float(waso)
+
+    # repeat for predicted WASO
+    if np.sum(sleep_pred_filtered) > 0:
+        sleep_pred_indices = np.where(sleep_pred_filtered)[0]
+        first_sleep_pred_idx = sleep_pred_indices[0]
+        last_sleep_pred_idx = sleep_pred_indices[-1]
+        waso_pred_count = np.sum(
+            wake_pred_filtered[first_sleep_pred_idx : last_sleep_pred_idx + 1]
+        )
+        waso_pred = waso_pred_count * MaskedMetrics.psg_dt_minutes
+    else:
+        waso_pred = 0.0
+        waso_pred_count = 0
+    metrics["pred_waso_count"] = int(waso_pred_count)
+    metrics["pred_waso_minutes"] = float(waso_pred)
 
 
     metrics["threshold"] = float(sleep_threshold)

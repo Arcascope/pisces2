@@ -520,7 +520,8 @@ class SleepClassifier(plearn.LOOClassifier):
             metrics=training_metrics,
         )
         # Setup callbacks
-        checkpoint_path = self.training_artifacts / f"best_model_{test_key}.keras"
+        checkpoint_path = self.training_artifacts / "fit" / f"best_model_{test_key}.keras"
+        os.makedirs(checkpoint_path.parent, exist_ok=True)
         monitor_metric = "val_masked_accuracy"
         metric_mode = "max"  # We want to maximize accuracy
         callbacks = [
