@@ -871,6 +871,26 @@ def make_figure_1():
     )
     ax[loo_wake].set_ylabel(WAKE_ACC_COL)
 
+    # Add text below each boxen indicating the median value to 3 decimals
+    # Get unique combinations for positioning
+    testing_sets = df_bundle.loo[TESTING_SET_COL].unique()
+    training_sets = df_bundle.loo[TRAINING_SET_COL].unique()
+    
+    for i, test_set in enumerate(testing_sets):
+        for j, train_set in enumerate(training_sets):
+            subset_data = df_bundle.loo[
+                (df_bundle.loo[TESTING_SET_COL] == test_set) & 
+                (df_bundle.loo[TRAINING_SET_COL] == train_set)
+            ]
+            if len(subset_data) > 0:
+                median_val = subset_data[WAKE_ACC_COL].median()
+                # Position based on boxenplot layout: x position for test set, offset for hue
+                x_pos = i + (j - len(training_sets)/2 + 0.5) * 0.25
+                ax[loo_wake].text(
+                    x_pos, median_val, f"{median_val:.3f}", 
+                    ha="center", va="bottom", fontsize=10
+                )
+
     # MARK: loo sleep
     sns.boxenplot(
         data=df_bundle.loo,
@@ -935,15 +955,33 @@ def make_figure_1():
         # **violin_kws,
     )
     ax[loo_diagnosis].set_ylim(0, 1)
-    print(df_bundle.loo["roc_legend_key"].unique())
+
+    # Add text below each boxen indicating the median value to 3 decimals
+    osa_order = [ndiag_str, "Mild", "Moderate", "Severe"]
+    training_sets_diag = just_clinicals.fillna(value=ndiag_str)[TRAINING_SET_COL].unique()
+    
+    for i, osa_status in enumerate(osa_order):
+        for j, train_set in enumerate(training_sets_diag):
+            subset_data = just_clinicals.fillna(value=ndiag_str)[
+                (just_clinicals.fillna(value=ndiag_str)[OSA_COL] == osa_status) & 
+                (just_clinicals.fillna(value=ndiag_str)[TRAINING_SET_COL] == train_set)
+            ]
+            if len(subset_data) > 0:
+                median_val = subset_data[WAKE_ACC_COL].median()
+                # Position based on boxenplot layout: x position for OSA status, offset for hue
+                x_pos = i + (j - len(training_sets_diag)/2 + 0.5) * 0.25
+                ax[loo_diagnosis].text(
+                    x_pos, median_val, f"{median_val:.3f}", 
+                    ha="center", va="bottom", fontsize=10
+                )
 
     # apply color based on the testing set
     def color_mapper(s: str):
-        if "Tr: Healthy" in s:
+        if "Tr: Healthy" in s and "+" not in s:
             return cb_colors[0]
-        elif "Tr: Clinical" in s:
+        elif "Tr: Clinical" in s and "+" not in s:
             return cb_colors[1]
-        elif "Tr: Mix" in s or "Tr: H+C" in s:
+        elif "Tr: Mix" in s or "+" in s:
             return cb_colors[2]
         elif "DREAMT" in s:
             return cb_colors[6]
@@ -1000,6 +1038,84 @@ def make_figure_1():
     plotting.add_subplot_title(ax[loo_roc], "D", fontsize=title_font_size)
     plotting.add_subplot_title(ax[l3o_wake], "E", fontsize=title_font_size)
     fig.tight_layout(pad=0.5)
+    
+    # Generate quantile information CSV with one row per train set + test set combination
+    quantile_data = []
+    
+    # Process LOO data for wake accuracy
+    for train_set in df_bundle.loo[TRAINING_SET_COL].unique():
+        for test_set in df_bundle.loo[TESTING_SET_COL].unique():
+            subset = df_bundle.loo[
+                (df_bundle.loo[TRAINING_SET_COL] == train_set) & 
+                (df_bundle.loo[TESTING_SET_COL] == test_set)
+            ]
+            if len(subset) > 0:
+                wake_acc_data = subset[WAKE_ACC_COL]
+                quantiles = wake_acc_data.quantile([0.25, 0.5, 0.75])
+                quantile_data.append({
+                    'train_set': train_set,
+                    'test_set': test_set,
+                    'metric': 'wake_accuracy',
+                    'count': len(wake_acc_data),
+                    'mean': wake_acc_data.mean(),
+                    'std': wake_acc_data.std(),
+                    'min': wake_acc_data.min(),
+                    'q25': quantiles[0.25],
+                    'median': quantiles[0.5],
+                    'q75': quantiles[0.75],
+                    'max': wake_acc_data.max()
+                })
+    
+    # Process LOO data for sleep accuracy
+    for train_set in df_bundle.loo[TRAINING_SET_COL].unique():
+        for test_set in df_bundle.loo[TESTING_SET_COL].unique():
+            subset = df_bundle.loo[
+                (df_bundle.loo[TRAINING_SET_COL] == train_set) & 
+                (df_bundle.loo[TESTING_SET_COL] == test_set)
+            ]
+            if len(subset) > 0:
+                sleep_acc_data = subset["sleep_accuracy"]
+                quantiles = sleep_acc_data.quantile([0.25, 0.5, 0.75])
+                quantile_data.append({
+                    'train_set': train_set,
+                    'test_set': test_set,
+                    'metric': 'sleep_accuracy',
+                    'count': len(sleep_acc_data),
+                    'mean': sleep_acc_data.mean(),
+                    'std': sleep_acc_data.std(),
+                    'min': sleep_acc_data.min(),
+                    'q25': quantiles[0.25],
+                    'median': quantiles[0.5],
+                    'q75': quantiles[0.75],
+                    'max': sleep_acc_data.max()
+                })
+    
+    # Process L3O data for wake accuracy
+    for n_added in df_bundle.l3o[N_ADDED_COL].unique():
+        subset = df_bundle.l3o[df_bundle.l3o[N_ADDED_COL] == n_added]
+        if len(subset) > 0:
+            wake_acc_data = subset[WAKE_ACC_COL]
+            quantiles = wake_acc_data.quantile([0.25, 0.5, 0.75])
+            quantile_data.append({
+                'train_set': f'L3O_n_added_{n_added}',
+                'test_set': 'Clinical',
+                'metric': 'wake_accuracy',
+                'count': len(wake_acc_data),
+                'mean': wake_acc_data.mean(),
+                'std': wake_acc_data.std(),
+                'min': wake_acc_data.min(),
+                'q25': quantiles[0.25],
+                'median': quantiles[0.5],
+                'q75': quantiles[0.75],
+                'max': wake_acc_data.max()
+            })
+    
+    # Create DataFrame and save to CSV
+    quantile_df = pd.DataFrame(quantile_data)
+    quantile_csv_path = results_dir / "figure_1_quantile_summary.csv"
+    quantile_df.to_csv(quantile_csv_path, index=False)
+    print(f"Quantile summary saved to: {quantile_csv_path}")
+    
     fig.savefig(results_dir / "figure_1.png", dpi=300)
 
 
