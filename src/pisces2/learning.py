@@ -28,6 +28,9 @@ from .constants import (
 
 TST_ERROR_COL = "tst_error"
 TRUE_SLEEP_COL = "true_sleep_minutes"
+PRED_SLEEP_COL = "pred_sleep_minutes"
+TRUE_WAKE_COL = "true_wake_minutes"
+PRED_WAKE_COL = "pred_wake_minutes"
 
 
 class MaskedMetrics:
@@ -598,120 +601,105 @@ def evaluate_predictions(
 ):
     class_names = list(class_info.values())
     y_pred = y_pred[0] if y_pred.shape[0] == 1 else y_pred
-    n_subjects = y_pred.shape[0] if y_pred.ndim > 1 else 1
     if num_classes == 1:
+        # Uniformize to 2-class format
+        # Assume y_pred is logits or probas of class 1
+        y_pred = np.stack([-y_pred, y_pred], axis=-1) \
+            if from_logits else np.stack([1 - y_pred, y_pred], axis=-1)
+        num_classes = 2
 
-        # Binary classification
-        # Convert to probabilities
-        y_pred_sleep: np.ndarray
-        if y_pred.shape[-1] == 2:
-            y_pred_prob = (
-                tf.nn.sigmoid(y_pred, axis=-1).numpy() if from_logits else y_pred
-            )
-            y_pred_sleep = y_pred_prob[..., sleep_class_label].flatten()
+    # Multi-class classification
+    y_pred_prob = tf.nn.softmax(y_pred, axis=-1).numpy() \
+        if from_logits else y_pred
+    sleep_prob = stage_probabilities_to_sleep(
+        y_pred_prob, wake_class=wake_class_label
+    )
+    # Use a threshold to pick out the wake, then go with most likely
+    y_pred_class = (
+        np.argmax(y_pred_prob, axis=-1)
+        if sleep_threshold is None
+        else argmax_with_wake_preference(
+            y_pred_prob,
+            threshold_for_sleep=sleep_threshold,
+            wake_class=wake_class_label,
+        )
+    )
+
+    y_test_flat = y_test.flatten() if y_test.ndim > 1 else y_test
+    y_pred_class_flat = y_pred_class.flatten()
+
+    # Filter out masked values
+    mask = y_test_flat >= 0
+    y_true_filtered = y_test_flat[mask].astype(int)
+    y_pred_filtered = y_pred_class_flat[mask]
+
+    metrics: Dict[str, float | np.ndarray] = {
+        "overall_accuracy": (
+            accuracy_score(y_true_filtered, y_pred_filtered)
+            if len(y_true_filtered) > 0
+            else 0
+        )
+    }
+
+    # Per-class accuracies
+    for i, class_name in enumerate(class_names):
+        class_mask = y_true_filtered == i
+        metrics[f"{class_name.lower()}_count"] = int(np.sum(class_mask))
+        if np.sum(class_mask) > 0:
+            class_acc = np.mean(y_pred_filtered[class_mask] == i)
+            metrics[f"{class_name.lower()}_accuracy"] = class_acc
         else:
-            y_pred_prob = 1 / (1 + np.exp(-y_pred)) if from_logits else y_pred
-            y_pred_sleep = y_pred_prob.flatten()
+            metrics[f"{class_name.lower()}_accuracy"] = 0.0
 
-        y_test_flat = y_test.flatten() if y_test.ndim > 1 else y_test
+    # compute a sleep accuracy by bundling all non-wake together
+    # note we have already removed masked timestamps,
+    # so != wake_class_label is equivalent to "> 0" when wake is 0.
+    sleep_mask = (y_true_filtered != wake_class_label).astype(int)
+    sleep_pred = (sleep_prob >= sleep_threshold).flatten().astype(int)
+    sleep_pred_filtered = sleep_pred[mask]
+    true_sleep_time = np.sum(sleep_mask) * MaskedMetrics.psg_dt_minutes
+    pred_sleep_time = np.sum(sleep_pred_filtered) * MaskedMetrics.psg_dt_minutes
+    tst_error = true_sleep_time - pred_sleep_time
 
-        # Apply threshold
-        y_pred_class = (y_pred_sleep > sleep_threshold).astype(int)
+    metrics[TST_ERROR_COL] = tst_error
 
-        # Filter out masked values
-        mask = y_test_flat >= 0
-        y_true_filtered = y_test_flat[mask]
-        y_pred_filtered = y_pred_class[mask]
+    metrics[PRED_SLEEP_COL] = pred_sleep_time
+    metrics[TRUE_SLEEP_COL] = true_sleep_time
 
-        # Calculate metrics
-        sleep_mask = y_true_filtered == sleep_class_label
-        wake_mask = y_true_filtered == wake_class_label
-        tst_error, true_sleep = MaskedMetrics.masked_tst_error(
-            y_true_filtered, y_pred_filtered, sleep_class_label=sleep_class_label
+    # now repeat for wake
+    wake_mask = (y_true_filtered == wake_class_label).astype(int)
+    wake_pred_filtered = sleep_pred[mask] == wake_class_label
+    true_wake_time = np.sum(wake_mask) * MaskedMetrics.psg_dt_minutes
+    pred_wake_time = np.sum(wake_pred_filtered) * MaskedMetrics.psg_dt_minutes
+    metrics[PRED_WAKE_COL] = pred_wake_time
+    metrics[TRUE_WAKE_COL] = true_wake_time
+
+    # wake after sleep onset (WASO)
+    # count the number of wake epochs between the first and last sleep epoch
+    if np.sum(sleep_mask) > 0:
+        sleep_indices = np.where(sleep_mask)[0]
+        first_sleep_idx = sleep_indices[0]
+        last_sleep_idx = sleep_indices[-1]
+        waso_count = np.sum(
+            wake_mask[first_sleep_idx : last_sleep_idx + 1]
         )
-
-        metrics: Dict[str, float | np.ndarray] = {
-            "sleep_accuracy": (
-                float(np.mean(y_pred_filtered[sleep_mask]))
-                if np.sum(sleep_mask) > 0
-                else 0.0
-            ),
-            "wake_accuracy": (
-                float(np.mean((1 - y_pred_filtered)[wake_mask]))
-                if np.sum(wake_mask) > 0
-                else 0.0
-            ),
-            "overall_accuracy": accuracy_score(y_true_filtered, y_pred_filtered),
-            "f1_score": f1_score(y_true_filtered, y_pred_filtered, average="weighted"),
-            "kappa": cohen_kappa_score(y_true_filtered, y_pred_filtered),
-            "threshold": float(sleep_threshold),
-            "tst_error": true_sleep,
-            "true_sleep_minutes": true_sleep,
-        }
-
+        waso = waso_count * MaskedMetrics.psg_dt_minutes
     else:
-        # Multi-class classification
-        y_pred_prob = tf.nn.softmax(y_pred, axis=-1).numpy() if from_logits else y_pred
-        sleep_prob = stage_probabilities_to_sleep(
-            y_pred_prob, wake_class=wake_class_label
-        )
-        # Use a threshold to pick out the wake, then go with most likely
-        y_pred_class = (
-            np.argmax(y_pred_prob, axis=-1)
-            if sleep_threshold is None
-            else argmax_with_wake_preference(
-                y_pred_prob,
-                threshold_for_sleep=sleep_threshold,
-                wake_class=wake_class_label,
-            )
-        )
+        waso = 0.0
+        waso_count = 0
+    metrics["waso_count"] = waso_count
+    metrics["waso_minutes"] = waso
 
-        y_test_flat = y_test.flatten() if y_test.ndim > 1 else y_test
-        y_pred_class_flat = y_pred_class.flatten()
 
-        # Filter out masked values
-        mask = y_test_flat >= 0
-        y_true_filtered = y_test_flat[mask].astype(int)
-        y_pred_filtered = y_pred_class_flat[mask]
-
-        metrics: Dict[str, float | np.ndarray] = {
-            "overall_accuracy": (
-                accuracy_score(y_true_filtered, y_pred_filtered)
-                if len(y_true_filtered) > 0
-                else 0
-            )
-        }
-
-        # Per-class accuracies
-        for i, class_name in enumerate(class_names):
-            class_mask = y_true_filtered == i
-            if np.sum(class_mask) > 0:
-                class_acc = np.mean(y_pred_filtered[class_mask] == i)
-                metrics[f"{class_name.lower()}_accuracy"] = class_acc
-            else:
-                metrics[f"{class_name.lower()}_accuracy"] = 0.0
-
-        # compute a sleep accuracy by bundling all non-wake together
-        # note we have already removed masked timestamps,
-        # so != wake_class_label is equivalent to "> 0" when wake is 0.
-        sleep_mask = (y_true_filtered != wake_class_label).astype(int)
-        sleep_pred = (sleep_prob >= sleep_threshold).flatten().astype(int)
-        sleep_pred_filtered = sleep_pred[mask]
-        true_sleep_time = np.sum(sleep_mask) * MaskedMetrics.psg_dt_minutes
-        pred_sleep_time = np.sum(sleep_pred_filtered) * MaskedMetrics.psg_dt_minutes
-        tst_error = true_sleep_time - pred_sleep_time
-
-        metrics["threshold"] = float(sleep_threshold)
-        metrics["sleep_accuracy"] = (
-            np.mean(sleep_pred_filtered * sleep_mask) if np.sum(sleep_mask) > 0 else 0.0
-        )
-        metrics["kappa"] = (
-            cohen_kappa_score(sleep_mask, sleep_pred_filtered)
-            if len(sleep_mask) > 0
-            else 0.0
-        )
-        metrics[TST_ERROR_COL] = tst_error
-        metrics[TRUE_SLEEP_COL] = true_sleep_time
+    metrics["threshold"] = float(sleep_threshold)
+    metrics["sleep_accuracy"] = (
+        np.mean(sleep_pred_filtered * sleep_mask) if np.sum(sleep_mask) > 0 else 0.0
+    )
+    metrics["kappa"] = (
+        cohen_kappa_score(sleep_mask, sleep_pred_filtered)
+        if len(sleep_mask) > 0
+        else 0.0
+    )
 
     return y_pred_class, y_pred_prob, metrics
 
@@ -1070,7 +1058,7 @@ def main_pipeline(
             all_features,
         )
         try:
-            config_path = classifier.output_dir / "config.json"
+            config_path = classifier.output_dir / f"config_{config.tag}.json"
             config_path.parent.mkdir(parents=True, exist_ok=True)
             with open(config_path, "w") as f:
                 config_dict = jsonify_dict(config.__dict__)

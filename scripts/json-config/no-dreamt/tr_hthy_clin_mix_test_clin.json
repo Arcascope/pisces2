@@ -7,7 +7,7 @@
         "hf_cleaned"
     ],
     "experiment_flag": "final",
-    "run_time": 6,
+    "run_time": 3,
     "leave_k_out": null,
     "k_new": null,
     "roc_legend": "Tr: H+C",
