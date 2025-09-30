@@ -293,6 +293,7 @@ set_names_pretty = {
 }
 def run_from_json(json_dict: dict):
     run_time = json_dict.get("run_time", int(time.time()))
+    run_time = f"{run_time}_b"
     training_sets = json_dict['training_sets']
     testing_sets = json_dict['testing_sets']
     classifier_config = plearn.LOOClassifierConfig(

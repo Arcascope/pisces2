@@ -1197,6 +1197,36 @@ class SleepClassifier(plearn.LOOClassifier):
                 y_train: np.ndarray = big_y_inputs[train_indices]
                 sets_train: np.ndarray = dataset_array[train_indices]
 
+                # Validate on data from sets that are NOT equal to the test set
+                training_not_from_testing_set = sets_train != test_dataset
+                X_val = None
+                y_val = None
+                if np.sum(training_not_from_testing_set) > 0:
+                    # Choose 5 subjects at random from training_not_from_testing_set
+                    if np.sum(training_not_from_testing_set) < 5:
+                        val_size = np.sum(training_not_from_testing_set)
+                    else:
+                        val_size = 5
+                    val_indices = np.random.choice(
+                        np.where(training_not_from_testing_set)[0],
+                        size=val_size,
+                        replace=False,
+                    )
+                    X_val = X_train[val_indices]
+                    y_val = y_train[val_indices]
+                    sets_val = sets_train[val_indices]
+                    print(f"Validation set shape: {X_val.shape} -> {y_val.shape}, from sets: {np.unique(sets_val)}")
+
+                    # Remove validation data from training data
+                    X_train = np.delete(X_train, val_indices, axis=0)
+                    y_train = np.delete(y_train, val_indices, axis=0)
+                    sets_train = np.delete(sets_train, val_indices, axis=0)
+                if X_val is not None:
+                    print(
+                        f"Validation set from training data: {X_val.shape} -> {y_val.shape}"
+                    )
+
+
                 # MARK: Random iteration for loop
                 if test_key_i in roc_curves:
                     print(f"Skipping {test_key_i} as it's already been computed.")
@@ -1207,8 +1237,8 @@ class SleepClassifier(plearn.LOOClassifier):
                         y_train=y_train,
                         X_test=X_test,
                         y_test=y_test,
-                        X_val=None,
-                        y_val=None,
+                        X_val=X_val,
+                        y_val=y_val,
                         training_metrics=training_metrics,
                         loss=plearn.MaskedMetrics.masked_focal_loss,
                         ids_test=np.array([test_subject]),
