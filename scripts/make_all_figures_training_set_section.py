@@ -34,6 +34,7 @@ import numpy as np
 
 from pisces2.stats import quick_ci95
 import pisces2.plotting as plotting
+import pisces2.data_sets as pds
 
 pisces_root = Path(__file__).parent.parent
 results_base_dir = pisces_root / "paper_results"
@@ -556,29 +557,8 @@ def plot_roc_curves(
     return fig, ax
 
 
-@dataclass
-class ModelIOBundle:
-    X: np.ndarray
-    y: np.ndarray
-    time: np.ndarray
-    datasets: np.ndarray
-    subject_ids: np.ndarray
-
-    @classmethod
-    def from_npz(cls, npz_path: Path) -> "ModelIOBundle":
-        input_bundle = np.load(npz_path, allow_pickle=True)
-        X, y, time, datasets, subids = (
-            input_bundle["X"],
-            input_bundle["y"],
-            input_bundle["time"],
-            input_bundle["datasets"],
-            input_bundle["subject_ids"],
-        )
-        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subids)
-
-
-def load_cached_model_in_out() -> ModelIOBundle:
-    return ModelIOBundle.from_npz(loo_training_arts / "cv_inputs_1.npz")
+def load_cached_model_in_out() -> pds.ModelIOBundle:
+    return pds.ModelIOBundle.from_npz(loo_training_arts / "cv_inputs_1.npz")
 
 
 def load_rocs() -> dict:
@@ -1355,6 +1335,6 @@ def make_bland_altman():
 
 
 if __name__ == "__main__":
-    # make_figure_1()
-    # make_figure_2_compact()
+    make_figure_1()
+    make_figure_2_compact()
     make_bland_altman()
