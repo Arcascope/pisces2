@@ -17,15 +17,15 @@ fi
 
 echo "Running all experiments for the paper..."
 echo "----------------------------------------"
-echo "LOO, train on healthy, evaluate on healthy + clinical..."
-../warning_grep.sh python paper_run_all.py --json json-config/no-dreamt/tr_healthy.json && echo "Done training on healthy!"
+echo "LOO, train on healthy + clinical..."
+../warning_grep.sh python paper_run_config.py --json json-config/no-dreamt/tr_healthy_clinical_mix.json && echo "Done training on healthy + clinical!"
 
 echo "LOO, train on clinical..."
-../warning_grep.sh python paper_run_all.py --json json-config/no-dreamt/tr_clinical.json && echo "Done training on clinical!"
+../warning_grep.sh python paper_run_config.py --json json-config/no-dreamt/tr_clinical.json && echo "Done training on clinical!"
 
-echo "LOO, train on healthy + clinical..."
-../warning_grep.sh python paper_run_all.py --json json-config/no-dreamt/tr_healthy_clinical_mix.json && echo "Done training on healthy + clinical!"
+echo "LOO, train on healthy, evaluate on healthy + clinical..."
+../warning_grep.sh python paper_run_config.py --json json-config/no-dreamt/tr_healthy.json && echo "Done training on healthy!"
 
-./l3o.sh
+# ./l3o.sh
 
 python make_all_figures_training_set_section.py

@@ -3,15 +3,14 @@
         "dreamt"
     ],
     "testing_sets": [
-        "walch_et_al",
-        "hf_cleaned",
-        "dreamt"
+        "dreamt",
+        "walch_et_al"
     ],
     "experiment_flag": "final",
-    "run_time": 4,
+    "run_time": 6,
     "leave_k_out": null,
     "k_new": null,
-    "roc_legend": "Tr: Clinical 2",
+    "roc_legend": "Tr: DREAMT",
     "run_extn": "LOO-final",
     "params": {
         "base_dilation": 2,

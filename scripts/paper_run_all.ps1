@@ -82,29 +82,29 @@ if ($Action -eq 'clean') {
 Write-Host "Running all experiments for the paper..."
 Write-Host "----------------------------------------"
 Write-Host "LOO, train on healthy, evaluate on healthy + HF clinical (HFC) + DREAMT..."
-Run-OrFail -exe 'python' -args 'paper_run_all.py --json json-config/with-dreamt/tr_healthy.json' -successMsg 'Done tr_healthy!'
+Run-OrFail -exe 'python' -args 'paper_run_config.py --json json-config/with-dreamt/tr_healthy.json' -successMsg 'Done tr_healthy!'
 
 Write-Host "LOO, train on healthy + HFC..."
-Run-OrFail -exe 'python' -args 'paper_run_all.py --json json-config/with-dreamt/tr_hf.json' -successMsg 'Done tr_hf!'
+Run-OrFail -exe 'python' -args 'paper_run_config.py --json json-config/with-dreamt/tr_hf.json' -successMsg 'Done tr_hf!'
 
 Write-Host "LOO, train on mix of healthy + HF clinical, evaluate on healthy + HFC..."
-Run-OrFail -exe 'python' -args 'paper_run_all.py --json json-config/no-dreamt/tr_healthy_hf_mix.json' -successMsg 'Done tr_healthy_hf_mix!'
+Run-OrFail -exe 'python' -args 'paper_run_config.py --json json-config/no-dreamt/tr_healthy_hf_mix.json' -successMsg 'Done tr_healthy_hf_mix!'
 
 Write-Host "LOO, training on DREAMT, evaluate on all..."
-Run-OrFail -exe 'python' -args 'paper_run_all.py --json json-config/with-dreamt/tr_dreamt.json' -successMsg 'Done tr_dreamt!'
+Run-OrFail -exe 'python' -args 'paper_run_config.py --json json-config/with-dreamt/tr_dreamt.json' -successMsg 'Done tr_dreamt!'
 
 Write-Host "LOO, training on DREAMT + HF, evaluate on all..."
-Run-OrFail -exe 'python' -args 'paper_run_all.py --json json-config/with-dreamt/tr_dreamt_hf.json' -successMsg 'Done tr_dreamt_hf!'
+Run-OrFail -exe 'python' -args 'paper_run_config.py --json json-config/with-dreamt/tr_dreamt_hf.json' -successMsg 'Done tr_dreamt_hf!'
 
 Write-Host "LOO all data..."
-Run-OrFail -exe 'python' -args 'paper_run_all.py --json json-config/with-dreamt/tr_all.json' -successMsg 'Done tr_all!'
+Run-OrFail -exe 'python' -args 'paper_run_config.py --json json-config/with-dreamt/tr_all.json' -successMsg 'Done tr_all!'
 
 # Recreate l3o.sh behavior: run the l3o training many times
 Write-Host "Running L3O loop (30 iterations by default)..."
 $count = $L3OCount
 for ($i = 1; $i -le $count; $i++) {
     Write-Host "L3O iteration $i/$count"
-    Run-OrFail -exe 'python' -args 'paper_run_all.py --json json-config/with-dreamt/l3o_train_with_hf_hpo-auc.json' -successMsg "L3O iteration $i done"
+    Run-OrFail -exe 'python' -args 'paper_run_config.py --json json-config/with-dreamt/l3o_train_with_hf_hpo-auc.json' -successMsg "L3O iteration $i done"
 }
 
 # Run make_all_figures_training_set_section.py

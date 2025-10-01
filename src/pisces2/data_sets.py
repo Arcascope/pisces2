@@ -1063,3 +1063,15 @@ class ModelIOBundle:
             input_bundle["subject_ids"],
         )
         return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subids)
+    
+    @classmethod
+    def combine(cls, bundles: List["ModelIOBundle"]) -> "ModelIOBundle":
+        if len(bundles) == 0:
+            raise ValueError("No bundles to combine")
+        # concatenate each array along axis 0, except time which should be the same for all
+        X = np.concatenate([b.X for b in bundles], axis=0)
+        y = np.concatenate([b.y for b in bundles], axis=0)
+        time = bundles[0].time 
+        datasets = np.concatenate([b.datasets for b in bundles], axis=0)
+        subject_ids = np.concatenate([b.subject_ids for b in bundles], axis=0)
+        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subject_ids)

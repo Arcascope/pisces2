@@ -14,9 +14,9 @@
         5,
         10,
         20,
-        -3
+        25
     ],
-    "roc_legend": "Tr: Healthy + Clinical 1",
+    "roc_legend": "Tr: Healthy + Clinical",
     "run_extn": "L3O-final",
     "params": {
         "base_dilation": 2,

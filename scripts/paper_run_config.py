@@ -288,12 +288,12 @@ def old_params_run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_ite
 
 set_names_pretty = {
     "walch_et_al": "Healthy",
-    "hf_raw": "Clinical 1",
-    "dreamt": "Clinical 2",
+    "hf_raw": "Clinical",
+    "dreamt": "DREAMT",
 }
 def run_from_json(json_dict: dict):
     run_time = json_dict.get("run_time", int(time.time()))
-    run_time = f"{run_time}_b"
+    run_time = f"{run_time}_d"
     training_sets = json_dict['training_sets']
     testing_sets = json_dict['testing_sets']
     classifier_config = plearn.LOOClassifierConfig(

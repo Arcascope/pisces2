@@ -57,7 +57,8 @@ def plot_bland_altman_tst(
     ax.set_ylabel("TST Error (min)")
     ax.axhline(0, color="black", linestyle="--")
     means = cv_results.groupby(by=group_by_col)[TST_ERROR_COL].mean()
-    for i, (label, mean) in enumerate(sorted(means.items())):
+    sorted_items = sorted(means.items())
+    for i, (label, mean) in enumerate(sorted_items):
         ax.axhline(mean,
                       color=palette[i % len(palette)],
                       linestyle=":",

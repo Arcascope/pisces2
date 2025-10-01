@@ -6,10 +6,10 @@
         "dreamt"
     ],
     "experiment_flag": "final",
-    "run_time": 2,
+    "run_time": 5,
     "leave_k_out": null,
     "k_new": null,
-    "roc_legend": "Tr: Clinical 1",
+    "roc_legend": "Tr: Clinical",
     "run_extn": "LOO-final",
     "params": {
         "base_dilation": 2,

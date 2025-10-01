@@ -3,11 +3,9 @@
         "walch_et_al"
     ],
     "testing_sets": [
-        "walch_et_al",
-        "hf_cleaned",
         "dreamt"
     ],
-    "run_time": 1,
+    "run_time": 4,
     "experiment_flag": "final",
     "leave_k_out": null,
     "k_new": null,

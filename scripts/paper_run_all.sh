@@ -18,23 +18,23 @@ fi
 echo "Running all experiments for the paper..."
 echo "----------------------------------------"
 echo "LOO, train on healthy, evaluate on healthy + HF clinical (HFC) + DREAMT..."
-../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_healthy.json && echo "Done tr_healthy!"
+../warning_grep.sh python paper_run_config.py --json json-config/with-dreamt/tr_healthy.json && echo "Done tr_healthy!"
 
 echo "LOO, train on healthy + HFC..."
-../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_hf.json && echo "Done tr_hf!"
+../warning_grep.sh python paper_run_config.py --json json-config/with-dreamt/tr_hf.json && echo "Done tr_hf!"
 
 echo "LOO, train on mix of healthy + HF clinical, evaluate on healthy + HFC..."
-../warning_grep.sh python paper_run_all.py --json json-config/no-dreamt/tr_healthy_hf_mix.json && echo "Done tr_healthy_hf_mix!"
+../warning_grep.sh python paper_run_config.py --json json-config/no-dreamt/tr_healthy_hf_mix.json && echo "Done tr_healthy_hf_mix!"
 
 echo "LOO, training on DREAMT, evaluate on all..."
-../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_dreamt.json && echo "Done tr_dreamt!"
+../warning_grep.sh python paper_run_config.py --json json-config/with-dreamt/tr_dreamt.json && echo "Done tr_dreamt!"
 
 # echo "LOO, training on DREAMT + HF, evaluate on all..."
-# ../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_dreamt_hf.json && echo "Done tr_dreamt_hf!"
+# ../warning_grep.sh python paper_run_config.py --json json-config/with-dreamt/tr_dreamt_hf.json && echo "Done tr_dreamt_hf!"
 
 # echo "LOO all data..."
-# ../warning_grep.sh python paper_run_all.py --json json-config/with-dreamt/tr_all.json && echo "Done tr_all!"
+# ../warning_grep.sh python paper_run_config.py --json json-config/with-dreamt/tr_all.json && echo "Done tr_all!"
 
-./l3o.sh
+# ./l3o.sh
 
 python make_all_figures_training_set_section.py

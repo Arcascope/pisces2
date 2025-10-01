@@ -95,9 +95,9 @@ SLEEP_CLASS_TARGET_ACCS = [0.95]
 
 DATA_SET_PRETTY_NAMES = {
     "walch_et_al": "Healthy",
-    "hf_raw": "Clinical 1",
-    "hf_cleaned": "Clinical 1",
-    "dreamt": "Clinical 2",
+    "hf_raw": "Clinical",
+    "hf_cleaned": "Clinical",
+    "dreamt": "DREAMT",
 }
 
 MASK = {
@@ -772,7 +772,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     roc_curves = data["arr_0"].item()
 
         if save_npz:
-            np.savez(roc_path, roc_curves, allow_pickle=True)
+            np.savez(roc_path, roc_curves)
             print(f"ROC curves saved to {roc_path}")
         if plot_curves:
             fig, ax = plotting.plot_roc_curves(
@@ -1270,21 +1270,6 @@ class SleepClassifier(plearn.LOOClassifier):
 
                 self.make_violin_plot(
                     x_col="test_dataset", y_col="wake_accuracy", hue_col="train_dataset"
-                )
-
-                # Bland-Altman TST error plots
-                bland_altman_rows.append(row_data)
-                fig, ax = plt.subplots(figsize=(15, 10))
-                plotting.plot_bland_altman_tst(
-                    # cv_results=pd.DataFrame(bland_altman_rows),
-                    cv_results=self.results,
-                    ax=ax,
-                )
-                fig.tight_layout()
-                fig.savefig(
-                    bland_atlman_dir
-                    / f"bland_altman_tst_mc_{mc_i+1}_of_{self.config.mc_iter}.png",
-                    dpi=300,
                 )
 
                 # Optional: print memory usage
