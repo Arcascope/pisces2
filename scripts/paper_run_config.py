@@ -81,16 +81,6 @@ subjects_with_None_disorders = [
     "S049",
 ]
 
-# subjects_with_zero_shift = [
-#     'S002', 'S003', 'S005', 'S006', 'S007', 'S009', 'S010', 'S011', 'S013', 'S015',
-#     'S016', 'S017', 'S018', 'S019', 'S020', 'S021', 'S022', 'S023', 'S024', 'S025',
-#     'S027', 'S028', 'S029', 'S030', 'S032', 'S035', 'S036', 'S037', 'S038', 'S040',
-#     'S042', 'S043', 'S045', 'S047', 'S048', 'S049', 'S051', 'S053', 'S054', 'S055',
-#     'S056', 'S058', 'S059', 'S061', 'S062', 'S063', 'S065', 'S066', 'S067', 'S068',
-#     'S071', 'S072', 'S075', 'S076', ' eveS078', 'S081', 'S082', 'S083', 'S084', 'S086',
-#     'S087', 'S088', 'S089', 'S090', 'S093', 'S095', 'S096', 'S097', 'S098', 'S099',
-#     'S102', 'S103'
-# ]
 dreamt_ignored = subjects_with_None_disorders + ['S046'] # S046 has bad accelerometer data
 hf_disordered_ignored = [
     "AWS001",  # healthy
@@ -99,8 +89,6 @@ hf_disordered_ignored = [
     "AWS005",  # narcolepsy
     "AWS014",  # very short recording
     "AWS022",  # very short recording
-    # "AWS020",
-    # "AWS022",
     "AWS026",  # healthy
     "AWS031",  # healthy
     "AWS033",  # healthy 
@@ -293,7 +281,7 @@ set_names_pretty = {
 }
 def run_from_json(json_dict: dict):
     run_time = json_dict.get("run_time", int(time.time()))
-    run_time = f"{run_time}_d"
+    run_time = f"{run_time}"
     training_sets = json_dict['training_sets']
     testing_sets = json_dict['testing_sets']
     classifier_config = plearn.LOOClassifierConfig(

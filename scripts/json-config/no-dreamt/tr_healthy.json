@@ -10,7 +10,7 @@
     "run_time": 1,
     "leave_k_out": null,
     "k_new": null,
-    "mc_iter": 5,
+    "mc_iter": 3,
     "roc_legend": "Tr: Healthy",
     "run_extn": "LOO-final",
     "params": {

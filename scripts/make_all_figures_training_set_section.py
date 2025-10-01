@@ -558,8 +558,8 @@ def plot_roc_curves(
 
 
 def load_cached_model_in_out() -> pds.ModelIOBundle:
-    healthy_clinical = pds.ModelIOBundle.from_npz(loo_training_arts / "cv_inputs_1_b.npz")
-    dreamt = pds.ModelIOBundle.from_npz(loo_training_arts / "cv_inputs_6_d.npz")
+    healthy_clinical = pds.ModelIOBundle.from_npz(loo_training_arts / "cv_inputs_1.npz")
+    dreamt = pds.ModelIOBundle.from_npz(loo_training_arts / "cv_inputs_6.npz")
     return pds.ModelIOBundle.combine([healthy_clinical, dreamt])
 
 
@@ -1014,20 +1014,25 @@ def make_figure_1_dreamt():
     # move_legend_to_side(ax[loo_wake], side="top", stretch=True)
     # move_legend_to_side(ax[loo_sleep], side="top", stretch=True)
     # move_legend_to_side(ax[loo_diagnosis], side="top", stretch=True)
-    ax[loo_wake].get_legend().remove()
-    ax[loo_diagnosis].get_legend().remove()
+    if ax[loo_wake].get_legend():
+        ax[loo_wake].get_legend().remove()
+    if ax[loo_diagnosis].get_legend():
+        ax[loo_diagnosis].get_legend().remove()
 
     # make loo_sleep legend horizontal,
     # with title
-    legend = ax[loo_sleep].get_legend()
-    handles, labels = ax[loo_sleep].get_legend_handles_labels()
-    ax[loo_sleep].legend(
-        handles=handles,
-        labels=labels,
-        ncol=len(handles),
-        title=legend.get_title().get_text(),
-        loc="lower center",
-    )
+    try:
+        legend = ax[loo_sleep].get_legend()
+        handles, labels = ax[loo_sleep].get_legend_handles_labels()
+        ax[loo_sleep].legend(
+            handles=handles,
+            labels=labels,
+            ncol=len(handles),
+            title=legend.get_title().get_text(),
+            loc="lower center",
+        )
+    except:
+        pass
 
     title_font_size = 30
     plotting.add_subplot_title(ax[loo_wake], "A", fontsize=title_font_size)
@@ -1510,6 +1515,12 @@ def make_figure_2_compact():
             c=[colors_map[ds]],
             edgecolor="k",
             alpha=0.9,
+        )
+        easy_wake_max = sub["easy_wakes"].max()
+        easy_wake_index = sub["easy_wakes"].idxmax()
+        easy_wake_auroc = sub.loc[easy_wake_index, "auroc"]
+        print(
+            f"Dataset {ds}: max easy_wakes={easy_wake_max:.3f} with auroc={easy_wake_auroc:.3f}, subject id={sub.loc[easy_wake_index, 'test_ids']}"
         )
 
     ax_reg.set_ylim(0.0, 1.05)

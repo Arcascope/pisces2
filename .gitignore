@@ -20,3 +20,5 @@ launch_experiment.sh
 paper_results/*
 inference/accel_files/*
 inference/psg_files/*
+paper_results.backup/figure_1_quantile_summary.csv
+**.backup

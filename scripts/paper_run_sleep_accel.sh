@@ -18,7 +18,7 @@ fi
 echo "Running all experiments for the paper..."
 echo "----------------------------------------"
 echo "LOO, train on healthy + clinical..."
-../warning_grep.sh python paper_run_config.py --json json-config/no-dreamt/tr_healthy_clinical_mix.json && echo "Done training on healthy + clinical!"
+# ../warning_grep.sh python paper_run_config.py --json json-config/no-dreamt/tr_healthy_clinical_mix.json && echo "Done training on healthy + clinical!"
 
 echo "LOO, train on clinical..."
 ../warning_grep.sh python paper_run_config.py --json json-config/no-dreamt/tr_clinical.json && echo "Done training on clinical!"

@@ -4,13 +4,14 @@
         "hf_cleaned"
     ],
     "testing_sets": [
+        "walch_et_al",
         "hf_cleaned"
     ],
     "experiment_flag": "final",
     "run_time": 3,
     "leave_k_out": null,
     "k_new": null,
-    "mc_iter": 5,
+    "mc_iter": 3,
     "roc_legend": "Tr: Healthy + Clinical",
     "run_extn": "LOO-final",
     "params": {

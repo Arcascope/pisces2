@@ -116,39 +116,6 @@ ACC_G = {
     "dreamt": 1 / 64,  # g factor for Dreamt dataset
 }
 
-# def nuke_memory(threshold_gb=20):
-#     """Force cleanup if memory usage exceeds threshold."""
-#     import psutil
-#     import gc
-
-#     process = psutil.Process()
-#     mem_gb = process.memory_info().rss / 1e9
-
-#     if mem_gb > threshold_gb:
-#         print(f"Memory usage {mem_gb:.1f}GB exceeds threshold, forcing cleanup...")
-
-#         # Clear all TensorFlow state
-#         keras.backend.clear_session()
-
-#         # Force garbage collection
-#         for _ in range(3):
-#             gc.collect()
-
-#         # Optional: restart TensorFlow
-#         # This is drastic but effective
-#         import sys
-#         tf_modules = [m for m in sys.modules if 'tensorflow' in m]
-#         for m in tf_modules:
-#             del sys.modules[m]
-
-#         # Re-import
-#         import tensorflow as tf
-#         tf.config.run_functions_eagerly(True)
-
-#         return True
-#     return False
-
-
 def should_mask_psg(data_set_name):
     for key in MASK:
         if key in data_set_name:
@@ -240,7 +207,7 @@ class SleepClassifier(plearn.LOOClassifier):
                         # set up 15 second time step between FFT window
                         # to nicely align with 30 second PSG epochs
                         noverlap=(nfft - 15 * set_freq),
-                        num_classes=NUM_CLASSES,
+                        num_classes=self.config.num_classes,
                     )
 
                     # Add metadata to track dataset and subject
@@ -291,7 +258,7 @@ class SleepClassifier(plearn.LOOClassifier):
         # Main processing path
         main_branch = self.create_main_path(
             main_input,
-            n_layers=2,
+            n_layers=1,
             base_filters=self.base_filters,
             filters_multiplier=self.filters_multiplier,
             kernel_width=self.kernel_width,
@@ -299,7 +266,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         wide_branch = self.create_wide_path(
             main_input,
-            n_layers=2,
+            n_layers=1,
             base_filters=self.base_filters,
             kernel_width=self.kernel_width,
             base_dilation=self.base_dilation,
@@ -309,12 +276,12 @@ class SleepClassifier(plearn.LOOClassifier):
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
 
-        pre_output = self.attention_block(
-            combined,
-            num_heads=self.config.num_heads,
-        )
+        # pre_output = self.attention_block(
+        #     combined,
+        #     num_heads=self.config.num_heads,
+        # )
         # pre_output = combined
-        # pre_output = main_branch
+        pre_output = main_branch
         # Polish the distribution with a final 1D conv
         final_filters = self.num_classes
         output = layers.Conv1D(
@@ -331,17 +298,17 @@ class SleepClassifier(plearn.LOOClassifier):
         model = keras.Model(inputs=main_input, outputs=output, name=name)
 
         # Create debug model for visualization
-        debug_outputs = {
-            "main_branch": main_branch,
-            "wide_branch": wide_branch,
-            "combined": combined,
-            "attention_output": pre_output,
-            "final_output": output,
-        }
-        debug_model = keras.Model(
-            inputs=main_input, outputs=debug_outputs, name=f"{name}_debug"
-        )
-        model.debug_model = debug_model
+        # debug_outputs = {
+        #     "main_branch": main_branch,
+        #     "wide_branch": wide_branch,
+        #     "combined": combined,
+        #     "attention_output": pre_output,
+        #     "final_output": output,
+        # }
+        # debug_model = keras.Model(
+        #     inputs=main_input, outputs=debug_outputs, name=f"{name}_debug"
+        # )
+        # model.debug_model = debug_model
 
         return model
 
@@ -468,9 +435,7 @@ class SleepClassifier(plearn.LOOClassifier):
             else:
                 raise NotImplementedError("k_new requires leave_k_out to be set.")
         elif self.config.leave_k_out is not None:
-            return self.leave_k_out_mc(
-                all_features,
-            )
+            raise NotImplementedError("leave_k_out requires k_new to be set.")
         else:
             return self.leave_one_out_cv(
                 all_features,
@@ -644,7 +609,7 @@ class SleepClassifier(plearn.LOOClassifier):
             sleep_class_label=SLEEP_CLASS,
             wake_class_label=WAKE_CLASS,
             from_logits=False,
-            num_classes=NUM_CLASSES,
+            num_classes=self.config.num_classes,
         )
         plearn.print_metrics(metrics_train)
 
@@ -666,7 +631,7 @@ class SleepClassifier(plearn.LOOClassifier):
             sleep_class_label=SLEEP_CLASS,
             wake_class_label=WAKE_CLASS,
             from_logits=False,
-            num_classes=NUM_CLASSES,
+            num_classes=self.config.num_classes,
         )
         plearn.print_metrics(metrics)
 
@@ -737,11 +702,11 @@ class SleepClassifier(plearn.LOOClassifier):
 
     def get_csv_path(self) -> Path:
         """Get the path to the CSV file where results are saved."""
-        return self.output_dir / f"cv_results_{NUM_CLASSES}_stages.csv"
+        return self.output_dir / f"cv_results_{self.config.num_classes}_stages.csv"
 
     def get_lko_add_n_path(self) -> Path:
         """Get the path to the leave-k-out cross-validation results file."""
-        return self.output_dir / f"lko_add_n_results_{NUM_CLASSES}_stages.csv"
+        return self.output_dir / f"lko_add_n_results_{self.config.num_classes}_stages.csv"
 
     def get_roc_path(self) -> Path:
         """Get the path to the ROC curves file."""
@@ -961,7 +926,7 @@ class SleepClassifier(plearn.LOOClassifier):
             time_valid = np.arange(len(y_sample))[valid_mask]
             ax.scatter(
                 time_valid,
-                y_valid / max(NUM_CLASSES - 1, 1),
+                y_valid / max(self.config.num_classes - 1, 1),
                 label="Ground Truth",
                 color="black",
                 alpha=0.6,
@@ -1130,9 +1095,9 @@ class SleepClassifier(plearn.LOOClassifier):
         os.makedirs(hypno_dir, exist_ok=True)
         os.makedirs(bland_atlman_dir, exist_ok=True)
         training_metrics = [plearn.MaskedMetrics.masked_accuracy]
-        if NUM_CLASSES > 1:
+        if self.config.num_classes > 1:
             # Add per-class accuracy metrics for multi-class
-            for idx in range(NUM_CLASSES):
+            for idx in range(self.config.num_classes):
                 training_metrics.append(
                     plearn.MaskedMetrics.get_class_accuracy(
                         idx, class_name=CLASS_NAMES[idx]
@@ -1288,7 +1253,7 @@ class SleepClassifier(plearn.LOOClassifier):
                     y_pred_prob = (
                         y_pred_prob[0] if y_pred_prob.shape[0] == 1 else y_pred_prob
                     )
-                    if NUM_CLASSES <= 2:
+                    if self.config.num_classes<= 2:
                         y_pred_prob = y_pred_prob[
                             ..., -1
                         ]  # Get probabilities for the sleep class
@@ -1310,7 +1275,7 @@ class SleepClassifier(plearn.LOOClassifier):
                             y_pred_prob=y_pred_prob,
                             true_psg=y_test,
                             y_pred_class=y_pred_class,
-                            num_classes=NUM_CLASSES,
+                            num_classes=self.config.num_classes,
                             class_names=CLASS_NAMES,
                             save_path=plot_save_path,
                             dataset_name=test_dataset,
@@ -1343,135 +1308,6 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return results
 
-    def leave_k_out_mc(
-        self,
-        all_features: Dict[str, pds.MotionExtraction],
-    ):
-        """Perform leave-k-out cross-validation over union of all subjects."""
-        banner = "*" * 50
-        print(banner)
-        print(
-            f"Running leave-k-out cross-validation with k={self.config.k_new} and {self.config.mc_iter} Monte Carlo iterations."
-        )
-        print(banner)
-        unique_keys = list(all_features.keys())
-
-        subject_ids, big_X_inputs, big_y_inputs, big_time, dataset_array = (
-            self.prepare_data_arrays(all_features, unique_keys)
-        )
-
-        # save these inputs
-        np.savez_compressed(
-            self.get_training_data_path(),
-            X=big_X_inputs,
-            y=big_y_inputs,
-            time=big_time,
-            datasets=dataset_array,
-            subject_ids=subject_ids,
-        )
-
-        training_sets = self.config.training_sets
-        testing_sets = self.config.testing_sets
-
-        training_sel = (
-            np.isin(dataset_array, training_sets)
-            if training_sets
-            else np.ones(len(dataset_array), dtype=bool)
-        )
-        testing_sel = (
-            np.isin(dataset_array, testing_sets)
-            if testing_sets
-            else np.ones(len(dataset_array), dtype=bool)
-        )
-
-        training_X = big_X_inputs[training_sel]
-        training_y = big_y_inputs[training_sel]
-        training_sets_array = dataset_array[training_sel]
-
-        testing_X = big_X_inputs[testing_sel]
-        testing_y = big_y_inputs[testing_sel]
-        testing_sets_array = dataset_array[testing_sel]
-
-        # Now perform leave-k-out CV
-        roc_curves = {}
-        self.load_csv_results(self.get_csv_path())
-        roc_path = self.output_dir / "roc_curves.npz"
-        if roc_path.exists():
-            print(f"Loading existing ROC curves from {roc_path}")
-            with np.load(roc_path, allow_pickle=True) as data:
-                roc_curves = data["arr_0"].item()
-
-        cv_tqdm = tqdm(total=len(big_X_inputs), desc="Cross-validation")
-
-        def make_test_key(k: int, mc_i: int) -> str:
-            """Create a unique test key for the current iteration."""
-            return f"{self.config.tag}_lko_k_{k}_mc_{mc_i+1}_of_{self.config.mc_iter}"
-
-        training_metrics = [plearn.MaskedMetrics.masked_accuracy]
-        if NUM_CLASSES > 1:
-            # Add per-class accuracy metrics for multi-class
-            for idx in range(NUM_CLASSES):
-                training_metrics.append(
-                    plearn.MaskedMetrics.get_class_accuracy(
-                        idx, class_name=CLASS_NAMES[idx]
-                    )
-                )
-
-        # MARK: MC loop
-        training_n = len(training_X)
-        if isinstance(self.config.leave_k_out, int):
-            self.config.leave_k_out = [self.config.leave_k_out]
-        for k in self.config.leave_k_out:
-            # Prepare train/test split
-            # Get test data
-            for mc_i in range(self.config.mc_iter):
-                cv_tqdm.set_postfix({"MC Iter": (mc_i + 1, self.config.mc_iter)})
-                k_sel = np.array(random.sample(range(training_n), k))
-                print(f"Leaving out idx {k_sel}")
-                k_train = np.array([i for i in range(training_n) if i not in k_sel])
-                test_subject = subject_ids[k_sel]
-                X_test: np.ndarray = training_X[k_sel]
-                y_test: np.ndarray = training_y[k_sel]
-                X_train: np.ndarray = training_X[k_train]
-                y_train: np.ndarray = training_y[k_train]
-                sets_train: np.ndarray = training_sets_array[k_train]
-                test_dataset: np.ndarray = f"Leave {k} out"
-
-                test_key_i = f"{make_test_key(k=k, mc_i=mc_i)}"
-
-                row_data, roc_data, *_ = self._run_single_iteration(
-                    X_train=X_train,
-                    y_train=y_train,
-                    X_test=X_test,
-                    y_test=y_test,
-                    X_val=None,
-                    y_val=None,
-                    training_metrics=training_metrics,
-                    loss=plearn.MaskedMetrics.masked_focal_loss,
-                    ids_test=test_subject,
-                    ids_train=subject_ids[k_train],
-                    sets_train=sets_train,
-                    initial_lr=self.config.lr,
-                    test_key=test_key_i,
-                    roc_legend_key=test_dataset,
-                    training_sets=training_sets,
-                    testing_sets=testing_sets,
-                    epochs=self.config.epochs,
-                    batch=self.config.batch,
-                )
-                self.add_result_row(row_data)
-                print(
-                    f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb"
-                )
-                # print(f"Head of ROC curve:")
-                # print(f"fpr: {roc_data['fpr'][:7]}"
-                #         f"\ntpr: {roc_data['tpr'][:7]}"
-                #         f"\nthresholds: {roc_data['thresholds'][:7]}")
-                roc_curves[test_key_i] = roc_data
-                self.save_roc_data(
-                    roc_curves=roc_curves, save_npz=True, plot_curves=True
-                )
-        return self.results
 
     def add_new_leave_k_out_fixed_mc(
         self,
@@ -1540,9 +1376,9 @@ class SleepClassifier(plearn.LOOClassifier):
             return f"{self.config.tag}_{k}_lo_{k_mc_i+1}_of_{self.config.leave_k_out_mc_iter}_add_{added}_mc_{add_mc_i+1}_of_{self.config.mc_iter}"
 
         training_metrics = [plearn.MaskedMetrics.masked_accuracy]
-        if NUM_CLASSES > 1:
+        if self.config.num_classes > 1:
             # Add per-class accuracy metrics for multi-class
-            for idx in range(NUM_CLASSES):
+            for idx in range(self.config.num_classes):
                 training_metrics.append(
                     plearn.MaskedMetrics.get_class_accuracy(
                         idx, class_name=CLASS_NAMES[idx]
@@ -1680,7 +1516,7 @@ class SleepClassifier(plearn.LOOClassifier):
         return self.results
 
     def prepare_data_arrays(self, all_features, unique_keys):
-        plearn.MaskedMetrics.num_classes = NUM_CLASSES
+        plearn.MaskedMetrics.num_classes = self.config.num_classes
         # First, prepare all sequences and find max length
         all_sequences_with_source = []
         subject_ids = []
