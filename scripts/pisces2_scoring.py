@@ -276,12 +276,14 @@ class SleepClassifier(plearn.LOOClassifier):
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
 
-        # pre_output = self.attention_block(
-        #     combined,
-        #     num_heads=self.config.num_heads,
-        # )
+        pre_output = self.attention_block(
+            # combined,
+            main_input,
+            # num_heads=self.config.num_heads,
+            num_heads=4,
+        )
         # pre_output = combined
-        pre_output = main_branch
+        # pre_output = main_branch
         # Polish the distribution with a final 1D conv
         final_filters = self.num_classes
         output = layers.Conv1D(
@@ -1246,7 +1248,8 @@ class SleepClassifier(plearn.LOOClassifier):
                         f"Memory usage: {process.memory_info().rss / 1024 / 1024:.1f} MB"
                     )
 
-                if mc_i == 0:
+                # if mc_i == 0:
+                if False:
                     plot_save_path = hypno_dir / f"{test_key}_results_{self.config.tag}.png"
                     # Plot results
                     test_features = X_test
