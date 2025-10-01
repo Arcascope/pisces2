@@ -56,6 +56,9 @@ os.environ["PYTHONMALLOC"] = "malloc"  # Use standard malloc
 import time
 from pathlib import Path
 from typing import Callable, List, Tuple
+import numpy as np
+import random
+import tensorflow as tf
 import pisces2.learning as plearn
 import pisces2_scoring as p2s
 PISCES_DIR = Path(__file__).parent.parent if __file__ else Path.cwd()
@@ -284,6 +287,7 @@ def run_from_json(json_dict: dict):
     run_time = f"{run_time}"
     training_sets = json_dict['training_sets']
     testing_sets = json_dict['testing_sets']
+
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=json_dict.get('num_classes', 4),
         epochs=50,
@@ -326,6 +330,13 @@ if __name__ == "__main__":
     parsed_args = args.parse_args()
     experiment_flag = parsed_args.experiment_flag
     json_file = parsed_args.json[0] if parsed_args.json else None
+    # reproducibility: set random seeds
+    # use 48109 as base seed
+    base_seed = 48109
+    np.random.seed(base_seed)
+    random.seed(base_seed)
+    tf.random.set_seed(base_seed)
+
     if json_file:
         import json
         with open(json_file, 'r') as jf:
