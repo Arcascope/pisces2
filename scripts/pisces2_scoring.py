@@ -258,7 +258,7 @@ class SleepClassifier(plearn.LOOClassifier):
         # Main processing path
         main_branch = self.create_main_path(
             main_input,
-            n_layers=1,
+            n_layers=3,
             base_filters=self.base_filters,
             filters_multiplier=self.filters_multiplier,
             kernel_width=self.kernel_width,
@@ -266,7 +266,7 @@ class SleepClassifier(plearn.LOOClassifier):
 
         wide_branch = self.create_wide_path(
             main_input,
-            n_layers=1,
+            n_layers=3,
             base_filters=self.base_filters,
             kernel_width=self.kernel_width,
             base_dilation=self.base_dilation,
@@ -276,13 +276,21 @@ class SleepClassifier(plearn.LOOClassifier):
         # Concatenate branches before final classification
         combined = layers.Concatenate()([main_branch, wide_branch])
 
-        pre_output = self.attention_block(
-            # combined,
-            main_input,
-            # num_heads=self.config.num_heads,
-            num_heads=4,
-        )
-        # pre_output = combined
+        # pre_output = self.attention_block(
+        #     # combined,
+        #     main_input,
+        #     # num_heads=self.config.num_heads,
+        #     num_heads=4,
+        #     block_idx=0
+        # )
+        # pre_output = self.attention_block(
+        #     # combined,
+        #     pre_output,
+        #     # num_heads=self.config.num_heads,
+        #     num_heads=4,
+        #     block_idx=1
+        # )
+        pre_output = combined
         # pre_output = main_branch
         # Polish the distribution with a final 1D conv
         final_filters = self.num_classes
