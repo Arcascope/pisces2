@@ -285,7 +285,7 @@ def run_from_json(json_dict: dict):
     training_sets = json_dict['training_sets']
     testing_sets = json_dict['testing_sets']
     classifier_config = plearn.LOOClassifierConfig(
-        num_classes=4,
+        num_classes=json_dict.get('num_classes', 4),
         epochs=50,
         focal_alpha=p2s.CLASS_WEIGHTS,
         sleep_class_label=p2s.SLEEP_CLASS,

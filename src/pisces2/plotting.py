@@ -1342,7 +1342,8 @@ def plot_subject_results(
 
     if num_classes <= 2:
         # Binary: probability of sleep
-        axes[4 - idx_adj].plot(feature_times, y_pred_prob, "k-", linewidth=1.5)
+        output_times = feature_times[::len(feature_times)//len(y_pred_prob)]
+        axes[4 - idx_adj].plot(output_times, y_pred_prob, "k-", linewidth=1.5)
         axes[4 - idx_adj].set_ylabel("P(Sleep)", fontsize=10)
         axes[4 - idx_adj].set_ylim(-0.05, 1.05)
         axes[4 - idx_adj].grid(True, alpha=0.3)
@@ -1350,7 +1351,7 @@ def plot_subject_results(
         # PSG ground truth
         if true_psg is not None:
             axes[4 - idx_adj].step(
-                feature_times,
+                output_times,
                 true_psg,
                 where="post",
                 color="purple",
@@ -1367,7 +1368,7 @@ def plot_subject_results(
                             linewidth=1.5,
                             label='Training set best threshold')
             y_pred_class = y_pred_class or y_pred_prob > optimal_threshold
-            axes[4 - idx_adj].step(feature_times,
+            axes[4 - idx_adj].step(output_times,
                          y_pred_class,
                          where='post',
                          color='orange', linewidth=1.5, label='Prediction')
