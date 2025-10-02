@@ -285,6 +285,18 @@ set_names_pretty = {
 def run_from_json(json_dict: dict):
     run_time = json_dict.get("run_time", int(time.time()))
     run_time = f"{run_time}"
+    try:
+        run_time_int = int(run_time)
+        # reproducibility: set random seeds
+        np.random.seed(run_time_int)
+        random.seed(run_time_int)
+        tf.random.set_seed(run_time_int)
+    except ValueError:
+        # default to 48109 if run_time is not an integer
+        default_seed = 48109
+        np.random.seed(default_seed)
+        random.seed(default_seed)
+        tf.random.set_seed(default_seed)
     training_sets = json_dict['training_sets']
     testing_sets = json_dict['testing_sets']
 
@@ -330,12 +342,6 @@ if __name__ == "__main__":
     parsed_args = args.parse_args()
     experiment_flag = parsed_args.experiment_flag
     json_file = parsed_args.json[0] if parsed_args.json else None
-    # reproducibility: set random seeds
-    # use 48109 as base seed
-    base_seed = 48109
-    np.random.seed(base_seed)
-    random.seed(base_seed)
-    tf.random.set_seed(base_seed)
 
     if json_file:
         import json

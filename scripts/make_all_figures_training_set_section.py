@@ -37,11 +37,11 @@ import pisces2.plotting as plotting
 import pisces2.data_sets as pds
 
 pisces_root = Path(__file__).parent.parent
-results_base_dir = pisces_root / "paper_results"
+results_base_dir = pisces_root / "paper_results" / "combined_experiments"
 results_dir = results_base_dir
-tag = "final"
+tag = "no-dreamt"
 loo_results_dir = results_dir / f"LOO-{tag}"
-loo_training_arts = loo_results_dir / "training_artifacts"
+loo_training_arts = results_base_dir
 l3o_results_dir = results_dir / f"L3O-{tag}"
 clinical_data_dir = pisces_root / "data" / "hf_cleaned"
 
@@ -51,7 +51,7 @@ def set_tag(new_tag: str):
     tag = new_tag
     results_dir = results_base_dir
     loo_results_dir = results_dir / f"LOO-{tag}"
-    loo_training_arts = loo_results_dir / "training_artifacts"
+    loo_training_arts = results_base_dir
     l3o_results_dir = results_dir / f"L3O-{tag}"
 
 
@@ -61,78 +61,33 @@ class CSVBundle:
     l3o: pd.DataFrame
     clinical_diagnoses: pd.DataFrame
 
+def load_cached_model_in_out() -> pds.ModelIOBundle:
+    return pds.ModelIOBundle.from_npz(loo_training_arts / "cv_inputs_4.npz")
 
-def move_legend_to_side(ax: plt.Axes, side: str, stretch: bool = True):
-    """
-    Move the legend outside of a plot to a specified side.
 
-    Parameters:
-    -----------
-    ax : plt.Axes
-        The matplotlib axes object containing the plot
-    side : str
-        Which side to place the legend on: "left", "right", "top", or "bottom"
-    stretch : bool, default True
-        Whether to stretch the legend to match the axis dimension
+def load_rocs() -> dict:
+    roc_csv = loo_results_dir / "roc_curves.npz"
+    # dict
+    roc_data = np.load(roc_csv, allow_pickle=True)["arr_0"].item()
+    return roc_data
 
-    Raises:
-    -------
-    ValueError
-        If side is not one of the valid options
-    """
 
-    valid_sides = {"left", "right", "top", "bottom"}
-    if side not in valid_sides:
-        raise ValueError(f"side must be one of {valid_sides}, got '{side}'")
+NUM_CLASSES = 2
+def load_csvs() -> CSVBundle:
+    loo_csv = loo_results_dir / f"cv_results_{NUM_CLASSES}_stages.csv"
+    l3o_csv = l3o_results_dir / f"lko_add_n_results_{NUM_CLASSES}_stages.csv"
+    diagnosis_csv = (
+        clinical_data_dir / "HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+    )
 
-    # Get the legend (create one if it doesn't exist)
-    legend = ax.get_legend()
-    if legend is None:
-        legend = ax.legend()
+    loo_df = pd.read_csv(loo_csv)  # if loo_csv.exists() else None
+    l3o_df = pd.read_csv(l3o_csv)  # if l3o_csv.exists() else None
+    diagnosis = pd.read_csv(diagnosis_csv)  # if diagnosis_csv.exists() else None
+    if diagnosis is not None:
+        # Standardize subject IDs to match those in the LOO results
+        diagnosis["Subject"] = diagnosis["Subject"].str.replace("AWS", "AWS0")
 
-    # Configuration for each side
-    configs = {
-        "right": {
-            "bbox_to_anchor": (1.02, 1) if stretch else (1.02, 0.5),
-            "loc": "upper left" if stretch else "center left",
-        },
-        "left": {
-            "bbox_to_anchor": (-0.02, 1) if stretch else (-0.02, 0.5),
-            "loc": "upper right" if stretch else "center right",
-        },
-        "top": {
-            "bbox_to_anchor": (0.5, 1.02) if stretch else (0.5, 1.02),
-            "loc": "lower center",
-        },
-        "bottom": {
-            "bbox_to_anchor": (0.5, -0.02) if stretch else (0.5, -0.02),
-            "loc": "upper center",
-        },
-    }
-
-    config = configs[side]
-
-    # Apply the configuration
-    legend.set_bbox_to_anchor(config["bbox_to_anchor"])
-    legend.set_loc(config["loc"])
-
-    # For top/bottom placement with stretch, configure ncol for horizontal layout
-    if side in ["top", "bottom"] and stretch:
-        # Get number of legend entries to spread them horizontally
-        handles, labels = ax.get_legend_handles_labels()
-        legend.remove()  # Remove the old legend
-        ax.legend(
-            handles,
-            labels,
-            bbox_to_anchor=config["bbox_to_anchor"],
-            loc=config["loc"],
-            ncol=len(handles),
-            title=legend.get_title().get_text(),
-        )
-
-    # Adjust layout to prevent clipping
-    plt.tight_layout()
-
+    return CSVBundle(loo=loo_df, l3o=l3o_df, clinical_diagnoses=diagnosis)
 
 TRUE_SLEEP_COL = "true_sleep_minutes"
 TST_ERROR_COL = "tst_error"
@@ -557,35 +512,6 @@ def plot_roc_curves(
     return fig, ax
 
 
-def load_cached_model_in_out() -> pds.ModelIOBundle:
-    healthy_clinical = pds.ModelIOBundle.from_npz(loo_training_arts / "cv_inputs_1.npz")
-    dreamt = pds.ModelIOBundle.from_npz(loo_training_arts / "cv_inputs_6.npz")
-    return pds.ModelIOBundle.combine([healthy_clinical, dreamt])
-
-
-
-def load_rocs() -> dict:
-    roc_csv = loo_results_dir / "roc_curves.npz"
-    # dict
-    roc_data = np.load(roc_csv, allow_pickle=True)["arr_0"].item()
-    return roc_data
-
-
-def load_csvs() -> CSVBundle:
-    loo_csv = loo_results_dir / "cv_results_4_stages.csv"
-    l3o_csv = l3o_results_dir / "lko_add_n_results_4_stages.csv"
-    diagnosis_csv = (
-        clinical_data_dir / "HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
-    )
-
-    loo_df = pd.read_csv(loo_csv)  # if loo_csv.exists() else None
-    l3o_df = pd.read_csv(l3o_csv)  # if l3o_csv.exists() else None
-    diagnosis = pd.read_csv(diagnosis_csv)  # if diagnosis_csv.exists() else None
-    if diagnosis is not None:
-        # Standardize subject IDs to match those in the LOO results
-        diagnosis["Subject"] = diagnosis["Subject"].str.replace("AWS", "AWS0")
-
-    return CSVBundle(loo=loo_df, l3o=l3o_df, clinical_diagnoses=diagnosis)
 
 
 OSA_COL = "OSA status"
@@ -1129,13 +1055,8 @@ def make_figure_1():
     loo_diagnosis = "loo-diagnosis"
     cb_colors = set_colorblind_friendly_colors()
     set_global_plotting_style()
-    fig, ax = plt.subplot_mosaic(
-        mosaic=[[loo_wake, loo_sleep], [loo_diagnosis, loo_roc], [l3o_wake, l3o_wake]],
-        sharex=False,
-        sharey=False,
-        figsize=(25, 20),
-    )
-
+    
+    # load in the data
     df_bundle = load_csvs()
     df_bundle = enrich_csvs(df_bundle)
     df_bundle.loo = df_bundle.loo[
@@ -1152,19 +1073,40 @@ def make_figure_1():
             "Tr: Mix" not in v["legend_key"]
         )  # Tr: H+C is the code for healthy+clinical
     }
+
+    # apply color based on the testing set
+    def color_mapper(s: str):
+        if "Tr: Healthy" in s and "+" not in s:
+            return cb_colors[0]
+        elif "Tr: Clinical" in s and "+" not in s:
+            return cb_colors[1]
+        elif "+" in s:
+            return cb_colors[2]
+        elif "DREAMT" in s:
+            return cb_colors[6]
+        else:
+            return "#333333"
+    
+    HUE_COL = TRAINING_SET_COL
+    boxen_colors = {
+        key: color_mapper(key) for key in np.unique(df_bundle.loo[HUE_COL])
+    }
+    boxen_x = sorted(df_bundle.loo[HUE_COL].unique())
+    colors_sorted = [boxen_colors[k] for k in boxen_x]
+    fig, ax = plt.subplot_mosaic(
+        mosaic=[[loo_wake, loo_sleep], [loo_diagnosis, loo_roc], [l3o_wake, l3o_wake]],
+        sharex=False,
+        sharey=False,
+        figsize=(25, 20),
+    )
+
     for k in ax:
         make_plot_pretty(ax[k], fontsize_labels=25, fontsize_ticks=18)
         # ax[k].grid(True, axis='y')
 
-    violin_kws = {
-        "cut": 0,
-        "fill": True,
-        "split": False,
-        "inner": "quart",
-        "inner_kws": {
-            "linestyle": "-",
-            "linewidth": 5,
-        },
+    box_kws = {
+        "palette": colors_sorted,
+        "hue_order": boxen_x,
     }
 
     # MARK: loo wake
@@ -1172,22 +1114,22 @@ def make_figure_1():
         data=df_bundle.loo,
         y=WAKE_ACC_COL,
         x=TESTING_SET_COL,
-        hue=TRAINING_SET_COL,
+        hue=HUE_COL,
         ax=ax[loo_wake],
-        # **violin_kws,
+        # **box_kws,
     )
     ax[loo_wake].set_ylabel(WAKE_ACC_COL)
 
     # Add text below each boxen indicating the median value to 3 decimals
     # Get unique combinations for positioning
     testing_sets = df_bundle.loo[TESTING_SET_COL].unique()
-    training_sets = df_bundle.loo[TRAINING_SET_COL].unique()
+    training_sets = df_bundle.loo[HUE_COL].unique()
     
     for i, test_set in enumerate(testing_sets):
         for j, train_set in enumerate(training_sets):
             subset_data = df_bundle.loo[
                 (df_bundle.loo[TESTING_SET_COL] == test_set) & 
-                (df_bundle.loo[TRAINING_SET_COL] == train_set)
+                (df_bundle.loo[HUE_COL] == train_set)
             ]
             if len(subset_data) > 0:
                 median_val = subset_data[WAKE_ACC_COL].median()
@@ -1202,10 +1144,10 @@ def make_figure_1():
     sns.boxenplot(
         data=df_bundle.loo,
         x=TESTING_SET_COL,
-        hue=TRAINING_SET_COL,
+        hue=HUE_COL,
         y="sleep_accuracy",
         ax=ax[loo_sleep],
-        # **violin_kws,
+        **box_kws,
     )
     # ax[loo_sleep].axhline(y=0.95, ls=":", c="black")
     ax[loo_sleep].set_ylim(0, 1)
@@ -1216,8 +1158,8 @@ def make_figure_1():
     # create a linear color map from cb_colors[0] to cb_colors[1]
     n_groups = df_bundle.l3o[N_ADDED_COL].nunique()
 
-    l3o_violin_kwargs = deepcopy(violin_kws)
-    l3o_violin_kwargs["split"] = False
+    l3o_kwargs = deepcopy(box_kws)
+    l3o_kwargs["split"] = False
     gradient_map = LinearSegmentedColormap.from_list(
         "l3o_palette",
         [cb_colors[0], cb_colors[2]],
@@ -1226,7 +1168,7 @@ def make_figure_1():
 
     # now make a list of actual colors to use for each violin
     gradient_colors = [gradient_map(i / (n_groups - 1)) for i in range(n_groups)]
-    l3o_violin_kwargs["palette"] = gradient_colors
+    l3o_kwargs["palette"] = gradient_colors
 
     sns.boxenplot(
         data=df_bundle.l3o,
@@ -1256,7 +1198,7 @@ def make_figure_1():
         data=just_clinicals.fillna(value=ndiag_str),
         x=OSA_COL,
         y=WAKE_ACC_COL,
-        hue=TRAINING_SET_COL,
+        hue=HUE_COL,
         ax=ax[loo_diagnosis],
         order=[ndiag_str, "Mild", "Moderate", "Severe"],
         # **violin_kws,
@@ -1282,35 +1224,24 @@ def make_figure_1():
                     ha="center", va="bottom", fontsize=10
                 )
 
-    # apply color based on the testing set
-    def color_mapper(s: str):
-        if "Tr: Healthy" in s and "+" not in s:
-            return cb_colors[0]
-        elif "Tr: Clinical" in s and "+" not in s:
-            return cb_colors[1]
-        elif "Tr: Mix" in s or "+" in s:
-            return cb_colors[2]
-        elif "DREAMT" in s:
-            return cb_colors[6]
-        else:
-            return "#333333"
-
-    colors = {
+    roc_colors = {
         key: color_mapper(key) for key in np.unique(df_bundle.loo["roc_legend_key"])
     }
-    styles = ["-", ":"]
+    roc_styles = ["-", ":"]
     # apply style based on if clinical was included
-    styles = {
-        key: styles[int("Test: Healthy" in key)]
+    roc_styles = {
+        key: roc_styles[int("Test: Healthy" in key)]
         for i, key in enumerate(np.unique(df_bundle.loo["roc_legend_key"]))
     }
+
+
 
     plot_roc_curves(
         roc_curves=roc_data,
         axis=ax[loo_roc],
         legend_pretty_names=lambda s: s,
-        legend_color_map=colors,
-        legend_style_map=styles,
+        legend_color_map=roc_colors,
+        legend_style_map=roc_styles,
         mean_curves_only=True,
         add_ci_shading=False,
         # average="median",
@@ -1423,7 +1354,7 @@ def make_figure_1():
     quantile_df.to_csv(quantile_csv_path, index=False)
     print(f"Quantile summary saved to: {quantile_csv_path}")
     
-    fig.savefig(results_dir / "figure_1.png", dpi=300)
+    fig.savefig(loo_results_dir / "figure_1.png", dpi=300)
 
 
 def easy_wake_level_t(
@@ -1766,6 +1697,6 @@ def make_bland_altman():
 
 if __name__ == "__main__":
     make_figure_1()
-    make_figure_1_dreamt()
-    make_figure_2_compact()
-    make_bland_altman()
+    # make_figure_1_dreamt()
+    # make_figure_2_compact()
+    # make_bland_altman()
