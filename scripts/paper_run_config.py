@@ -283,20 +283,19 @@ set_names_pretty = {
     "dreamt": "DREAMT",
 }
 def run_from_json(json_dict: dict):
-    run_time = json_dict.get("run_time", int(time.time()))
-    run_time = f"{run_time}"
-    try:
-        run_time_int = int(run_time)
-        # reproducibility: set random seeds
-        np.random.seed(run_time_int)
-        random.seed(run_time_int)
-        tf.random.set_seed(run_time_int)
-    except ValueError:
-        # default to 48109 if run_time is not an integer
+    run_time = json_dict.get("run_time")
+    if run_time is None:
+        run_time = int(time.time())
+        np.random.seed(run_time)
+        random.seed(run_time)
+        tf.random.set_seed(run_time)
+    else:
+        # default to 48109 if run_time is used. This ensures reproducibility.
         default_seed = 48109
         np.random.seed(default_seed)
         random.seed(default_seed)
         tf.random.set_seed(default_seed)
+    run_time = f"{run_time}"
     training_sets = json_dict['training_sets']
     testing_sets = json_dict['testing_sets']
 

@@ -81,7 +81,7 @@ def load_csvs() -> CSVBundle:
     )
 
     loo_df = pd.read_csv(loo_csv)  # if loo_csv.exists() else None
-    l3o_df = pd.read_csv(l3o_csv)  # if l3o_csv.exists() else None
+    l3o_df = pd.read_csv(l3o_csv)  if l3o_csv.exists() else None
     diagnosis = pd.read_csv(diagnosis_csv)  # if diagnosis_csv.exists() else None
     if diagnosis is not None:
         # Standardize subject IDs to match those in the LOO results
@@ -546,10 +546,11 @@ def enrich_csvs(bundle: CSVBundle) -> CSVBundle:
     bundle.loo[WAKE_ACC_COL] = bundle.loo["wake_accuracy"]
     bundle.loo[WSS_FPR_COL] = 1 - bundle.loo["wake_accuracy"]
 
-    bundle.l3o[N_ADDED_COL] = (
-        bundle.l3o["roc_legend_key"].str.split(" ").map(lambda e: e[-1])
-    )
-    bundle.l3o[WAKE_ACC_COL] = bundle.l3o["wake_accuracy"]
+    if bundle.l3o is not None:
+        bundle.l3o[N_ADDED_COL] = (
+            bundle.l3o["roc_legend_key"].str.split(" ").map(lambda e: e[-1])
+        )
+        bundle.l3o[WAKE_ACC_COL] = bundle.l3o["wake_accuracy"]
 
     return bundle
 
@@ -743,7 +744,7 @@ def create_multipart_figure(
     return canvas
 
 
-def make_figure_1_dreamt():
+def make_figure_1(loo_extn: str, use_l3o: bool = False):
     loo_wake = "loo-wake"
     loo_sleep = "loo-sleep"
     loo_roc = "loo-roc"
@@ -751,334 +752,19 @@ def make_figure_1_dreamt():
     loo_diagnosis = "loo-diagnosis"
     cb_colors = set_colorblind_friendly_colors()
     set_global_plotting_style()
-    fig, ax = plt.subplot_mosaic(
-        mosaic=[[loo_wake, loo_sleep], [loo_diagnosis, loo_roc], [l3o_wake, l3o_wake]],
-        sharex=False,
-        sharey=False,
-        figsize=(25, 20),
-    )
-
+    set_tag(loo_extn)
+    
+    # load in the data, this uses the global environment we set using set_tag
     df_bundle = load_csvs()
     df_bundle = enrich_csvs(df_bundle)
-    df_bundle.loo = df_bundle.loo[
-        (df_bundle.loo["test_dataset"] != "hf_cleaned")
-    ]
     roc_data = load_rocs()
-    roc_data = {
-        k: v
-        for k, v in roc_data.items()
-        if ("hf_cleaned" not in k)
-    }
-    for k in ax:
-        make_plot_pretty(ax[k], fontsize_labels=25, fontsize_ticks=18)
-        # ax[k].grid(True, axis='y')
-
-    violin_kws = {
-        "cut": 0,
-        "fill": True,
-        "split": False,
-        "inner": "quart",
-        "inner_kws": {
-            "linestyle": "-",
-            "linewidth": 5,
-        },
-    }
-
-    # MARK: loo wake
-    sns.boxenplot(
-        data=df_bundle.loo,
-        y=WAKE_ACC_COL,
-        x=TESTING_SET_COL,
-        hue=TRAINING_SET_COL,
-        ax=ax[loo_wake],
-        # **violin_kws,
-    )
-    ax[loo_wake].set_ylabel(WAKE_ACC_COL)
-
-    # Add text below each boxen indicating the median value to 3 decimals
-    # Get unique combinations for positioning
-    testing_sets = df_bundle.loo[TESTING_SET_COL].unique()
-    training_sets = df_bundle.loo[TRAINING_SET_COL].unique()
-    
-    for i, test_set in enumerate(testing_sets):
-        for j, train_set in enumerate(training_sets):
-            subset_data = df_bundle.loo[
-                (df_bundle.loo[TESTING_SET_COL] == test_set) & 
-                (df_bundle.loo[TRAINING_SET_COL] == train_set)
-            ]
-            if len(subset_data) > 0:
-                median_val = subset_data[WAKE_ACC_COL].median()
-                # Position based on boxenplot layout: x position for test set, offset for hue
-                x_pos = i + (j - len(training_sets)/2 + 0.5) * 0.25
-                ax[loo_wake].text(
-                    x_pos, median_val, f"{median_val:.3f}", 
-                    ha="center", va="bottom", fontsize=10
-                )
-
-    # MARK: loo sleep
-    sns.boxenplot(
-        data=df_bundle.loo,
-        x=TESTING_SET_COL,
-        hue=TRAINING_SET_COL,
-        y="sleep_accuracy",
-        ax=ax[loo_sleep],
-        # **violin_kws,
-    )
-    # ax[loo_sleep].axhline(y=0.95, ls=":", c="black")
-    ax[loo_sleep].set_ylim(0, 1)
-
-    # MARK: l3o wake
-
-    df_bundle.l3o = df_bundle.l3o[df_bundle.l3o["test_dataset"] != "dreamt"]
-    # create a linear color map from cb_colors[0] to cb_colors[1]
-    n_groups = df_bundle.l3o[N_ADDED_COL].nunique()
-
-    l3o_violin_kwargs = deepcopy(violin_kws)
-    l3o_violin_kwargs["split"] = False
-    gradient_map = LinearSegmentedColormap.from_list(
-        "l3o_palette",
-        [cb_colors[0], cb_colors[2]],
-        N=n_groups,
-    )
-
-    # now make a list of actual colors to use for each violin
-    gradient_colors = [gradient_map(i / (n_groups - 1)) for i in range(n_groups)]
-    l3o_violin_kwargs["palette"] = gradient_colors
-
-    sns.boxenplot(
-        data=df_bundle.l3o,
-        x=N_ADDED_COL,
-        y=WAKE_ACC_COL,
-        hue=N_ADDED_COL,
-        width=0.5,
-        ax=ax[l3o_wake],
-        palette=gradient_colors,
-        # **l3o_violin_kwargs,
-    )
-    ax[l3o_wake].set_ylim(0, 1)
-    ax[l3o_wake].set_xlabel("Number of Clinical Subjects Added to Training Set")
-    ax[l3o_wake].set_ylabel("Wake Accuracy")
-
-    # Add text below each boxen indicating the median value to 3 decimals
-    medians = df_bundle.l3o.groupby(N_ADDED_COL)[WAKE_ACC_COL].median().values
-    for i, median in enumerate(medians):
-        ax[l3o_wake].text(
-            i, median, f"{median:.3f}", ha="center", va="bottom", fontsize=12
-        )
-
-    # MARK: loo vs diagnosis
-    just_clinicals = df_bundle.loo  # [df_bundle.loo['test_dataset'] == "hf_raw"]
-    ndiag_str = "Healthy"
-    sns.boxenplot(
-        data=just_clinicals.fillna(value=ndiag_str),
-        x=OSA_COL,
-        y=WAKE_ACC_COL,
-        hue=TRAINING_SET_COL,
-        ax=ax[loo_diagnosis],
-        order=[ndiag_str, "Mild", "Moderate", "Severe"],
-        # **violin_kws,
-    )
-    ax[loo_diagnosis].set_ylim(0, 1)
-
-    # Add text below each boxen indicating the median value to 3 decimals
-    osa_order = [ndiag_str, "Mild", "Moderate", "Severe"]
-    training_sets_diag = just_clinicals.fillna(value=ndiag_str)[TRAINING_SET_COL].unique()
-    
-    for i, osa_status in enumerate(osa_order):
-        for j, train_set in enumerate(training_sets_diag):
-            subset_data = just_clinicals.fillna(value=ndiag_str)[
-                (just_clinicals.fillna(value=ndiag_str)[OSA_COL] == osa_status) & 
-                (just_clinicals.fillna(value=ndiag_str)[TRAINING_SET_COL] == train_set)
-            ]
-            if len(subset_data) > 0:
-                median_val = subset_data[WAKE_ACC_COL].median()
-                # Position based on boxenplot layout: x position for OSA status, offset for hue
-                x_pos = i + (j - len(training_sets_diag)/2 + 0.5) * 0.25
-                ax[loo_diagnosis].text(
-                    x_pos, median_val, f"{median_val:.3f}", 
-                    ha="center", va="bottom", fontsize=10
-                )
 
     # apply color based on the testing set
-    def color_mapper(s: str):
-        if "Tr: Healthy" in s and "+" not in s:
+    
+    def boxen_color_mapper(s: str):
+        if "Healthy" in s and "+" not in s:
             return cb_colors[0]
-        elif "Tr: Clinical" in s and "+" not in s:
-            return cb_colors[1]
-        elif "Tr: Mix" in s or "+" in s:
-            return cb_colors[2]
-        elif "DREAMT" in s:
-            return cb_colors[6]
-        else:
-            return "#333333"
-
-    colors = {
-        key: color_mapper(key) for key in np.unique(df_bundle.loo["roc_legend_key"])
-    }
-    styles = ["-", ":"]
-    # apply style based on if clinical was included
-    styles = {
-        key: styles[int("Test: Healthy" in key)]
-        for i, key in enumerate(np.unique(df_bundle.loo["roc_legend_key"]))
-    }
-
-    plot_roc_curves(
-        roc_curves=roc_data,
-        axis=ax[loo_roc],
-        legend_pretty_names=lambda s: s,
-        legend_color_map=colors,
-        legend_style_map=styles,
-        mean_curves_only=True,
-        add_ci_shading=False,
-        # average="median",
-        average="mean",
-        average_axis="y",
-    )
-
-    ax[loo_sleep].set_ylabel("Sleep Accuracy")
-    ax[l3o_wake].set_ylabel("Wake Accuracy")
-    # move_legend_to_side(ax[loo_wake], side="top", stretch=True)
-    # move_legend_to_side(ax[loo_sleep], side="top", stretch=True)
-    # move_legend_to_side(ax[loo_diagnosis], side="top", stretch=True)
-    if ax[loo_wake].get_legend():
-        ax[loo_wake].get_legend().remove()
-    if ax[loo_diagnosis].get_legend():
-        ax[loo_diagnosis].get_legend().remove()
-
-    # make loo_sleep legend horizontal,
-    # with title
-    try:
-        legend = ax[loo_sleep].get_legend()
-        handles, labels = ax[loo_sleep].get_legend_handles_labels()
-        ax[loo_sleep].legend(
-            handles=handles,
-            labels=labels,
-            ncol=len(handles),
-            title=legend.get_title().get_text(),
-            loc="lower center",
-        )
-    except:
-        pass
-
-    title_font_size = 30
-    plotting.add_subplot_title(ax[loo_wake], "A", fontsize=title_font_size)
-    plotting.add_subplot_title(ax[loo_sleep], "B", fontsize=title_font_size)
-    plotting.add_subplot_title(ax[loo_diagnosis], "C", fontsize=title_font_size)
-    plotting.add_subplot_title(ax[loo_roc], "D", fontsize=title_font_size)
-    plotting.add_subplot_title(ax[l3o_wake], "E", fontsize=title_font_size)
-    fig.tight_layout(pad=0.5)
-    
-    # Generate quantile information CSV with one row per train set + test set combination
-    quantile_data = []
-    
-    # Process LOO data for wake accuracy
-    for train_set in df_bundle.loo[TRAINING_SET_COL].unique():
-        for test_set in df_bundle.loo[TESTING_SET_COL].unique():
-            subset = df_bundle.loo[
-                (df_bundle.loo[TRAINING_SET_COL] == train_set) & 
-                (df_bundle.loo[TESTING_SET_COL] == test_set)
-            ]
-            if len(subset) > 0:
-                wake_acc_data = subset[WAKE_ACC_COL]
-                quantiles = wake_acc_data.quantile([0.25, 0.5, 0.75])
-                quantile_data.append({
-                    'train_set': train_set,
-                    'test_set': test_set,
-                    'metric': 'wake_accuracy',
-                    'count': len(wake_acc_data),
-                    'mean': wake_acc_data.mean(),
-                    'std': wake_acc_data.std(),
-                    'min': wake_acc_data.min(),
-                    'q25': quantiles[0.25],
-                    'median': quantiles[0.5],
-                    'q75': quantiles[0.75],
-                    'max': wake_acc_data.max()
-                })
-    
-    # Process LOO data for sleep accuracy
-    for train_set in df_bundle.loo[TRAINING_SET_COL].unique():
-        for test_set in df_bundle.loo[TESTING_SET_COL].unique():
-            subset = df_bundle.loo[
-                (df_bundle.loo[TRAINING_SET_COL] == train_set) & 
-                (df_bundle.loo[TESTING_SET_COL] == test_set)
-            ]
-            if len(subset) > 0:
-                sleep_acc_data = subset["sleep_accuracy"]
-                quantiles = sleep_acc_data.quantile([0.25, 0.5, 0.75])
-                quantile_data.append({
-                    'train_set': train_set,
-                    'test_set': test_set,
-                    'metric': 'sleep_accuracy',
-                    'count': len(sleep_acc_data),
-                    'mean': sleep_acc_data.mean(),
-                    'std': sleep_acc_data.std(),
-                    'min': sleep_acc_data.min(),
-                    'q25': quantiles[0.25],
-                    'median': quantiles[0.5],
-                    'q75': quantiles[0.75],
-                    'max': sleep_acc_data.max()
-                })
-    
-    # Process L3O data for wake accuracy
-    for n_added in df_bundle.l3o[N_ADDED_COL].unique():
-        subset = df_bundle.l3o[df_bundle.l3o[N_ADDED_COL] == n_added]
-        if len(subset) > 0:
-            wake_acc_data = subset[WAKE_ACC_COL]
-            quantiles = wake_acc_data.quantile([0.25, 0.5, 0.75])
-            quantile_data.append({
-                'train_set': f'L3O_n_added_{n_added}',
-                'test_set': 'Clinical',
-                'metric': 'wake_accuracy',
-                'count': len(wake_acc_data),
-                'mean': wake_acc_data.mean(),
-                'std': wake_acc_data.std(),
-                'min': wake_acc_data.min(),
-                'q25': quantiles[0.25],
-                'median': quantiles[0.5],
-                'q75': quantiles[0.75],
-                'max': wake_acc_data.max()
-            })
-    
-    # Create DataFrame and save to CSV
-    quantile_df = pd.DataFrame(quantile_data)
-    quantile_csv_path = results_dir / "figure_1_dreamt_quantile_summary.csv"
-    quantile_df.to_csv(quantile_csv_path, index=False)
-    print(f"Quantile summary saved to: {quantile_csv_path}")
-    
-    fig.savefig(results_dir / "figure_1_dreamt.png", dpi=300)
-
-def make_figure_1():
-    loo_wake = "loo-wake"
-    loo_sleep = "loo-sleep"
-    loo_roc = "loo-roc"
-    l3o_wake = "l3o-wake"
-    loo_diagnosis = "loo-diagnosis"
-    cb_colors = set_colorblind_friendly_colors()
-    set_global_plotting_style()
-    
-    # load in the data
-    df_bundle = load_csvs()
-    df_bundle = enrich_csvs(df_bundle)
-    df_bundle.loo = df_bundle.loo[
-        (df_bundle.loo["test_dataset"] != "dreamt")
-        & (~(df_bundle.loo["train_dataset"].str.contains("dreamt")))
-    ]
-    roc_data = load_rocs()
-    roc_data = {
-        k: v
-        for k, v in roc_data.items()
-        if ("dreamt" not in k)
-        and ("DREAMT" not in v["legend_key"])
-        and (
-            "Tr: Mix" not in v["legend_key"]
-        )  # Tr: H+C is the code for healthy+clinical
-    }
-
-    # apply color based on the testing set
-    def color_mapper(s: str):
-        if "Tr: Healthy" in s and "+" not in s:
-            return cb_colors[0]
-        elif "Tr: Clinical" in s and "+" not in s:
+        elif "Clinical" in s and "+" not in s:
             return cb_colors[1]
         elif "+" in s:
             return cb_colors[2]
@@ -1086,23 +772,33 @@ def make_figure_1():
             return cb_colors[6]
         else:
             return "#333333"
+    def roc_color_mapper(s: str):
+        # want "Tr: Healthy" to match the color for "Healthy" from boxen_color_mapper
+        import re
+        # Match "Tr: <dataset>" or "Tr: <dataset> + <dataset>"
+        match = re.search(r"Tr: ((\w+)(?: ?\+ ?(\w+))?)", s)
+        if match:
+            return boxen_color_mapper(match.group(1))
+        return boxen_color_mapper(s)
     
     HUE_COL = TRAINING_SET_COL
     boxen_colors = {
-        key: color_mapper(key) for key in np.unique(df_bundle.loo[HUE_COL])
+        key: boxen_color_mapper(key) for key in np.unique(df_bundle.loo[HUE_COL])
     }
     boxen_x = sorted(df_bundle.loo[HUE_COL].unique())
     colors_sorted = [boxen_colors[k] for k in boxen_x]
+    mosaic = [[loo_wake, loo_sleep], [loo_diagnosis, loo_roc]]
+    if use_l3o:
+        mosaic += [[l3o_wake, l3o_wake]]
     fig, ax = plt.subplot_mosaic(
-        mosaic=[[loo_wake, loo_sleep], [loo_diagnosis, loo_roc], [l3o_wake, l3o_wake]],
+        mosaic=mosaic,
         sharex=False,
         sharey=False,
-        figsize=(25, 20),
+        figsize=(25, 15 + int(use_l3o) * 5),
     )
 
     for k in ax:
         make_plot_pretty(ax[k], fontsize_labels=25, fontsize_ticks=18)
-        # ax[k].grid(True, axis='y')
 
     box_kws = {
         "palette": colors_sorted,
@@ -1112,11 +808,11 @@ def make_figure_1():
     # MARK: loo wake
     sns.boxenplot(
         data=df_bundle.loo,
-        y=WAKE_ACC_COL,
         x=TESTING_SET_COL,
+        y=WAKE_ACC_COL,
         hue=HUE_COL,
         ax=ax[loo_wake],
-        # **box_kws,
+        **box_kws,
     )
     ax[loo_wake].set_ylabel(WAKE_ACC_COL)
 
@@ -1126,7 +822,7 @@ def make_figure_1():
     training_sets = df_bundle.loo[HUE_COL].unique()
     
     for i, test_set in enumerate(testing_sets):
-        for j, train_set in enumerate(training_sets):
+        for j, train_set in enumerate(boxen_x):
             subset_data = df_bundle.loo[
                 (df_bundle.loo[TESTING_SET_COL] == test_set) & 
                 (df_bundle.loo[HUE_COL] == train_set)
@@ -1151,46 +847,6 @@ def make_figure_1():
     )
     # ax[loo_sleep].axhline(y=0.95, ls=":", c="black")
     ax[loo_sleep].set_ylim(0, 1)
-
-    # MARK: l3o wake
-
-    df_bundle.l3o = df_bundle.l3o[df_bundle.l3o["test_dataset"] != "dreamt"]
-    # create a linear color map from cb_colors[0] to cb_colors[1]
-    n_groups = df_bundle.l3o[N_ADDED_COL].nunique()
-
-    l3o_kwargs = deepcopy(box_kws)
-    l3o_kwargs["split"] = False
-    gradient_map = LinearSegmentedColormap.from_list(
-        "l3o_palette",
-        [cb_colors[0], cb_colors[2]],
-        N=n_groups,
-    )
-
-    # now make a list of actual colors to use for each violin
-    gradient_colors = [gradient_map(i / (n_groups - 1)) for i in range(n_groups)]
-    l3o_kwargs["palette"] = gradient_colors
-
-    sns.boxenplot(
-        data=df_bundle.l3o,
-        x=N_ADDED_COL,
-        y=WAKE_ACC_COL,
-        hue=N_ADDED_COL,
-        width=0.5,
-        ax=ax[l3o_wake],
-        palette=gradient_colors,
-        # **l3o_violin_kwargs,
-    )
-    ax[l3o_wake].set_ylim(0, 1)
-    ax[l3o_wake].set_xlabel("Number of Clinical Subjects Added to Training Set")
-    ax[l3o_wake].set_ylabel("Wake Accuracy")
-
-    # Add text below each boxen indicating the median value to 3 decimals
-    medians = df_bundle.l3o.groupby(N_ADDED_COL)[WAKE_ACC_COL].median().values
-    for i, median in enumerate(medians):
-        ax[l3o_wake].text(
-            i, median, f"{median:.3f}", ha="center", va="bottom", fontsize=12
-        )
-
     # MARK: loo vs diagnosis
     just_clinicals = df_bundle.loo  # [df_bundle.loo['test_dataset'] == "hf_raw"]
     ndiag_str = "Healthy"
@@ -1201,19 +857,19 @@ def make_figure_1():
         hue=HUE_COL,
         ax=ax[loo_diagnosis],
         order=[ndiag_str, "Mild", "Moderate", "Severe"],
-        # **violin_kws,
+        **box_kws,
     )
     ax[loo_diagnosis].set_ylim(0, 1)
 
     # Add text below each boxen indicating the median value to 3 decimals
     osa_order = [ndiag_str, "Mild", "Moderate", "Severe"]
-    training_sets_diag = just_clinicals.fillna(value=ndiag_str)[TRAINING_SET_COL].unique()
+    training_sets_diag = sorted(just_clinicals.fillna(value=ndiag_str)[HUE_COL].unique())
     
     for i, osa_status in enumerate(osa_order):
         for j, train_set in enumerate(training_sets_diag):
             subset_data = just_clinicals.fillna(value=ndiag_str)[
                 (just_clinicals.fillna(value=ndiag_str)[OSA_COL] == osa_status) & 
-                (just_clinicals.fillna(value=ndiag_str)[TRAINING_SET_COL] == train_set)
+                (just_clinicals.fillna(value=ndiag_str)[HUE_COL] == train_set)
             ]
             if len(subset_data) > 0:
                 median_val = subset_data[WAKE_ACC_COL].median()
@@ -1225,7 +881,7 @@ def make_figure_1():
                 )
 
     roc_colors = {
-        key: color_mapper(key) for key in np.unique(df_bundle.loo["roc_legend_key"])
+        key: roc_color_mapper(key) for key in np.unique(df_bundle.loo["roc_legend_key"])
     }
     roc_styles = ["-", ":"]
     # apply style based on if clinical was included
@@ -1244,18 +900,53 @@ def make_figure_1():
         legend_style_map=roc_styles,
         mean_curves_only=True,
         add_ci_shading=False,
-        # average="median",
-        average="mean",
-        average_axis="y",
+        average="median",
+        # average="mean",
+        average_axis="x",
     )
 
     ax[loo_sleep].set_ylabel("Sleep Accuracy")
-    ax[l3o_wake].set_ylabel("Wake Accuracy")
-    # move_legend_to_side(ax[loo_wake], side="top", stretch=True)
-    # move_legend_to_side(ax[loo_sleep], side="top", stretch=True)
-    # move_legend_to_side(ax[loo_diagnosis], side="top", stretch=True)
     ax[loo_wake].get_legend().remove()
     ax[loo_diagnosis].get_legend().remove()
+
+    # MARK: l3o wake
+    if use_l3o:
+        df_bundle.l3o = df_bundle.l3o[df_bundle.l3o["test_dataset"] != "dreamt"]
+        # create a linear color map from cb_colors[0] to cb_colors[1]
+        n_groups = df_bundle.l3o[N_ADDED_COL].nunique()
+
+        l3o_kwargs = deepcopy(box_kws)
+        l3o_kwargs["split"] = False
+        gradient_map = LinearSegmentedColormap.from_list(
+            "l3o_palette",
+            [cb_colors[0], cb_colors[2]],
+            N=n_groups,
+        )
+
+        # now make a list of actual colors to use for each violin
+        gradient_colors = [gradient_map(i / (n_groups - 1)) for i in range(n_groups)]
+        l3o_kwargs["palette"] = gradient_colors
+
+        sns.boxenplot(
+            data=df_bundle.l3o,
+            x=N_ADDED_COL,
+            y=WAKE_ACC_COL,
+            hue=N_ADDED_COL,
+            width=0.5,
+            ax=ax[l3o_wake],
+            palette=gradient_colors,
+        )
+        ax[l3o_wake].set_ylim(0, 1)
+        ax[l3o_wake].set_xlabel("Number of Clinical Subjects Added to Training Set")
+        ax[l3o_wake].set_ylabel("Wake Accuracy")
+
+        # Add text below each boxen indicating the median value to 3 decimals
+        medians = df_bundle.l3o.groupby(N_ADDED_COL)[WAKE_ACC_COL].median().values
+        for i, median in enumerate(medians):
+            ax[l3o_wake].text(
+                i, median, f"{median:.3f}", ha="center", va="bottom", fontsize=12
+            )
+
 
     # make loo_sleep legend horizontal,
     # with title
@@ -1274,7 +965,8 @@ def make_figure_1():
     plotting.add_subplot_title(ax[loo_sleep], "B", fontsize=title_font_size)
     plotting.add_subplot_title(ax[loo_diagnosis], "C", fontsize=title_font_size)
     plotting.add_subplot_title(ax[loo_roc], "D", fontsize=title_font_size)
-    plotting.add_subplot_title(ax[l3o_wake], "E", fontsize=title_font_size)
+    if use_l3o:
+        plotting.add_subplot_title(ax[l3o_wake], "E", fontsize=title_font_size)
     fig.tight_layout(pad=0.5)
     
     # Generate quantile information CSV with one row per train set + test set combination
@@ -1329,25 +1021,26 @@ def make_figure_1():
                 })
     
     # Process L3O data for wake accuracy
-    for n_added in df_bundle.l3o[N_ADDED_COL].unique():
-        subset = df_bundle.l3o[df_bundle.l3o[N_ADDED_COL] == n_added]
-        if len(subset) > 0:
-            wake_acc_data = subset[WAKE_ACC_COL]
-            quantiles = wake_acc_data.quantile([0.25, 0.5, 0.75])
-            quantile_data.append({
-                'train_set': f'L3O_n_added_{n_added}',
-                'test_set': 'Clinical',
-                'metric': 'wake_accuracy',
-                'count': len(wake_acc_data),
-                'mean': wake_acc_data.mean(),
-                'std': wake_acc_data.std(),
-                'min': wake_acc_data.min(),
-                'q25': quantiles[0.25],
-                'median': quantiles[0.5],
-                'q75': quantiles[0.75],
-                'max': wake_acc_data.max()
-            })
-    
+    if use_l3o and df_bundle.l3o is not None:
+        for n_added in df_bundle.l3o[N_ADDED_COL].unique():
+            subset = df_bundle.l3o[df_bundle.l3o[N_ADDED_COL] == n_added]
+            if len(subset) > 0:
+                wake_acc_data = subset[WAKE_ACC_COL]
+                quantiles = wake_acc_data.quantile([0.25, 0.5, 0.75])
+                quantile_data.append({
+                    'train_set': f'L3O_n_added_{n_added}',
+                    'test_set': 'Clinical',
+                    'metric': 'wake_accuracy',
+                    'count': len(wake_acc_data),
+                    'mean': wake_acc_data.mean(),
+                    'std': wake_acc_data.std(),
+                    'min': wake_acc_data.min(),
+                    'q25': quantiles[0.25],
+                    'median': quantiles[0.5],
+                    'q75': quantiles[0.75],
+                    'max': wake_acc_data.max()
+                })
+        
     # Create DataFrame and save to CSV
     quantile_df = pd.DataFrame(quantile_data)
     quantile_csv_path = results_dir / "figure_1_quantile_summary.csv"
@@ -1696,7 +1389,8 @@ def make_bland_altman():
 
 
 if __name__ == "__main__":
-    make_figure_1()
+    make_figure_1('no-dreamt')
+    make_figure_1('with-dreamt')
     # make_figure_1_dreamt()
     # make_figure_2_compact()
     # make_bland_altman()
