@@ -42,7 +42,7 @@ FILTERS_MULTIPLIER = 2
 # if this is True, class weights are overwritten below with empirically determined values.
 BALANCE_WEIGHTS = False
 ALPHA_TUNING = False
-NUM_CLASSES = 4
+NUM_CLASSES = 2
 
 MAX_INPUT_LEN = 2048
 
@@ -991,53 +991,44 @@ class SleepClassifier(plearn.LOOClassifier):
                 loo = self.results
 
                 order = sorted(loo[x_col].unique())
-                sns.violinplot(loo, 
-                            x=x_col, 
-                            y=y_col,
-                            hue=hue_col,
-                            cut=0,
-                            fill=True,
-                            inner="quart",
-                            inner_kws={
-                                "linewidth": 7
-                            },
-                            ax=wake,
-                            order=order)
+                sns.boxenplot(
+                    data=loo,
+                    x=x_col,
+                    y=y_col,
+                    hue=hue_col,
+                    order=order,
+                    ax=wake,
+                    linewidth=1.5,
+                )
                 wake.set_xlabel("")
                 # remove x-axis tick labels, but preserve the ticks
                 wake.set_xticklabels([])
                 wake.set_ylabel("Wake accuracy")
 
 
-                sns.violinplot(loo, 
-                            x=x_col, 
-                            y="sleep_accuracy",
-                            hue=hue_col,
-                            cut=0,
-                            fill=True,
-                            inner="quart",
-                            inner_kws={
-                                "linewidth": 7
-                            },
-                            ax=sleep,
-                            order=order)
+                sns.boxenplot(
+                    data=loo,
+                    x=x_col,
+                    y="sleep_accuracy",
+                    hue=hue_col,
+                    order=order,
+                    ax=sleep,
+                    linewidth=1.5,
+                )
                 sleep.set_xlabel("")
                 # remove x-axis tick labels, but preserve the ticks
                 sleep.set_xticklabels([])
                 sleep.set_ylabel("Sleep accuracy")
 
-                sns.violinplot(loo,
-                            x=x_col,
-                            y="kappa",
-                            hue=hue_col,
-                            cut=0,
-                            fill=True,
-                            inner="quart",
-                            inner_kws={
-                                "linewidth": 7
-                            },
-                            ax=kappa,
-                            order=order)
+                sns.boxenplot(
+                    data=loo,
+                    x=x_col,
+                    y="kappa",
+                    hue=hue_col,
+                    ax=kappa,
+                    order=order,
+                    linewidth=1.5,
+                )
                 kappa.set_xlabel("Test subject data set")
                 x_groups = kappa.get_xticklabels()
                 x_ticks = np.arange(len(x_groups))

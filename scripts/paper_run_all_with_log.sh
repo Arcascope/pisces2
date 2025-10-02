@@ -7,4 +7,5 @@ START_TIME=$(date +%s)
 # This script is in the same dir as the one you're reading, so we want a relative path here
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
 
-"${SCRIPT_DIR}/paper_run_sleep_accel.sh" 2>&1 | tee "${SCRIPT_DIR}/../paper_results/paper_run_all_log_${START_TIME}.txt"
+# pass all args ($@) to the called script
+"${SCRIPT_DIR}/paper_run_sleep_accel.sh" "$@" 2>&1 | tee "${SCRIPT_DIR}/../paper_results/paper_run_all_log_${START_TIME}.txt"
