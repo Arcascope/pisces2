@@ -6,7 +6,7 @@
         "walch_et_al"
     ],
     "experiment_flag": "healthy",
-    "run_time": 9999,
+    "num_classes": 2,
     "leave_k_out": null,
     "k_new": null,
     "roc_legend": "Tr: Healthy",

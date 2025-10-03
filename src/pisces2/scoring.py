@@ -83,10 +83,10 @@ class ThresholdFinder:
         mask = y_true >= 0  # unmasked values
         # apply the mask to both y_true and y_pred_prob, so target_mask and y_pred_filtered have the same length
         y_true_filtered = y_true[mask]
+        y_pred_filtered = y_pred_prob[mask]
         target_mask = y_true_filtered == target_class
         if np.sum(target_mask) == 0:
             return 1.0 # want no instances returned, ever
-        y_pred_filtered = y_pred_prob[mask]
 
         # Binary search for optimal threshold
         eps = np.finfo(np.float32).eps

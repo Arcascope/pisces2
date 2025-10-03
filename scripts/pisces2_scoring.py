@@ -588,6 +588,11 @@ class SleepClassifier(plearn.LOOClassifier):
         sleep_proba = 1 - y_train_pred_proba[..., WAKE_CLASS]
         not_masked = y_train_from_test_set >= 0
         not_wake = y_train_from_test_set != WAKE_CLASS
+
+        # retain masked epochs; where is not masked, 1 if slee else 0 for wake
+        y_binary = np.where(not_masked, 
+                            np.where(not_wake, 1, 0), 
+                            y_train_from_test_set)
         
         if SLEEP_CLASS_TARGET_ACCS is not None:
             thresholds = np.zeros(len(SLEEP_CLASS_TARGET_ACCS), dtype=np.float32)
@@ -595,12 +600,12 @@ class SleepClassifier(plearn.LOOClassifier):
             for i in range(len(SLEEP_CLASS_TARGET_ACCS)):
                 thresholds[i] = (
                     pscore.ThresholdFinder.find_optimal_threshold_binary_search(
-                        y_true=not_masked & not_wake,
+                        y_true=y_binary,
                         y_pred=sleep_proba,
                         target_class=1,
                         target_accuracy=SLEEP_CLASS_TARGET_ACCS[i],
                         from_logits=False,
-                        verbose=True
+                        verbose=False
                     )
                 )
 

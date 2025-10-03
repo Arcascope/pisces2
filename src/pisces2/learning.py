@@ -353,15 +353,19 @@ def evaluate_predictions(
         if np.sum(class_mask) > 0:
             class_acc = np.mean(y_pred_filtered[class_mask] == i)
             metrics[f"{class_name.lower()}_accuracy"] = class_acc
+            print("~~~~", class_name, "accuracy:", class_acc)
         else:
             metrics[f"{class_name.lower()}_accuracy"] = 0.0
 
     # compute a sleep accuracy by bundling all non-wake together
     # note we have already removed masked timestamps,
     # so != wake_class_label is equivalent to "> 0" when wake is 0.
-    sleep_mask = (y_true_filtered != wake_class_label).astype(int)
-    sleep_pred = (sleep_prob >= sleep_threshold).flatten().astype(int)
-    sleep_pred_filtered = sleep_pred[mask]
+    sleep_mask = y_true_filtered != wake_class_label
+    sleep_pred_filtered = y_pred_filtered != wake_class_label
+    metrics["threshold"] = float(sleep_threshold)
+    metrics["sleep_accuracy"] = (
+        np.mean(sleep_pred_filtered[sleep_mask])
+    )
     true_sleep_time = np.sum(sleep_mask) * MaskedMetrics.psg_dt_minutes
     pred_sleep_time = np.sum(sleep_pred_filtered) * MaskedMetrics.psg_dt_minutes
     tst_error = true_sleep_time - pred_sleep_time
@@ -373,7 +377,7 @@ def evaluate_predictions(
 
     # now repeat for wake
     wake_mask = (y_true_filtered == wake_class_label).astype(int)
-    wake_pred_filtered = sleep_pred[mask] == wake_class_label
+    wake_pred_filtered = y_pred_filtered == wake_class_label
     true_wake_time = np.sum(wake_mask) * MaskedMetrics.psg_dt_minutes
     pred_wake_time = np.sum(wake_pred_filtered) * MaskedMetrics.psg_dt_minutes
     metrics[PRED_WAKE_COL] = float(pred_wake_time)
@@ -412,10 +416,6 @@ def evaluate_predictions(
     metrics["pred_waso_minutes"] = float(waso_pred)
 
 
-    metrics["threshold"] = float(sleep_threshold)
-    metrics["sleep_accuracy"] = (
-        np.mean(sleep_pred_filtered * sleep_mask) if np.sum(sleep_mask) > 0 else 0.0
-    )
     metrics["kappa"] = (
         cohen_kappa_score(sleep_mask, sleep_pred_filtered)
         if len(sleep_mask) > 0
@@ -438,6 +438,7 @@ def argmax_with_wake_preference(
     wake_class: int = 0,
 ):
     sleep_proba = 1 - y_pred_proba[..., wake_class]
+    # if sleep_proba > threshold_for_sleep, the guess is that it's sleep, otherwise it's wake
     wake_pred = sleep_proba <= threshold_for_sleep
     # most likely prediction from the sleep classes
     y_pred_classes = 1 + np.argmax(y_pred_proba[..., 1:], axis=-1)
