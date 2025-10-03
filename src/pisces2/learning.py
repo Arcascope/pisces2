@@ -317,6 +317,8 @@ def evaluate_predictions(
     sleep_prob = stage_probabilities_to_sleep(
         y_pred_prob, wake_class=wake_class_label
     )
+    if sleep_threshold is None:
+        print("WARNING: No sleep threshold provided, defaulting to argmax")
     # Use a threshold to pick out the wake, then go with most likely
     y_pred_class = (
         np.argmax(y_pred_prob, axis=-1)

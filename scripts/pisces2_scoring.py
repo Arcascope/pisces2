@@ -586,19 +586,21 @@ class SleepClassifier(plearn.LOOClassifier):
             y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1).numpy()
 
         sleep_proba = 1 - y_train_pred_proba[..., WAKE_CLASS]
+        not_masked = y_train_from_test_set >= 0
+        not_wake = y_train_from_test_set != WAKE_CLASS
+        
         if SLEEP_CLASS_TARGET_ACCS is not None:
             thresholds = np.zeros(len(SLEEP_CLASS_TARGET_ACCS), dtype=np.float32)
             # Find optimal threshold for each sleep accuracy point
-            not_masked = y_train_from_test_set >= 0
-            not_i = y_train_from_test_set != WAKE_CLASS
             for i in range(len(SLEEP_CLASS_TARGET_ACCS)):
                 thresholds[i] = (
                     pscore.ThresholdFinder.find_optimal_threshold_binary_search(
-                        y_true=not_masked & not_i,
+                        y_true=not_masked & not_wake,
                         y_pred=sleep_proba,
                         target_class=1,
                         target_accuracy=SLEEP_CLASS_TARGET_ACCS[i],
                         from_logits=False,
+                        verbose=True
                     )
                 )
 
@@ -1391,48 +1393,24 @@ class SleepClassifier(plearn.LOOClassifier):
                             f"Adding N={len(test_added_to_train)} from remaining testing set to training."
                         )
 
-                        # get a 20% validation split from the training_X
                         n_training_X = len(training_X)
-                        k_val = max(1, n_training_X // 5)
-                        val_idx = random.sample(range(n_training_X), k_val)
-                        train_idx = [i for i in range(n_training_X) if i not in val_idx]
-                        training_X_no_val, val_X = (
-                            training_X[train_idx],
-                            training_X[val_idx],
-                        )
-                        training_y_no_val, val_y = (
-                            training_y[train_idx],
-                            training_y[val_idx],
-                        )
-                        training_sets_array_no_val, val_sets_array = (
-                            training_sets_array[train_idx],
-                            training_sets_array[val_idx],
-                        )
-                        training_ids_no_val, val_ids = (
-                            training_ids[train_idx],
-                            training_ids[val_idx],
-                        )
-
-                        print(
-                            f"Validating on {len(val_X)} samples from training set: {val_ids}"
-                        )
 
                         X_train: np.ndarray = np.concatenate(
-                            [training_X_no_val, testing_X[test_added_to_train]], axis=0
+                            [training_X, testing_X[test_added_to_train]], axis=0
                         )
                         y_train: np.ndarray = np.concatenate(
-                            [training_y_no_val, testing_y[test_added_to_train]], axis=0
+                            [training_y, testing_y[test_added_to_train]], axis=0
                         )
                         sets_train: np.ndarray = np.concatenate(
                             [
-                                training_sets_array_no_val,
+                                training_sets_array,
                                 testing_sets_array[test_added_to_train],
                             ],
                             axis=0,
                         )
                         ids_train: np.ndarray = np.concatenate(
                             [
-                                training_ids_no_val,
+                                training_ids,
                                 subject_ids[testing_sel][test_added_to_train],
                             ],
                             axis=0,
@@ -1448,8 +1426,8 @@ class SleepClassifier(plearn.LOOClassifier):
                             y_train=y_train,
                             X_test=X_test,
                             y_test=y_test,
-                            X_val=val_X,
-                            y_val=val_y,
+                            X_val=None,
+                            y_val=None,
                             training_metrics=training_metrics,
                             loss=plearn.MaskedMetrics.masked_focal_loss,
                             ids_test=test_subject,
