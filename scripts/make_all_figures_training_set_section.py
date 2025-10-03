@@ -71,7 +71,6 @@ def load_rocs() -> dict:
     roc_data = np.load(roc_csv, allow_pickle=True)["arr_0"].item()
     return roc_data
 
-
 NUM_CLASSES = 2
 def load_csvs() -> CSVBundle:
     loo_csv = loo_results_dir / f"cv_results_{NUM_CLASSES}_stages.csv"
@@ -759,17 +758,22 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False):
     df_bundle = enrich_csvs(df_bundle)
     roc_data = load_rocs()
 
-    # apply color based on the testing set
+    def set_order_mapper(s: str):
+        if "Healthy" in s and "+" not in s:
+            return 0
+        elif "Clinical" in s and "+" not in s:
+            return 1
+        elif "+" in s:
+            return 2
+        elif "DREAMT" in s:
+            return 6
+        else:
+            return 99
     
     def boxen_color_mapper(s: str):
-        if "Healthy" in s and "+" not in s:
-            return cb_colors[0]
-        elif "Clinical" in s and "+" not in s:
-            return cb_colors[1]
-        elif "+" in s:
-            return cb_colors[2]
-        elif "DREAMT" in s:
-            return cb_colors[6]
+        set_order = set_order_mapper(s)
+        if set_order < len(cb_colors):
+            return cb_colors[set_order]
         else:
             return "#333333"
     def roc_color_mapper(s: str):
@@ -785,7 +789,7 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False):
     boxen_colors = {
         key: boxen_color_mapper(key) for key in np.unique(df_bundle.loo[HUE_COL])
     }
-    boxen_x = sorted(df_bundle.loo[HUE_COL].unique())
+    boxen_x = sorted(df_bundle.loo[HUE_COL].unique(), key=set_order_mapper)
     colors_sorted = [boxen_colors[k] for k in boxen_x]
     mosaic = [[loo_wake, loo_sleep], [loo_diagnosis, loo_roc]]
     if use_l3o:
@@ -863,13 +867,14 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False):
 
     # Add text below each boxen indicating the median value to 3 decimals
     osa_order = [ndiag_str, "Mild", "Moderate", "Severe"]
-    training_sets_diag = sorted(just_clinicals.fillna(value=ndiag_str)[HUE_COL].unique())
-    
+    na_filled = just_clinicals.fillna(value=ndiag_str)
+    training_sets_diag = boxen_x
+
     for i, osa_status in enumerate(osa_order):
         for j, train_set in enumerate(training_sets_diag):
-            subset_data = just_clinicals.fillna(value=ndiag_str)[
-                (just_clinicals.fillna(value=ndiag_str)[OSA_COL] == osa_status) & 
-                (just_clinicals.fillna(value=ndiag_str)[HUE_COL] == train_set)
+            subset_data = na_filled[
+                (na_filled[OSA_COL] == osa_status) & 
+                (na_filled[HUE_COL] == train_set)
             ]
             if len(subset_data) > 0:
                 median_val = subset_data[WAKE_ACC_COL].median()
@@ -900,9 +905,9 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False):
         legend_style_map=roc_styles,
         mean_curves_only=True,
         add_ci_shading=False,
-        average="median",
-        # average="mean",
-        average_axis="x",
+        # average="median",
+        average="mean",
+        average_axis="y",
     )
 
     ax[loo_sleep].set_ylabel("Sleep Accuracy")
@@ -1390,7 +1395,7 @@ def make_bland_altman():
 
 if __name__ == "__main__":
     make_figure_1('no-dreamt')
-    make_figure_1('with-dreamt')
+    # make_figure_1('with-dreamt')
     # make_figure_1_dreamt()
     # make_figure_2_compact()
     # make_bland_altman()
