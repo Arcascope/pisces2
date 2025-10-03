@@ -497,8 +497,8 @@ class SleepClassifier(plearn.LOOClassifier):
         # Setup callbacks
         checkpoint_path = self.training_artifacts / "fit" / f"best_model_{test_key}.keras"
         os.makedirs(checkpoint_path.parent, exist_ok=True)
-        monitor_metric = "val_masked_accuracy"
-        metric_mode = "max"  # We want to maximize accuracy
+        monitor_metric = "loss"
+        metric_mode = "min"
         callbacks = [
             keras.callbacks.EarlyStopping(
                 monitor=monitor_metric,
@@ -534,10 +534,7 @@ class SleepClassifier(plearn.LOOClassifier):
             y_train,
             batch_size=batch,
             epochs=epochs,
-            validation_data=(X_val, y_val) if X_val is not None else None,
-            validation_split=(
-                0.2 if X_val is None else 0.0
-            ),  # ignored if val data provided
+            validation_split=0.0,
             callbacks=callbacks,
             verbose=fit_verbose,
         )
@@ -646,7 +643,7 @@ class SleepClassifier(plearn.LOOClassifier):
         plearn.print_metrics(metrics)
 
         # MARK: Save the model
-        model_save_path = self.training_artifacts / "final" / f"model_{test_key}.keras"
+        model_save_path = self.training_artifacts / "final" / f"{test_key}.keras"
         os.makedirs(model_save_path.parent, exist_ok=True)
         model.save(model_save_path)
         print(f"Model saved to {model_save_path}")
@@ -1168,31 +1165,6 @@ class SleepClassifier(plearn.LOOClassifier):
                 training_not_from_testing_set = sets_train != test_dataset
                 X_val = None
                 y_val = None
-                if np.sum(training_not_from_testing_set) > 0:
-                    # Choose 5 subjects at random from training_not_from_testing_set
-                    if np.sum(training_not_from_testing_set) < 5:
-                        val_size = np.sum(training_not_from_testing_set)
-                    else:
-                        val_size = 5
-                    val_indices = np.random.choice(
-                        np.where(training_not_from_testing_set)[0],
-                        size=val_size,
-                        replace=False,
-                    )
-                    X_val = X_train[val_indices]
-                    y_val = y_train[val_indices]
-                    sets_val = sets_train[val_indices]
-                    print(f"Validation set shape: {X_val.shape} -> {y_val.shape}, from sets: {np.unique(sets_val)}")
-
-                    # Remove validation data from training data
-                    X_train = np.delete(X_train, val_indices, axis=0)
-                    y_train = np.delete(y_train, val_indices, axis=0)
-                    sets_train = np.delete(sets_train, val_indices, axis=0)
-                if X_val is not None:
-                    print(
-                        f"Validation set from training data: {X_val.shape} -> {y_val.shape}"
-                    )
-
 
                 # MARK: Random iteration for loop
                 if test_key_i in roc_curves:
