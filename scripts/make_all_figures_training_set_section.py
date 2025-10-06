@@ -1394,7 +1394,7 @@ def make_bland_altman():
 
 
 if __name__ == "__main__":
-    make_figure_1('no-dreamt')
+    make_figure_1('no-dreamt', use_l3o=True)
     # make_figure_1('with-dreamt')
     # make_figure_1_dreamt()
     # make_figure_2_compact()
