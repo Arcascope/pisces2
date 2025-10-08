@@ -106,21 +106,6 @@ dataset_ignore_ids = {
     "hf_cleaned": hf_disordered_ignored,
 }
 
-BEST_DICT = {
-    "params": {
-        "base_dilation": 2,
-        "base_filters": 8,
-        "dilation_multiplier": 3,
-        "filters_multiplier": 3,
-        "kernel_width": 76,
-        "l1reg": 3.0184161084745957e-06,
-        "lr": 0.004454505021481448,
-        "num_heads": 1,
-        "weight_decay": 0.003020833190612237
-    }
-}
-
-
 def run_with_config(config: plearn.LOOClassifierConfig,
                     dataset_roots: List[Tuple[str, Path]]):
 
@@ -132,152 +117,6 @@ def run_with_config(config: plearn.LOOClassifierConfig,
         dataset_ignore_ids=dataset_ignore_ids,
         config=config,
     )
-
-def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1, experiment_flag: str = ""):
-    training_sets = ["walch_et_al", "hf_raw"]
-    testing_sets = training_sets
-    run_time = int(time.time())
-    classifier_config = plearn.LOOClassifierConfig(
-        num_classes=4,
-        epochs=50,
-        focal_alpha=p2s.get_class_weights(4),
-        sleep_class_label=p2s.SLEEP_CLASS,
-        **BEST_DICT["params"],
-        adaptive_alpha_tuning=False,
-        balance_weights=False,
-        training_sets=training_sets,
-        testing_sets=testing_sets,
-        leave_k_out=None,  # default is true LOO
-        mc_iter=mc_iter,  # repeats LOO this many times
-        results_base_dir=RESULTS_BASE_DIR,
-        feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
-        tag=f"{run_time}_{experiment_flag}",  # provide a uniqueness tag for the run
-        roc_legend=f"Tr: Healthy + Clin.: {experiment_flag}",
-        run_extn=f"LOO-{experiment_flag}",
-        force_retrain=True
-    )
-
-    run_with_config(classifier_config, 
-                    [d for d in dataset_configs if d[0] in training_sets + testing_sets])
-
-
-def run_standard_loo_trained_healthy_only(mc_iter: int = 1, experiment_flag: str = ""):
-    run_time = int(time.time())
-    training_sets = ["walch_et_al"]
-    testing_sets = ["walch_et_al", "hf_raw"]
-    classifier_config = plearn.LOOClassifierConfig(
-        num_classes=4,
-        epochs=50,
-        focal_alpha=p2s.get_class_weights(4),
-        sleep_class_label=p2s.SLEEP_CLASS,
-        **BEST_DICT["params"],
-        adaptive_alpha_tuning=False,
-        balance_weights=False,
-        training_sets=training_sets,
-        testing_sets=testing_sets,
-        leave_k_out=None,  # default is true LOO
-        mc_iter=mc_iter,  # repeats LOO this many times
-        results_base_dir=RESULTS_BASE_DIR,
-        feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
-        tag=f"{run_time}_{experiment_flag}",  # provide a uniqueness tag for the run
-        roc_legend=f"Tr: Healthy Only {experiment_flag}",
-        run_extn=f"LOO-{experiment_flag}",
-        force_retrain=True,
-    )
-
-    run_with_config(classifier_config, 
-                    [d for d in dataset_configs if d[0] in training_sets + testing_sets])
-
-
-def run_standard_loo_clinical_only(mc_iter: int = 1, experiment_flag: str = ""):
-    testing_sets = ["hf_disordered"]
-    training_sets = testing_sets
-    classifier_config = plearn.LOOClassifierConfig(
-        num_classes=4,
-        epochs=50,
-        focal_alpha=p2s.get_class_weights(4),
-        sleep_class_label=p2s.SLEEP_CLASS,
-        **BEST_DICT["params"],
-        adaptive_alpha_tuning=False,
-        balance_weights=False,
-        training_sets=training_sets,
-        testing_sets=testing_sets,
-        leave_k_out=None,  # default is true LOO
-        mc_iter=mc_iter,  # repeats LOO this many times
-        results_base_dir=RESULTS_BASE_DIR,
-        feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
-        tag=f"{int(time.time())}_{experiment_flag}",  # provide a uniqueness tag for the run
-        roc_legend="Tr: Clin. Only",
-        run_extn=f"LOO-clin-only-{experiment_flag}",
-        force_retrain=True
-    )
-
-    run_with_config(classifier_config, 
-                    [d for d in dataset_configs if d[0] in training_sets + testing_sets])
-
-def run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_iter: int = 5,
-                                        experiment_flag: str = ""):
-    lko = 3
-    training_sets = ["walch_et_al"]
-    testing_sets = ["hf_raw"]
-    classifier_config = plearn.LOOClassifierConfig(
-        num_classes=4,
-        epochs=50,
-        focal_alpha=p2s.get_class_weights(4),
-        sleep_class_label=p2s.SLEEP_CLASS,
-        **BEST_DICT['params'],
-        adaptive_alpha_tuning=False,
-        balance_weights=False,
-        training_sets=training_sets,
-        testing_sets=testing_sets,
-        feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
-        results_base_dir=RESULTS_BASE_DIR,
-        tag=f"{int(time.time())}",  # provide a uniqueness tag for the run
-        leave_k_out=lko,
-        leave_k_out_mc_iter=lko_mc_iter,
-        k_new=[0, 1, 2, 5, 10, 20, -lko],
-        # k_new=[-lko],
-        mc_iter=same_k_mc_iter,
-        roc_legend=f"Tr: Healthy + Clin. (L{lko}O) {experiment_flag}",
-        run_extn=f"L{lko}O-{experiment_flag}",
-    )
-    run_with_config(classifier_config, 
-                    [d for d in dataset_configs if d[0] in training_sets + testing_sets])
-
-def old_params_run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_iter: int = 5,
-                                        experiment_flag: str = ""):
-    lko = 3
-    training_sets = ["walch_et_al"]
-    testing_sets = ["hf_raw"]
-    run_time = int(time.time())
-    classifier_config = plearn.LOOClassifierConfig(
-        num_classes=4,
-        epochs=50,
-        focal_alpha=p2s.get_class_weights(4),
-        sleep_class_label=p2s.SLEEP_CLASS,
-        kernel_width=61,
-        base_filters=4,
-        base_dilation=2,
-        dilation_multiplier=2,
-        filters_multiplier=2,
-        num_heads=6,
-        adaptive_alpha_tuning=False,
-        balance_weights=False,
-        training_sets=training_sets,
-        testing_sets=testing_sets,
-        feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
-        results_base_dir=RESULTS_BASE_DIR,
-        tag=f"{run_time}",  # provide a uniqueness tag for the run
-        leave_k_out=lko,
-        leave_k_out_mc_iter=lko_mc_iter,
-        k_new=[0, 1, 2, 5, 10, 20, -lko],
-        # k_new=[-lko],
-        mc_iter=same_k_mc_iter,
-        roc_legend=f"Tr: Healthy + Clin. (L{lko}O) {experiment_flag}",
-        run_extn=f"L{lko}O-{experiment_flag}",
-    )
-    run_with_config(classifier_config, 
-                    [d for d in dataset_configs if d[0] in training_sets + testing_sets])
 
 set_names_pretty = {
     "walch_et_al": "Healthy",
@@ -337,6 +176,7 @@ def timed_run_wrapper(run_fn: Callable, *args, **kwargs):
 
 if __name__ == "__main__":
     import argparse
+    import json
 
     args = argparse.ArgumentParser()
     args.add_argument("--experiment_flag", type=str, default="")
@@ -345,14 +185,6 @@ if __name__ == "__main__":
     experiment_flag = parsed_args.experiment_flag
     json_file = parsed_args.json[0] if parsed_args.json else None
 
-    if json_file:
-        import json
-        with open(json_file, 'r') as jf:
-            json_dict = json.load(jf)
-        timed_run_wrapper(run_from_json, json_dict)
-    else:
-        # timed_run_wrapper(run_standard_loo_trained_healthy_only, experiment_flag=experiment_flag)
-        # timed_run_wrapper(run_standard_loo_trained_healthy_and_clinical, experiment_flag=experiment_flag)
-        # timed_run_wrapper(run_standard_loo_clinical_only, experiment_flag=experiment_flag)
-        timed_run_wrapper(lambda : run_random_l3o_healthy_and_clinical(10, 1, experiment_flag=experiment_flag))
-        # timed_run_wrapper(lambda : old_params_run_random_l3o_healthy_and_clinical(4, 2, experiment_flag=experiment_flag))
+    with open(json_file, 'r') as jf:
+        json_dict = json.load(jf)
+    timed_run_wrapper(run_from_json, json_dict)
