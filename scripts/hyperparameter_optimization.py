@@ -54,7 +54,8 @@ NUM_CLASSES = 4
 CLASS_WEIGHTS = [10.0, 0.2, 1.0, 1.0]
 CLASS_NAMES = ["Wake", "Light", "Deep", "REM"]
 CLASS_INFO = {0: "Wake", 1: "Light", 2: "Deep", 3: "REM"}
-OBJECTIVE_METRIC = "overall_accuracy"
+# OBJECTIVE_METRIC = "overall_accuracy"
+OBJECTIVE_METRIC = "auc"
 MONITOR_METRIC = "val_masked_accuracy"  # Metric to monitor for early stopping
 METRIC_MODE = "max"
 SLEEP_CLASS_TARGET_ACCS = [0.95]
@@ -77,10 +78,10 @@ FILES_TO_DELETE = [
 BYTES_PER_MB = 1024 * 1024
 RUN_ON = "GPU"
 MEMORY_PERCENT_THRESHOLD = 90  # Percent of system memory usage to trigger safety skip
-MAX_MEMORY_GB = 22  # Max GPU memory to allocate in GB
-MAX_PARAMS = 200_000 
-MAX_FEATURES = 85  
-MAX_ATTENTION_DIM = 256
+MAX_MEMORY_GB = 28  # Max GPU memory to allocate in GB
+MAX_PARAMS = 500_000 
+MAX_FEATURES = 170
+MAX_ATTENTION_DIM = 512 # (total features) * (num heads)
 
 HPO_TRIALS_OVERRIDE = os.environ.get('HPO_TRIALS_OVERRIDE')
 if HPO_TRIALS_OVERRIDE:
@@ -445,6 +446,8 @@ def calculate_metrics(model, X_train, y_train, X_test, y_test):
     auc = sklearn.metrics.auc(fpr, tpr)
     roc = {'fpr': fpr, 'tpr': tpr, 'auc': auc}
 
+    metrics_test['auc'] = auc
+
     return metrics_train, metrics_test, roc
 
 
@@ -516,6 +519,8 @@ class HPOClassifier:
             activation=None,
             kernel_regularizer=cls._regularizer(),
         )(pre_output)
+
+        output = keras.layers.MaxPooling1D(pool_size=2, strides=2)(output)
 
         model = keras.Model(inputs=main_input, outputs=output, name=name)
 
@@ -745,7 +750,7 @@ def get_class_accuracy(class_idx, class_name=None):
     def class_accuracy(y_true, y_pred_logits):
         y_pred_prob = tf.nn.softmax(y_pred_logits, axis=-1)
         y_pred_class = tf.argmax(y_pred_prob, axis=-1)
-        mask = tf.not_equal(y_true, -1)
+        mask = tf.greater_equal(y_true, 0)
         mask = tf.cast(mask, tf.float32)
         y_true_class = tf.cast(tf.equal(y_true, class_idx), tf.float32)
         y_pred_class = tf.cast(tf.equal(y_pred_class, class_idx), tf.float32)
@@ -776,7 +781,7 @@ def masked_accuracy(y_true, y_pred_logits):
         y_true = tf.reshape(y_true, tf.shape(y_pred_binary))
 
     # Create mask for valid labels (not -1)
-    mask = tf.not_equal(y_true, -1.0)
+    mask = tf.greater_equal(y_true, 0)
     mask = tf.cast(mask, tf.float32)
 
     # Apply mask
@@ -802,7 +807,7 @@ def masked_focal_loss(y_true, y_pred_logits, num_classes=NUM_CLASSES, focal_gamm
         y_true = tf.cast(y_true, tf.float32)
         y_true = tf.reshape(y_true, tf.shape(y_pred_logits))
         gamma = focal_gamma
-        mask = tf.not_equal(y_true, -1.0)
+        mask = tf.greater_equal(y_true, 0)
         mask = tf.cast(mask, tf.float32)
 
         y_true_clipped = tf.clip_by_value(y_true, 0.0, 1.0)
@@ -835,7 +840,7 @@ def masked_focal_loss(y_true, y_pred_logits, num_classes=NUM_CLASSES, focal_gamm
         y_true_flat = tf.reshape(y_true, [-1])
         y_pred_logits_flat = tf.reshape(y_pred_logits, [-1, num_classes])
 
-        mask = tf.cast(tf.not_equal(y_true_flat, -1), tf.float32)
+        mask = tf.cast(tf.greater_equal(y_true_flat, 0), tf.float32)
         y_true_safe = tf.cast(y_true_flat, tf.int32)
         y_true_safe = tf.clip_by_value(y_true_safe, 0, num_classes - 1)
 
