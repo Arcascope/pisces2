@@ -1937,3 +1937,174 @@ def plot_data_alignment_comparison(
         plt.show()
     if save_fig:
         plt.savefig(f"{fig_save_location}/subject_{subject_id}_alignment_comparison.png", dpi=350)
+
+def plot_hyperparameter_pareto_selection(
+        trial_results: pd.DataFrame,
+        pareto_mask: np.ndarray,
+        best_trial_index: int,
+        columns_to_plot: list[str],
+        save_path: str | Path | None = None,
+        axis_label_fontsize: int = 18,
+        axis_tick_fontsize: int = 16,
+):
+    """
+    Create a pairwise scatter plot matrix of accuracy metrics, highlighting 
+    the Pareto front and the selected best trial.
+    
+    Parameters:
+    -----------
+    trial_results : pd.DataFrame
+        DataFrame containing all trial results with accuracy columns
+    pareto_mask : np.ndarray
+        Boolean mask indicating which trials are on the Pareto front
+    best_trial_index : int
+        Index of the selected best trial to highlight
+    columns_to_plot : list[str]
+        List of column names to plot (e.g., accuracy metrics)
+    save_path : str | Path | None
+        Path to save the figure, if None will show the plot
+    """
+    n_metrics = len(columns_to_plot)
+    
+    # Create larger figure with more spacing
+    fig, axes = plt.subplots(n_metrics, n_metrics, figsize=(16, 16))
+    
+    # Adjust spacing between subplots
+    plt.subplots_adjust(hspace=0.3, wspace=0.3)
+    
+    # Create color mapping based on AUC if available
+    if 'auc' in trial_results.columns:
+        colors = trial_results['auc'].values
+        colormap = 'winter'  # Changed from 'viridis'
+    else:
+        colors = 'lightblue'
+        colormap = None
+    
+    # Create shorter labels for better readability
+    short_labels = [col.replace('_accuracy', '') for col in columns_to_plot]
+    
+    for i in range(n_metrics):
+        for j in range(n_metrics):
+            ax = axes[i, j]
+            
+            if i == j:
+                # Diagonal: histogram of the metric
+                ax.hist(trial_results[columns_to_plot[i]], bins=20, alpha=0.7, color='lightblue')
+                ax.set_xlabel(short_labels[i], fontsize=axis_label_fontsize)
+                ax.set_ylabel('Count', fontsize=axis_label_fontsize)
+                
+                # Add vertical line for best trial
+                best_value = trial_results.loc[best_trial_index, columns_to_plot[i]]
+                ax.axvline(best_value, color='red', linestyle='--', linewidth=1)
+                ax.tick_params(labelsize=axis_tick_fontsize)
+
+                
+            elif i > j:  # Lower triangle only
+                # Off-diagonal: scatter plot
+                x_col = columns_to_plot[j]
+                y_col = columns_to_plot[i]
+                
+                # Plot all trials
+                scatter = ax.scatter(
+                    trial_results[x_col], 
+                    trial_results[y_col], 
+                    c=colors, 
+                    cmap=colormap, 
+                    alpha=0.6, 
+                    s=25,
+                    label='All Trials' if i == n_metrics-1 and j == 0 else ""
+                )
+                
+                # Highlight Pareto front trials
+                pareto_trials = trial_results[pareto_mask]
+                pareto_scatter = ax.scatter(
+                    pareto_trials[x_col], 
+                    pareto_trials[y_col], 
+                    facecolors='none', 
+                    edgecolors='gray', 
+                    s=50, 
+                    linewidths=1.5,
+                    alpha=0.75,
+                    label='Pareto Front' if i == n_metrics-1 and j == 0 else ""
+                )
+                
+                # Highlight the selected best trial
+                best_x = trial_results.loc[best_trial_index, x_col]
+                best_y = trial_results.loc[best_trial_index, y_col]
+                best_scatter = ax.scatter(
+                    best_x, 
+                    best_y, 
+                    color='red', 
+                    s=80, 
+                    marker='*', 
+                    edgecolors='black', 
+                    linewidths=1,
+                    zorder=5,
+                    label='Best Trial' if i == n_metrics-1 and j == 0 else ""
+                )
+                
+                # Add crosshairs for the best trial
+                ax.axvline(best_x, color='red', linestyle='--', alpha=0.7, linewidth=1)
+                ax.axhline(best_y, color='red', linestyle='--', alpha=0.7, linewidth=1)
+                
+                ax.set_xlabel(short_labels[j], fontsize=axis_label_fontsize)
+                ax.set_ylabel(short_labels[i], fontsize=axis_label_fontsize)
+                ax.grid(True, alpha=0.3)
+                
+                # Improve tick formatting
+                ax.tick_params(labelsize=axis_tick_fontsize)
+                
+            else:  # Upper triangle - hide these
+                ax.set_visible(False)
+    
+    # Create legend in the upper right corner
+    # Use one of the empty upper triangle spaces for the legend
+    legend_ax = axes[0, -1]  # Top-right corner
+    legend_ax.set_visible(True)
+    legend_ax.set_xlim(0, 1)
+    legend_ax.set_ylim(0, 1)
+    legend_ax.axis('off')
+    
+    # Create dummy scatter plots for legend
+    legend_elements = [
+        plt.scatter([], [], c='lightblue', s=25, alpha=0.6, label='All Trials'),
+        plt.scatter([], [], facecolors='none', edgecolors='gray', s=50, 
+                   linewidths=1.5, alpha=0.75, label='Pareto Front'),
+        plt.scatter([], [], color='red', s=80, marker='*', edgecolors='black', 
+                   linewidths=1, label='Best Trial')
+    ]
+    
+    legend_ax.legend(handles=legend_elements, loc='center', fontsize=axis_tick_fontsize,
+                    frameon=True, fancybox=True, shadow=True)
+    
+    # Add a colorbar if using AUC coloring
+    if 'auc' in trial_results.columns and colormap:
+        # Find a scatter plot to use for colorbar
+        scatter_ax = None
+        for i in range(n_metrics):
+            for j in range(n_metrics):
+                if i > j:
+                    scatter_ax = axes[i, j]
+                    break
+            if scatter_ax:
+                break
+        
+        if scatter_ax:
+            # Create colorbar on the right side of the figure
+            cbar = fig.colorbar(
+                scatter, ax=axes.ravel().tolist(), 
+                shrink=0.6, aspect=30, pad=0.02, 
+                location='right', fraction=0.03,
+            )
+            cbar.set_label('AUC', rotation=270, labelpad=20, fontsize=axis_label_fontsize)
+            cbar.ax.tick_params(labelsize=axis_tick_fontsize)
+    
+    plt.tight_layout(rect=[0, 0, 1, 0.93])
+    
+    if save_path:
+        plt.savefig(save_path, dpi=300, bbox_inches="tight", facecolor='white')
+        plt.close()
+    else:
+        plt.show()
+    
+    return fig, axes
