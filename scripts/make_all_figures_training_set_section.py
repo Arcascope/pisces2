@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Tuple
 from matplotlib.colors import LinearSegmentedColormap
+import matplotlib.colors as mcolors
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -282,9 +283,8 @@ def plot_tst_bland_altman(
 
 def plot_roc_curves(
     roc_curves,
-    legend_pretty_names: Callable[[str], str],
-    legend_color_map: Dict[str, str],
-    legend_style_map: Dict[str, str],
+    legend_color_map: Callable[[str], str],
+    legend_style_map: Callable[[str], str],
     axis: plt.Axes,
     mean_curves_only: bool = False,
     add_ci_shading: bool = True,
@@ -298,12 +298,10 @@ def plot_roc_curves(
     -----------
     roc_curves : dict
         Dictionary with test keys as keys and dict with 'fpr', 'tpr', 'thresholds', 'legend_key' as values.
-    dataset_color_map : dict, optional
-        Dictionary mapping dataset names to colors. If provided, overrides gradient coloring.
-    figsize : tuple
-        Figure size (width, height)
-    title : str
-        Plot title
+    legend_color_map : Callable[[str], str]
+        Function mapping dataset names to colors.
+    legend_style_map : Callable[[str], str]
+        Function mapping dataset names to line styles.
     axis : plt.Axes, optional
         Matplotlib axis to plot on. If None, a new figure and axis are created.
     mean_curves_only : bool
@@ -328,23 +326,9 @@ def plot_roc_curves(
         if "test_dataset" in roc_data:
             roc_data["legend_key"] = roc_data["test_dataset"]
         dataset = roc_data.get("legend_key", "unknown")
-        dataset = legend_pretty_names(dataset)
         if dataset not in dataset_curves:
             dataset_curves[dataset] = {}
         dataset_curves[dataset][test_key] = roc_data
-
-    # Use provided color map or build a gradient color map
-    # If user provides a color map, use it directly
-    # Convert hex strings to RGBA if needed
-    def to_rgba(color):
-        import matplotlib.colors as mcolors
-
-        return mcolors.to_rgba(color)
-
-    legend_color_map = {k: to_rgba(v) for k, v in legend_color_map.items()}
-    dataset_colors = [
-        legend_color_map.get(ds, "#333333") for ds in dataset_curves.keys()
-    ]
 
     # Common threshold points for interpolation (for averaging)
     # _prs = _tprs or _fprs depending on average_axis
@@ -362,7 +346,7 @@ def plot_roc_curves(
     # Process each dataset
     for dataset_idx, (dataset, curves) in enumerate(data_set_curve_list):
         n_curves = len(curves)
-        dataset_color = legend_color_map.get(dataset, "#333333")
+        dataset_color = mcolors.to_rgba(legend_color_map(dataset))
         interpolated_prs = np.zeros((n_curves, common_pr.shape[0]))
         interpolated_thresholds = np.zeros((n_curves, common_pr.shape[0]))
         training_thresholds = np.full(n_curves, np.nan)
@@ -426,7 +410,7 @@ def plot_roc_curves(
                 mean_y,
                 color=dataset_color,
                 linewidth=3,
-                ls=legend_style_map.get(dataset, "-"),
+                ls=legend_style_map(dataset),
                 label=f"{dataset} AUC CI: ({mean_auc-ci:3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
             )
             colors_used.append(dataset_color)
@@ -462,8 +446,6 @@ def plot_roc_curves(
     ax.set_xlabel("Wake scored as NREM or REM (False Positive Rate)")
     ax.set_ylabel("Sleep scored as Sleep (True Positive Rate)")
 
-    # Changed: Position legend outside the plot on the right side
-    # ax.legend(bbox_to_anchor=(0., 1.02, 1, .102), loc='lower left', mode='expand')
     ax.legend(loc="lower right")
 
     # ax.grid(True, alpha=0.3)
@@ -474,39 +456,39 @@ def plot_roc_curves(
     # plt.subplots_adjust(right=0.75)  # Plot area ends at 75% of figure width, leaving 25% for legend
     # plt.tight_layout(rect=[0, 0, 0.75, 1])  # Tight layout only applies to the plot area (left 75%)
 
-    fig2, ax2 = plt.subplots(figsize=(10, 8))
-    auc_diffs = np.diff(mean_prs, axis=0)
-    auc_deltas = scipy.integrate.trapezoid(
-        auc_diffs, common_pr, axis=1
-    )  # Calculate AUC delta
-    curve_keys = list(map(lambda s: s.split(" ")[0], dataset_curves.keys()))
-    for i in range(auc_diffs.shape[0]):
-        dataset_color = dataset_colors[(i + 1) % len(dataset_colors)]
-        auc_diffs_pos = np.clip(auc_diffs[i], 0, None)
-        auc_area_pos = scipy.integrate.trapezoid(auc_diffs_pos, common_pr)
-        auc_diffs_neg = np.clip(auc_diffs[i], None, 0)
-        auc_area_neg = -scipy.integrate.trapezoid(auc_diffs_neg, common_pr)
-        ax2.fill_between(
-            common_pr,
-            auc_diffs_pos,
-            color="green",
-            alpha=0.15,
-        )
-        ax2.fill_between(
-            common_pr,
-            auc_diffs_neg,
-            color="red",
-            alpha=0.15,
-        )
-        ax2.plot(
-            common_pr,
-            auc_diffs[i],
-            c=dataset_color,
-            alpha=0.7,
-            label=f"{curve_keys[i]}->{curve_keys[i+1]}: {auc_deltas[i]:.4f} = ({auc_area_pos:.4f} - {auc_area_neg:.4f})",
-        )
-        ax2.legend()
-        fig2.show()
+    # fig2, ax2 = plt.subplots(figsize=(10, 8))
+    # auc_diffs = np.diff(mean_prs, axis=0)
+    # auc_deltas = scipy.integrate.trapezoid(
+    #     auc_diffs, common_pr, axis=1
+    # )  # Calculate AUC delta
+    # curve_keys = list(map(lambda s: s.split(" ")[0], dataset_curves.keys()))
+    # for i in range(auc_diffs.shape[0]):
+    #     dataset_color = dataset_colors[(i + 1) % len(dataset_colors)]
+    #     auc_diffs_pos = np.clip(auc_diffs[i], 0, None)
+    #     auc_area_pos = scipy.integrate.trapezoid(auc_diffs_pos, common_pr)
+    #     auc_diffs_neg = np.clip(auc_diffs[i], None, 0)
+    #     auc_area_neg = -scipy.integrate.trapezoid(auc_diffs_neg, common_pr)
+    #     ax2.fill_between(
+    #         common_pr,
+    #         auc_diffs_pos,
+    #         color="green",
+    #         alpha=0.15,
+    #     )
+    #     ax2.fill_between(
+    #         common_pr,
+    #         auc_diffs_neg,
+    #         color="red",
+    #         alpha=0.15,
+    #     )
+    #     ax2.plot(
+    #         common_pr,
+    #         auc_diffs[i],
+    #         c=dataset_color,
+    #         alpha=0.7,
+    #         label=f"{curve_keys[i]}->{curve_keys[i+1]}: {auc_deltas[i]:.4f} = ({auc_area_pos:.4f} - {auc_area_neg:.4f})",
+    #     )
+    #     ax2.legend()
+    #     fig2.show()
 
     return fig, ax
 
@@ -609,27 +591,27 @@ def make_plot_pretty(ax, fontsize_labels=16, fontsize_ticks=14):
 
     return ax
 
+# Okabe-Ito colorblind-friendly palette
+CB_COLORS = [
+    "#E69F00",  # orange
+    "#56B4E9",  # sky blue
+    "#009E73",  # bluish green
+    "#F0E442",  # yellow
+    "#0072B2",  # blue
+    "#D55E00",  # vermilion
+    "#CC79A7",  # reddish purple
+    "#000000",  # black
+]
 
 def set_colorblind_friendly_colors():
     """
     Set a colorblind-friendly color palette for the current matplotlib session.
     This uses a variant of the Okabe-Ito colorblind-friendly palette.
     """
-    # Okabe-Ito colorblind-friendly palette
-    colors = [
-        "#E69F00",  # orange
-        "#56B4E9",  # sky blue
-        "#009E73",  # bluish green
-        "#F0E442",  # yellow
-        "#0072B2",  # blue
-        "#D55E00",  # vermilion
-        "#CC79A7",  # reddish purple
-        "#000000",  # black
-    ]
 
-    plt.rcParams["axes.prop_cycle"] = cycler("color", colors)
+    plt.rcParams["axes.prop_cycle"] = cycler("color", CB_COLORS)
 
-    return colors
+    return CB_COLORS 
 
 
 def save_figure(fig, filename, dpi=300):
@@ -742,8 +724,52 @@ def create_multipart_figure(
 
     return canvas
 
+def set_order_mapper(s: str):
+    if "Healthy" in s and "+" not in s:
+        return 0
+    elif "Clinical" in s and "+" not in s:
+        return 1
+    elif "+" in s:
+        return 2
+    elif "DREAMT" in s:
+        return 6
+    else:
+        return 99
 
-def make_figure_1(loo_extn: str, use_l3o: bool = False):
+def boxen_color_mapper(s: str):
+    set_order = set_order_mapper(s)
+    if set_order < len(CB_COLORS):
+        return CB_COLORS[set_order]
+    else:
+        return "#333333"
+
+HUE_COL = TRAINING_SET_COL
+
+def make_boxen_colors(df_bundle: CSVBundle) -> Dict[str, str]:
+    # apply color based on the training set
+    boxen_colors = {
+        key: boxen_color_mapper(key) for key in np.unique(df_bundle.loo[HUE_COL])
+    }
+
+    return boxen_colors
+
+def roc_color_mapper(s: str):
+    # want "Tr: Healthy" to match the color for "Healthy" from boxen_color_mapper
+    import re
+    # Match "Tr: <dataset>" or "Tr: <dataset> + <dataset>"
+    match = re.search(r"Tr: ((\w+)(?: ?\+ ?(\w+))?)", s)
+    if match:
+        return boxen_color_mapper(match.group(1))
+    return boxen_color_mapper(s)
+
+def roc_style_mapper(s: str):
+    if "Healthy" in s:
+        return ":"
+    else:
+        return "-"
+
+
+def make_figure_1(loo_extn: str, use_l3o: bool = False, roc_average: str = "mean", roc_average_axis: str = "y"):
     loo_wake = "loo-wake"
     loo_sleep = "loo-sleep"
     loo_roc = "loo-roc"
@@ -758,38 +784,8 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False):
     df_bundle = enrich_csvs(df_bundle)
     roc_data = load_rocs()
 
-    def set_order_mapper(s: str):
-        if "Healthy" in s and "+" not in s:
-            return 0
-        elif "Clinical" in s and "+" not in s:
-            return 1
-        elif "+" in s:
-            return 2
-        elif "DREAMT" in s:
-            return 6
-        else:
-            return 99
-    
-    def boxen_color_mapper(s: str):
-        set_order = set_order_mapper(s)
-        if set_order < len(cb_colors):
-            return cb_colors[set_order]
-        else:
-            return "#333333"
-    def roc_color_mapper(s: str):
-        # want "Tr: Healthy" to match the color for "Healthy" from boxen_color_mapper
-        import re
-        # Match "Tr: <dataset>" or "Tr: <dataset> + <dataset>"
-        match = re.search(r"Tr: ((\w+)(?: ?\+ ?(\w+))?)", s)
-        if match:
-            return boxen_color_mapper(match.group(1))
-        return boxen_color_mapper(s)
-    
-    HUE_COL = TRAINING_SET_COL
-    boxen_colors = {
-        key: boxen_color_mapper(key) for key in np.unique(df_bundle.loo[HUE_COL])
-    }
     boxen_x = sorted(df_bundle.loo[HUE_COL].unique(), key=set_order_mapper)
+    boxen_colors = make_boxen_colors(df_bundle)
     colors_sorted = [boxen_colors[k] for k in boxen_x]
     mosaic = [[loo_wake, loo_sleep], [loo_diagnosis, loo_roc]]
     if use_l3o:
@@ -819,6 +815,7 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False):
         **box_kws,
     )
     ax[loo_wake].set_ylabel(WAKE_ACC_COL)
+    ax[loo_wake].set_ylim(0, 1.0)
 
     # Add text below each boxen indicating the median value to 3 decimals
     # Get unique combinations for positioning
@@ -849,10 +846,9 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False):
         ax=ax[loo_sleep],
         **box_kws,
     )
-    # ax[loo_sleep].axhline(y=0.95, ls=":", c="black")
-    ax[loo_sleep].set_ylim(0, 1)
+    ax[loo_sleep].set_ylim(0.7, 1.0)
     # MARK: loo vs diagnosis
-    just_clinicals = df_bundle.loo  # [df_bundle.loo['test_dataset'] == "hf_raw"]
+    just_clinicals = df_bundle.loo.copy()
     ndiag_str = "Healthy"
     sns.boxenplot(
         data=just_clinicals.fillna(value=ndiag_str),
@@ -863,7 +859,7 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False):
         order=[ndiag_str, "Mild", "Moderate", "Severe"],
         **box_kws,
     )
-    ax[loo_diagnosis].set_ylim(0, 1)
+    ax[loo_diagnosis].set_ylim(0, 1.0)
 
     # Add text below each boxen indicating the median value to 3 decimals
     osa_order = [ndiag_str, "Mild", "Moderate", "Severe"]
@@ -885,29 +881,16 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False):
                     ha="center", va="bottom", fontsize=10
                 )
 
-    roc_colors = {
-        key: roc_color_mapper(key) for key in np.unique(df_bundle.loo["roc_legend_key"])
-    }
-    roc_styles = ["-", ":"]
-    # apply style based on if clinical was included
-    roc_styles = {
-        key: roc_styles[int("Test: Healthy" in key)]
-        for i, key in enumerate(np.unique(df_bundle.loo["roc_legend_key"]))
-    }
-
-
-
+    # MARK: loo roc
     plot_roc_curves(
         roc_curves=roc_data,
         axis=ax[loo_roc],
-        legend_pretty_names=lambda s: s,
-        legend_color_map=roc_colors,
-        legend_style_map=roc_styles,
+        legend_color_map=roc_color_mapper,
+        legend_style_map=roc_style_mapper,
         mean_curves_only=True,
         add_ci_shading=False,
-        # average="median",
-        average="mean",
-        average_axis="y",
+        average=roc_average,
+        average_axis=roc_average_axis,
     )
 
     ax[loo_sleep].set_ylabel("Sleep Accuracy")
@@ -941,7 +924,7 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False):
             ax=ax[l3o_wake],
             palette=gradient_colors,
         )
-        ax[l3o_wake].set_ylim(0, 1)
+        ax[l3o_wake].set_ylim(0, 1.0)
         ax[l3o_wake].set_xlabel("Number of Clinical Subjects Added to Training Set")
         ax[l3o_wake].set_ylabel("Wake Accuracy")
 
