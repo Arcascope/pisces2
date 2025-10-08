@@ -89,3 +89,5 @@ PSG_MAPPING_WNR = {
 }
 SLEEP_CLASS_LABEL = 1  # The class label for sleep in the dataset
 WAKE_CLASS_LABEL = 0  # The class label for wake in the dataset
+
+MINUTES_TO_SECONDS = 60

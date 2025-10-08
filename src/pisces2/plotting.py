@@ -16,8 +16,10 @@ from .constants import *
 import matplotlib.pyplot as plt
 from cycler import cycler
 from collections import defaultdict
-from .data_sets import rescale_spectrogram
-from matplotlib.colors import LinearSegmentedColormap  # NEW
+from typing import List
+from matplotlib.patches import Patch
+from .data_sets import rescale_spectrogram, MotionExtraction
+from matplotlib.colors import LinearSegmentedColormap
 
 # Set ggplot2 style and colorblind-friendly palette
 # plt.style.use("ggplot")
@@ -1750,3 +1752,188 @@ def plot_performance_histograms_complete(all_metrics, num_classes, class_names, 
         plt.close()
     else:
         plt.show()
+
+
+def plot_data_alignment(
+    subject_id: str,
+    accelerometer_data: pd.DataFrame,
+    psg_data: pd.DataFrame,
+    binary_activity: List[int],
+    original_overlap: float,
+    best_shift_seconds: float,
+    time_shift_seconds: List[float],
+    overlaps: List[float],
+    best_overlap: float,
+    fig_save_dir: str,
+    n_plots=5,
+    wake_class_label='W',
+    needs_mapping=False,
+):
+    unique_psg = psg_data[PSG_COL].unique()
+    if needs_mapping:
+        mapping = {label: idx for idx, label in enumerate(unique_psg)}
+        psg_data[f'{PSG_COL}_numeric'] = psg_data[PSG_COL].apply(lambda x: mapping[x] if x in mapping else np.nan)
+    else:
+        psg_data[f'{PSG_COL}_numeric'] = psg_data[PSG_COL]
+    min_x = best_shift_seconds - 500
+    max_x = accelerometer_data[TIMESTAMP_COL].max() + best_shift_seconds + 500
+
+    plt.style.use("default")
+    fig, axs = plt.subplots(n_plots, 1, figsize=(25, n_plots * 3), sharex=False)
+    # make all tick and label sizes larger
+    for ax in axs:
+        ax.tick_params(axis='both', which='major', labelsize=16)
+        ax.tick_params(axis='both', which='minor', labelsize=14)
+        ax.xaxis.label.set_size(18)
+        ax.yaxis.label.set_size(18)
+        ax.title.set_size(18)
+
+
+    axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[X_COL], label='X')
+    axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[Y_COL], label='Y')
+    axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[Z_COL], label='Z')
+    axs[0].set_title(f'Accelerometer Data for Subject {subject_id}', fontsize=18)
+    axs[0].set_ylabel('Acceleration')
+    axs[0].set_xlim(min_x, max_x)
+    axs[0].legend()
+    axs[0].grid()
+
+    # Wake periods
+    wake_mask = psg_data[PSG_COL] == wake_class_label
+    wake_starts = psg_data[TIMESTAMP_COL][wake_mask & (~wake_mask.shift(1, fill_value=False))]
+    wake_ends = psg_data[TIMESTAMP_COL][wake_mask & (~wake_mask.shift(-1, fill_value=False))]
+    for i in [0, 2, 4]:
+        for start, end in zip(wake_starts, wake_ends):
+            axs[i].axvspan(start, end, color='grey', alpha=0.3)
+        wake_patch = Patch(color='grey', alpha=0.3, label='Wake Periods')
+        axs[i].legend(handles=[wake_patch] + axs[i].get_legend_handles_labels()[0], loc='upper right')
+
+
+    axs[1].plot(psg_data[TIMESTAMP_COL], psg_data[f'{PSG_COL}_numeric'], color='orange')
+    axs[1].set_title(f'PSG Data for Subject {subject_id}', fontsize=18)
+    axs[1].set_ylabel('PSG Stage')
+    axs[1].set_xlabel('Time')
+    axs[1].set_ylim(-0.5, len(unique_psg) + 0.5)
+    axs[1].set_yticks(range(len(unique_psg)))
+    axs[1].set_yticklabels(unique_psg)
+    axs[1].set_xlim(min_x, max_x)
+    axs[1].grid()
+    print("finished plotting PSG")
+
+    # Activity proxy
+    axs[2].plot(accelerometer_data[TIMESTAMP_COL], binary_activity, color='green')
+    axs[2].set_title(f'Activity for Subject {subject_id} - Overlap with Wake: {original_overlap:.2f}',
+                     fontsize=18)
+    axs[2].set_ylabel('Activity')
+    axs[2].set_xlabel('Time')
+    axs[2].set_xlim(min_x, max_x)
+    axs[2].grid()
+    print("finished plotting activity")
+
+    axs[3].plot(time_shift_seconds, overlaps, marker='o')
+    axs[3].set_title(f'Overlap between Activity and Wake vs. Time Shift for Subject {subject_id}',
+                     fontsize=18)
+    axs[3].set_xlabel('Activity time shift (seconds)')
+    axs[3].set_ylabel('Overlap')
+    axs[3].axvline(best_shift_seconds, color='red', linestyle='--', label='Selected Shift')
+    axs[3].legend()
+    axs[3].grid()
+    print("finished plotting overlap vs shift")
+
+    axs[4].plot(accelerometer_data[TIMESTAMP_COL] + best_shift_seconds, binary_activity, color='purple', label='Shifted Activity')
+    axs[4].set_title(f'Best Alignment for Subject {subject_id} - Shift: {best_shift_seconds} seconds - Overlap: {best_overlap:.2f}',
+                     fontsize=18)
+    axs[4].set_ylabel('Binary Indicator')
+    axs[4].set_xlabel('Time')
+    axs[4].legend()
+    axs[4].set_xlim(min_x, max_x)
+    axs[4].grid()
+
+    print(f"Saving alignment figure for subject {subject_id} to {fig_save_dir}")
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(fig_save_dir, f'{subject_id}_accel_psg.png'))
+    plt.close()
+
+
+def get_wake_periods(y_true, output_time):
+    wake_mask = np.array(y_true) == WAKE_CLASS_LABEL
+    wake_mask = wake_mask.astype(bool)
+    # Find transitions: start when wake_mask goes from False to True, end when True to False
+    wake_starts_idx = np.where(np.diff(wake_mask.astype(int)) == 1)[0] + 1
+    wake_ends_idx = np.where(np.diff(wake_mask.astype(int)) == -1)[0] + 1
+    # If wake starts at the beginning
+    if wake_mask[0]:
+        wake_starts_idx = np.insert(wake_starts_idx, 0, 0)
+    # If wake ends at the last element
+    if wake_mask[-1]:
+        wake_ends_idx = np.append(wake_ends_idx, len(wake_mask) - 1)
+    # Ensure indices are within bounds
+    wake_starts_idx = wake_starts_idx[wake_starts_idx < len(output_time)]
+    wake_ends_idx = wake_ends_idx[wake_ends_idx < len(output_time)]
+    wake_starts = output_time[wake_starts_idx]
+    wake_ends = output_time[wake_ends_idx]
+    return wake_starts, wake_ends
+
+
+def plot_data_alignment_comparison(
+        input_time_original,
+        freq_sum_original,
+        output_time_original,
+        y_true_original,
+        input_time_aligned,
+        freq_sum_aligned,
+        output_time_aligned,
+        y_true_aligned,
+        binary_activity_original_time,
+        binary_activity_original,
+        binary_activity_aligned_time,
+        binary_activity_aligned,
+        subject_id: str,
+        best_shift_seconds: float,
+        fig_save_location: str,
+        show_fig: bool = False,
+        save_fig: bool = True
+):
+
+    plt.style.use("default")
+    n_plots = 2
+    fig, axs = plt.subplots(n_plots, 1, figsize=(25, n_plots * 5), sharex=True)
+
+    for ax in axs:
+        ax.tick_params(axis='both', which='major', labelsize=16)
+        ax.tick_params(axis='both', which='minor', labelsize=14)
+        ax.xaxis.label.set_size(18)
+        ax.yaxis.label.set_size(18)
+        ax.title.set_size(18)
+
+    # Original plot
+    axs[0].plot(input_time_original, freq_sum_original, label='Original Freq sum', color='blue')
+    axs[0].step(binary_activity_original_time, binary_activity_original * np.max(freq_sum_original), label='Original Activity', where='post', color='tab:red', alpha=0.5)
+    wake_starts, wake_ends = get_wake_periods(y_true_original, output_time_original)
+    for start, end in zip(wake_starts, wake_ends):
+        axs[0].axvspan(start, end, color='grey', alpha=0.3)
+    wake_patch = Patch(color='grey', alpha=0.3, label='Wake Periods')
+    axs[0].legend(handles=[wake_patch] + axs[0].get_legend_handles_labels()[0], loc='upper right')
+    axs[0].set_title(f'Original Data for Subject {subject_id}', fontsize=18)
+    axs[0].set_ylabel('Frequency Sum')
+    axs[0].set_xlabel('Time (hours)')
+
+    # Aligned plot
+    axs[1].plot(input_time_aligned, freq_sum_aligned, label='Aligned Freq sum', color='blue')
+    axs[1].step(binary_activity_aligned_time, binary_activity_aligned * np.max(freq_sum_aligned), label='Aligned Activity', where='post', color='tab:red', alpha=0.5)
+    wake_starts, wake_ends = get_wake_periods(y_true_aligned, output_time_aligned)
+    for start, end in zip(wake_starts, wake_ends):
+        axs[1].axvspan(start, end, color='grey', alpha=0.3)
+    wake_patch = Patch(color='grey', alpha=0.3, label='Wake Periods')
+    axs[1].legend(handles=[wake_patch] + axs[1].get_legend_handles_labels()[0], loc='upper right')
+    axs[1].set_title(f'Aligned Data for Subject {subject_id}, shift: {best_shift_seconds} seconds', fontsize=18)
+    axs[1].set_ylabel('Frequency Sum')
+    axs[1].set_xlabel('Time (hours)')
+
+    plt.tight_layout()
+
+    if show_fig:
+        plt.show()
+    if save_fig:
+        plt.savefig(f"{fig_save_location}/subject_{subject_id}_alignment_comparison.png", dpi=350)
