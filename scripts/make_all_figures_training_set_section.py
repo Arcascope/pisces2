@@ -763,7 +763,7 @@ def roc_color_mapper(s: str):
     return boxen_color_mapper(s)
 
 def roc_style_mapper(s: str):
-    if "Healthy" in s:
+    if "Test: Healthy" in s:
         return ":"
     else:
         return "-"
