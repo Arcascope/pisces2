@@ -32,21 +32,6 @@ import pisces2.plotting as plotting
 import pisces2.utils as putils
 from pisces2.constants import END_HZ, TIMESTAMP_COL
 
-# configuration
-KERNEL_WIDTH = 15 * 4 + 1  # 15 minutes, 0.25 minutes per step
-BASE_FILTERS = 8  # Base number of filters for Conv1D layers
-BASE_DILATION = 3  # Base dilation rate for Conv1D layers
-NUM_HEADS = 6  # number of attention heads
-DILATION_MULTIPLIER = 2
-FILTERS_MULTIPLIER = 2
-# if this is True, class weights are overwritten below with empirically determined values.
-BALANCE_WEIGHTS = False
-ALPHA_TUNING = False
-NUM_CLASSES = 2
-
-MAX_INPUT_LEN = 2048
-
-
 # Global configuration
 WAKE_CLASS = 0
 SLEEP_CLASS = 1 - WAKE_CLASS
@@ -54,41 +39,50 @@ SLEEP_CLASS = 1 - WAKE_CLASS
 # 2 for binary (wake+sleep probs),
 # 3 for wake-NREM-REM,
 # 4 for full stages
-CLASS_NAMES = {
-    4: ["Wake", "Light", "Deep", "REM"],
-    3: ["Wake", "NREM", "REM"],
-    2: ["Wake", "Sleep"],
-    1: ["Wake", "Sleep"],  # Still binary, but only sleep output
-}[NUM_CLASSES]
+def get_class_names(num_classes: int) -> List[str]:
+    return {
+        4: ["Wake", "Light", "Deep", "REM"],
+        3: ["Wake", "NREM", "REM"],
+        2: ["Wake", "Sleep"],
+        1: ["Wake", "Sleep"],  # Still binary, but only sleep output
+    }[num_classes]
 
-CLASS_INFO = {
-    4: {
-        0: "Wake",
-        1: "Light",
-        2: "Deep",
-        3: "REM",
-    },
-    3: {
-        0: "Wake",
-        1: "NREM",
-        2: "REM",
-    },
-    2: {
-        0: "Wake",
-        1: "Sleep",
-    },
-    1: {
-        0: "Wake",
-        1: "Sleep",
-    },
-}[NUM_CLASSES]
+def get_class_name(index: int, num_classes: int) -> List[str]:
+    return get_class_names(num_classes)[index]
 
-# [wake_weight, ...sleep_weight(s)]
-wake_bias_weights = [10.0] + [1.0] * max(NUM_CLASSES - 1, 1)
-CLASS_WEIGHTS = {
-    4: [10.0, 0.2, 1.0, 1.0],
-    3: [10.0, 0.2, 1.0],
-}.get(NUM_CLASSES, wake_bias_weights)
+
+def get_class_info(num_classes: int) -> Dict[int, str]:
+    return {
+        4: {
+            0: "Wake",
+            1: "Light",
+            2: "Deep",
+            3: "REM",
+        },
+        3: {
+            0: "Wake",
+            1: "NREM",
+            2: "REM",
+        },
+        2: {
+            0: "Wake",
+            1: "Sleep",
+        },
+        1: {
+            0: "Wake",
+            1: "Sleep",
+        },
+    }[num_classes]
+
+def get_class_weights(num_classes: int) -> List[float]:
+    # [wake_weight, ...sleep_weight(s)]
+    wake_bias_weights = [10.0] + [1.0] * max(num_classes - 1, 1)
+    class_weights = {
+        4: [10.0, 0.2, 1.0, 1.0],
+        3: [10.0, 0.2, 1.0],
+    }.get(num_classes, wake_bias_weights)
+
+    return class_weights
 
 # When N_CLASSES <= 2 and sleep class == 1, [0.95] equiv. to WASA95
 SLEEP_CLASS_TARGET_ACCS = [0.95]
@@ -620,7 +614,7 @@ class SleepClassifier(plearn.LOOClassifier):
         y_train_pred, y_train_proba, metrics_train = plearn.evaluate_predictions(
             y_test=y_train_from_test_set,
             y_pred=y_train_pred_proba,
-            class_info=CLASS_INFO,
+            class_info=get_class_info(self.config.num_classes),
             sleep_threshold=thresholds[0],
             sleep_class_label=SLEEP_CLASS,
             wake_class_label=WAKE_CLASS,
@@ -642,7 +636,7 @@ class SleepClassifier(plearn.LOOClassifier):
         y_pred_class, y_pred_prob, metrics = plearn.evaluate_predictions(
             y_test=y_test,
             y_pred=y_test_proba,
-            class_info=CLASS_INFO,
+            class_info=get_class_info(self.config.num_classes),
             sleep_threshold=thresholds[0],
             sleep_class_label=SLEEP_CLASS,
             wake_class_label=WAKE_CLASS,
@@ -931,8 +925,8 @@ class SleepClassifier(plearn.LOOClassifier):
             probs = tf.nn.softmax(final_logits, axis=-1).numpy()
             ax.stackplot(
                 np.arange(final_logits.shape[0]),
-                *[probs[:, i] for i, class_name in enumerate(CLASS_NAMES)],
-                labels=CLASS_NAMES,
+                *[probs[:, i] for i in range(self.config.num_classes)],
+                labels=get_class_names(self.config.num_classes),
             )
 
         # Plot ground truth
@@ -1107,7 +1101,7 @@ class SleepClassifier(plearn.LOOClassifier):
             for idx in range(self.config.num_classes):
                 training_metrics.append(
                     plearn.MaskedMetrics.get_class_accuracy(
-                        idx, class_name=CLASS_NAMES[idx]
+                        idx, class_name=get_class_name(idx, self.config.num_classes)
                     )
                 )
 
@@ -1259,7 +1253,7 @@ class SleepClassifier(plearn.LOOClassifier):
                             true_psg=y_test,
                             y_pred_class=y_pred_class,
                             num_classes=self.config.num_classes,
-                            class_names=CLASS_NAMES,
+                            class_names=get_class_names(self.config.num_classes),
                             save_path=plot_save_path,
                             dataset_name=test_dataset,
                         )
@@ -1364,7 +1358,7 @@ class SleepClassifier(plearn.LOOClassifier):
             for idx in range(self.config.num_classes):
                 training_metrics.append(
                     plearn.MaskedMetrics.get_class_accuracy(
-                        idx, class_name=CLASS_NAMES[idx]
+                        idx, class_name=get_class_name(idx, self.config.num_classes)
                     )
                 )
         # MARK: MC loop
