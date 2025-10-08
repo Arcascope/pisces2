@@ -630,7 +630,6 @@ def psg_to_sleep_wake(
     )
     return psg_data_copy
 
-
 def compute_motion_rates(
     accelerometer_data: pd.DataFrame,
     data_sampling_frequency: float,

@@ -40,7 +40,7 @@ os.environ["TF_GPU_ALLOCATOR"] = "cuda_malloc_async"
 os.environ["PYTHONMALLOC"] = "malloc"  # Use standard malloc
 
 PISCES_DIR = Path(__file__).parent.parent if __file__ else Path.cwd()
-OUTPUT_DIR = PISCES_DIR / "paper_results/HPO-auc"
+OUTPUT_DIR = PISCES_DIR / "paper_results/HPO"
 FEATURE_CACHE_DIR = PISCES_DIR / "paper_results/feature_cache"
 FEATURES_EXTENSION = ".pkl"
 DATASET_NAME = "walch_et_al"
@@ -1061,11 +1061,6 @@ def objective(trial, big_X_inputs, big_y_inputs, subject_ids):
                 sys.stdout = sys.__stdout__
             
             try:
-                print(f"X SHAPE: {X_train.shape}")
-                print(f"y SHAPE: {y_train.shape}")
-                print(f"val X SHAPE: {X_val.shape}")
-                print(f"val y SHAPE: {y_val.shape}")
-
                 history = model.fit(
                     X_train,
                     y_train,

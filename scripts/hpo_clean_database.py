@@ -3,7 +3,7 @@ import optuna
 from pathlib import Path
 
 PISCES_DIR = Path(__file__).parent.parent if __file__ else Path.cwd()
-OUTPUT_DIR = PISCES_DIR / "paper_results/HPO-auc"
+OUTPUT_DIR = PISCES_DIR / "paper_results/HPO"
 STORAGE = f"sqlite:///{OUTPUT_DIR}/sleep_hpo.db"
 
 import sqlite3

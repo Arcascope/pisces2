@@ -29,6 +29,10 @@ PRED_SLEEP_COL = "pred_sleep_minutes"
 TRUE_WAKE_COL = "true_wake_minutes"
 PRED_WAKE_COL = "pred_wake_minutes"
 
+TST_ERROR_COL = "tst_error"
+TRUE_SLEEP_COL = "true_sleep_minutes"
+
+
 
 class MaskedMetrics:
     """Custom metrics that handle -1 (masked) labels correctly."""
@@ -696,7 +700,6 @@ def main_pipeline(
     except Exception as e:
         raise e
 
-
 def jsonify_dict(d: dict):
     for k in d:
         if isinstance(d[k], Path):
@@ -706,7 +709,6 @@ def jsonify_dict(d: dict):
         if isinstance(d[k], np.ndarray):
             d[k] = d[k].tolist()
     return d
-
 
 def run_multi_dataset_analysis(
     dataset_configs: List[Tuple[str, str]],
