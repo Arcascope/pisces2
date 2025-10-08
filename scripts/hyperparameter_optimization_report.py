@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import optuna, json
 from optuna.visualization import (
     plot_param_importances, plot_slice,
@@ -7,9 +8,9 @@ from optuna.visualization import (
 )
 
 # Define output directory
-# OUTPUT_DIR = "/workspaces/arcascope/pisces2/paper_results/HPO"
-OUTPUT_DIR = "/home/ftavella/arcascope/pisces2/paper_results/HPO"
-STUDY_NAME = "sleep_hpo_clean"
+OUTPUT_DIR = Path(__file__).parent.parent / "paper_results" / "HPO-auc"
+# OUTPUT_DIR = "/home/ftavella/arcascope/pisces2/paper_results/HPO"
+STUDY_NAME = "sleep_hpo"
 STORAGE = f"sqlite:///{OUTPUT_DIR}/{STUDY_NAME}.db"
 
 def main():

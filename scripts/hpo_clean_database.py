@@ -35,7 +35,7 @@ def inspect_database_schema():
     conn.close()
 
 
-def clean_study_direct_db():
+def clean_study_direct_db(suffix: str = "_clean"):
     """Create a clean study by directly manipulating the database tables."""
     
     # Load original study to understand the structure
@@ -68,20 +68,20 @@ def clean_study_direct_db():
         return
     
     # Create clean database
-    clean_db_path = f"{OUTPUT_DIR}/sleep_hpo_clean.db"
+    clean_db_path = f"{OUTPUT_DIR}/sleep_hpo{suffix}.db"
     if os.path.exists(clean_db_path):
         os.remove(clean_db_path)
     
     # Create new study to get the database structure
     clean_storage = f"sqlite:///{clean_db_path}"
-    clean_study = optuna.create_study(study_name="sleep_hpo_clean", storage=clean_storage, direction=original_study.direction)
+    clean_study = optuna.create_study(study_name=f"sleep_hpo{suffix}", storage=clean_storage, direction=original_study.direction)
     
     # Connect to clean database
     clean_conn = sqlite3.connect(clean_db_path)
     clean_cursor = clean_conn.cursor()
     
     # Get clean study_id
-    clean_cursor.execute("SELECT study_id FROM studies WHERE study_name = 'sleep_hpo_clean'")
+    clean_cursor.execute(f"SELECT study_id FROM studies WHERE study_name = 'sleep_hpo{suffix}'")
     clean_study_id = clean_cursor.fetchone()[0]
     
     print("Copying valid trials to clean database...")
@@ -258,11 +258,11 @@ if __name__ == "__main__":
     # inspect_database_schema()
     
     print("\n=== Cleaning Study of 0.0 Value Trials ===")
-    clean_study_direct_db()
+    clean_study_direct_db(suffix="")
 
     print("\n=== Clean Study Summary ===")
     try:
-        clean_storage = f"sqlite:///{OUTPUT_DIR}/sleep_hpo_clean.db"
-        print_study_summary_with_storage("sleep_hpo_clean", clean_storage)
+        clean_storage = f"sqlite:///{OUTPUT_DIR}/sleep_hpo.db"
+        print_study_summary_with_storage("sleep_hpo", clean_storage)
     except Exception as e:
         print(f"Could not load clean study: {e}")
