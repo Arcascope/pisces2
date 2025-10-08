@@ -58,7 +58,7 @@ if __name__ == "__main__":
         end_resampling = trimmed_psg_data[TIMESTAMP_COL].max()
         resampled_accelerometer_data = pds.resample_accelerometer_data(
             trimmed_accelerometer_data,
-            every_ms=int(1000 * 1 / ORIGINAL_SAMPLING_FREQ_HZ),
+            every_ms=1000 * 1 / ORIGINAL_SAMPLING_FREQ_HZ,
             acc_g_factor=1.0,
             start_timestamp=start_resampling,
             end_timestamp=end_resampling,
@@ -66,7 +66,7 @@ if __name__ == "__main__":
 
         resampled_psg_data = pds.resample_psg_data(
             trimmed_psg_data,
-            every_ms=int(1000 * 1 / ORIGINAL_SAMPLING_FREQ_HZ),
+            every_ms=1000 * 1 / ORIGINAL_SAMPLING_FREQ_HZ,
             start_timestamp=start_resampling,
             end_timestamp=end_resampling,
         )
