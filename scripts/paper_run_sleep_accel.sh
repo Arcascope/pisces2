@@ -81,5 +81,3 @@ for exp in "${EXPERIMENTS_TO_RUN[@]}"; do
             ;;
     esac
 done
-
-python make_all_figures_training_set_section.py
