@@ -16,8 +16,10 @@ from .constants import *
 import matplotlib.pyplot as plt
 from cycler import cycler
 from collections import defaultdict
-from .data_sets import rescale_spectrogram
-from matplotlib.colors import LinearSegmentedColormap  # NEW
+from typing import List
+from matplotlib.patches import Patch
+from .data_sets import rescale_spectrogram, MotionExtraction
+from matplotlib.colors import LinearSegmentedColormap
 
 # Set ggplot2 style and colorblind-friendly palette
 # plt.style.use("ggplot")
@@ -1750,3 +1752,359 @@ def plot_performance_histograms_complete(all_metrics, num_classes, class_names, 
         plt.close()
     else:
         plt.show()
+
+
+def plot_data_alignment(
+    subject_id: str,
+    accelerometer_data: pd.DataFrame,
+    psg_data: pd.DataFrame,
+    binary_activity: List[int],
+    original_overlap: float,
+    best_shift_seconds: float,
+    time_shift_seconds: List[float],
+    overlaps: List[float],
+    best_overlap: float,
+    fig_save_dir: str,
+    n_plots=5,
+    wake_class_label='W',
+    needs_mapping=False,
+):
+    unique_psg = psg_data[PSG_COL].unique()
+    if needs_mapping:
+        mapping = {label: idx for idx, label in enumerate(unique_psg)}
+        psg_data[f'{PSG_COL}_numeric'] = psg_data[PSG_COL].apply(lambda x: mapping[x] if x in mapping else np.nan)
+    else:
+        psg_data[f'{PSG_COL}_numeric'] = psg_data[PSG_COL]
+    min_x = best_shift_seconds - 500
+    max_x = accelerometer_data[TIMESTAMP_COL].max() + best_shift_seconds + 500
+
+    plt.style.use("default")
+    fig, axs = plt.subplots(n_plots, 1, figsize=(25, n_plots * 3), sharex=False)
+    # make all tick and label sizes larger
+    for ax in axs:
+        ax.tick_params(axis='both', which='major', labelsize=16)
+        ax.tick_params(axis='both', which='minor', labelsize=14)
+        ax.xaxis.label.set_size(18)
+        ax.yaxis.label.set_size(18)
+        ax.title.set_size(18)
+
+
+    axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[X_COL], label='X')
+    axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[Y_COL], label='Y')
+    axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[Z_COL], label='Z')
+    axs[0].set_title(f'Accelerometer Data for Subject {subject_id}', fontsize=18)
+    axs[0].set_ylabel('Acceleration')
+    axs[0].set_xlim(min_x, max_x)
+    axs[0].legend()
+    axs[0].grid()
+
+    # Wake periods
+    wake_mask = psg_data[PSG_COL] == wake_class_label
+    wake_starts = psg_data[TIMESTAMP_COL][wake_mask & (~wake_mask.shift(1, fill_value=False))]
+    wake_ends = psg_data[TIMESTAMP_COL][wake_mask & (~wake_mask.shift(-1, fill_value=False))]
+    for i in [0, 2, 4]:
+        for start, end in zip(wake_starts, wake_ends):
+            axs[i].axvspan(start, end, color='grey', alpha=0.3)
+        wake_patch = Patch(color='grey', alpha=0.3, label='Wake Periods')
+        axs[i].legend(handles=[wake_patch] + axs[i].get_legend_handles_labels()[0], loc='upper right')
+
+
+    axs[1].plot(psg_data[TIMESTAMP_COL], psg_data[f'{PSG_COL}_numeric'], color='orange')
+    axs[1].set_title(f'PSG Data for Subject {subject_id}', fontsize=18)
+    axs[1].set_ylabel('PSG Stage')
+    axs[1].set_xlabel('Time')
+    axs[1].set_ylim(-0.5, len(unique_psg) + 0.5)
+    axs[1].set_yticks(range(len(unique_psg)))
+    axs[1].set_yticklabels(unique_psg)
+    axs[1].set_xlim(min_x, max_x)
+    axs[1].grid()
+    print("finished plotting PSG")
+
+    # Activity proxy
+    axs[2].plot(accelerometer_data[TIMESTAMP_COL], binary_activity, color='green')
+    axs[2].set_title(f'Activity for Subject {subject_id} - Overlap with Wake: {original_overlap:.2f}',
+                     fontsize=18)
+    axs[2].set_ylabel('Activity')
+    axs[2].set_xlabel('Time')
+    axs[2].set_xlim(min_x, max_x)
+    axs[2].grid()
+    print("finished plotting activity")
+
+    axs[3].plot(time_shift_seconds, overlaps, marker='o')
+    axs[3].set_title(f'Overlap between Activity and Wake vs. Time Shift for Subject {subject_id}',
+                     fontsize=18)
+    axs[3].set_xlabel('Activity time shift (seconds)')
+    axs[3].set_ylabel('Overlap')
+    axs[3].axvline(best_shift_seconds, color='red', linestyle='--', label='Selected Shift')
+    axs[3].legend()
+    axs[3].grid()
+    print("finished plotting overlap vs shift")
+
+    axs[4].plot(accelerometer_data[TIMESTAMP_COL] + best_shift_seconds, binary_activity, color='purple', label='Shifted Activity')
+    axs[4].set_title(f'Best Alignment for Subject {subject_id} - Shift: {best_shift_seconds} seconds - Overlap: {best_overlap:.2f}',
+                     fontsize=18)
+    axs[4].set_ylabel('Binary Indicator')
+    axs[4].set_xlabel('Time')
+    axs[4].legend()
+    axs[4].set_xlim(min_x, max_x)
+    axs[4].grid()
+
+    print(f"Saving alignment figure for subject {subject_id} to {fig_save_dir}")
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(fig_save_dir, f'{subject_id}_accel_psg.png'))
+    plt.close()
+
+
+def get_wake_periods(y_true, output_time):
+    wake_mask = np.array(y_true) == WAKE_CLASS_LABEL
+    wake_mask = wake_mask.astype(bool)
+    # Find transitions: start when wake_mask goes from False to True, end when True to False
+    wake_starts_idx = np.where(np.diff(wake_mask.astype(int)) == 1)[0] + 1
+    wake_ends_idx = np.where(np.diff(wake_mask.astype(int)) == -1)[0] + 1
+    # If wake starts at the beginning
+    if wake_mask[0]:
+        wake_starts_idx = np.insert(wake_starts_idx, 0, 0)
+    # If wake ends at the last element
+    if wake_mask[-1]:
+        wake_ends_idx = np.append(wake_ends_idx, len(wake_mask) - 1)
+    # Ensure indices are within bounds
+    wake_starts_idx = wake_starts_idx[wake_starts_idx < len(output_time)]
+    wake_ends_idx = wake_ends_idx[wake_ends_idx < len(output_time)]
+    wake_starts = output_time[wake_starts_idx]
+    wake_ends = output_time[wake_ends_idx]
+    return wake_starts, wake_ends
+
+
+def plot_data_alignment_comparison(
+        input_time_original,
+        freq_sum_original,
+        output_time_original,
+        y_true_original,
+        input_time_aligned,
+        freq_sum_aligned,
+        output_time_aligned,
+        y_true_aligned,
+        binary_activity_original_time,
+        binary_activity_original,
+        binary_activity_aligned_time,
+        binary_activity_aligned,
+        subject_id: str,
+        best_shift_seconds: float,
+        fig_save_location: str,
+        show_fig: bool = False,
+        save_fig: bool = True
+):
+
+    plt.style.use("default")
+    n_plots = 2
+    fig, axs = plt.subplots(n_plots, 1, figsize=(25, n_plots * 5), sharex=True)
+
+    for ax in axs:
+        ax.tick_params(axis='both', which='major', labelsize=16)
+        ax.tick_params(axis='both', which='minor', labelsize=14)
+        ax.xaxis.label.set_size(18)
+        ax.yaxis.label.set_size(18)
+        ax.title.set_size(18)
+
+    # Original plot
+    axs[0].plot(input_time_original, freq_sum_original, label='Original Freq sum', color='blue')
+    axs[0].step(binary_activity_original_time, binary_activity_original * np.max(freq_sum_original), label='Original Activity', where='post', color='tab:red', alpha=0.5)
+    wake_starts, wake_ends = get_wake_periods(y_true_original, output_time_original)
+    for start, end in zip(wake_starts, wake_ends):
+        axs[0].axvspan(start, end, color='grey', alpha=0.3)
+    wake_patch = Patch(color='grey', alpha=0.3, label='Wake Periods')
+    axs[0].legend(handles=[wake_patch] + axs[0].get_legend_handles_labels()[0], loc='upper right')
+    axs[0].set_title(f'Original Data for Subject {subject_id}', fontsize=18)
+    axs[0].set_ylabel('Frequency Sum')
+    axs[0].set_xlabel('Time (hours)')
+
+    # Aligned plot
+    axs[1].plot(input_time_aligned, freq_sum_aligned, label='Aligned Freq sum', color='blue')
+    axs[1].step(binary_activity_aligned_time, binary_activity_aligned * np.max(freq_sum_aligned), label='Aligned Activity', where='post', color='tab:red', alpha=0.5)
+    wake_starts, wake_ends = get_wake_periods(y_true_aligned, output_time_aligned)
+    for start, end in zip(wake_starts, wake_ends):
+        axs[1].axvspan(start, end, color='grey', alpha=0.3)
+    wake_patch = Patch(color='grey', alpha=0.3, label='Wake Periods')
+    axs[1].legend(handles=[wake_patch] + axs[1].get_legend_handles_labels()[0], loc='upper right')
+    axs[1].set_title(f'Aligned Data for Subject {subject_id}, shift: {best_shift_seconds} seconds', fontsize=18)
+    axs[1].set_ylabel('Frequency Sum')
+    axs[1].set_xlabel('Time (hours)')
+
+    plt.tight_layout()
+
+    if show_fig:
+        plt.show()
+    if save_fig:
+        plt.savefig(f"{fig_save_location}/subject_{subject_id}_alignment_comparison.png", dpi=350)
+
+def plot_hyperparameter_pareto_selection(
+        trial_results: pd.DataFrame,
+        pareto_mask: np.ndarray,
+        best_trial_index: int,
+        columns_to_plot: list[str],
+        save_path: str | Path | None = None,
+        axis_label_fontsize: int = 18,
+        axis_tick_fontsize: int = 16,
+):
+    """
+    Create a pairwise scatter plot matrix of accuracy metrics, highlighting 
+    the Pareto front and the selected best trial.
+    
+    Parameters:
+    -----------
+    trial_results : pd.DataFrame
+        DataFrame containing all trial results with accuracy columns
+    pareto_mask : np.ndarray
+        Boolean mask indicating which trials are on the Pareto front
+    best_trial_index : int
+        Index of the selected best trial to highlight
+    columns_to_plot : list[str]
+        List of column names to plot (e.g., accuracy metrics)
+    save_path : str | Path | None
+        Path to save the figure, if None will show the plot
+    """
+    n_metrics = len(columns_to_plot)
+    
+    # Create larger figure with more spacing
+    fig, axes = plt.subplots(n_metrics, n_metrics, figsize=(16, 16))
+    
+    # Adjust spacing between subplots
+    plt.subplots_adjust(hspace=0.3, wspace=0.3)
+    
+    # Create color mapping based on AUC if available
+    if 'auc' in trial_results.columns:
+        colors = trial_results['auc'].values
+        colormap = 'winter'  # Changed from 'viridis'
+    else:
+        colors = 'lightblue'
+        colormap = None
+    
+    # Create shorter labels for better readability
+    short_labels = [col.replace('_accuracy', '') for col in columns_to_plot]
+    
+    for i in range(n_metrics):
+        for j in range(n_metrics):
+            ax = axes[i, j]
+            
+            if i == j:
+                # Diagonal: histogram of the metric
+                ax.hist(trial_results[columns_to_plot[i]], bins=20, alpha=0.7, color='lightblue')
+                ax.set_xlabel(short_labels[i], fontsize=axis_label_fontsize)
+                ax.set_ylabel('Count', fontsize=axis_label_fontsize)
+                
+                # Add vertical line for best trial
+                best_value = trial_results.loc[best_trial_index, columns_to_plot[i]]
+                ax.axvline(best_value, color='red', linestyle='--', linewidth=1)
+                ax.tick_params(labelsize=axis_tick_fontsize)
+
+                
+            elif i > j:  # Lower triangle only
+                # Off-diagonal: scatter plot
+                x_col = columns_to_plot[j]
+                y_col = columns_to_plot[i]
+                
+                # Plot all trials
+                scatter = ax.scatter(
+                    trial_results[x_col], 
+                    trial_results[y_col], 
+                    c=colors, 
+                    cmap=colormap, 
+                    alpha=0.6, 
+                    s=25,
+                    label='All Trials' if i == n_metrics-1 and j == 0 else ""
+                )
+                
+                # Highlight Pareto front trials
+                pareto_trials = trial_results[pareto_mask]
+                pareto_scatter = ax.scatter(
+                    pareto_trials[x_col], 
+                    pareto_trials[y_col], 
+                    facecolors='none', 
+                    edgecolors='gray', 
+                    s=50, 
+                    linewidths=1.5,
+                    alpha=0.75,
+                    label='Pareto Front' if i == n_metrics-1 and j == 0 else ""
+                )
+                
+                # Highlight the selected best trial
+                best_x = trial_results.loc[best_trial_index, x_col]
+                best_y = trial_results.loc[best_trial_index, y_col]
+                best_scatter = ax.scatter(
+                    best_x, 
+                    best_y, 
+                    color='red', 
+                    s=80, 
+                    marker='*', 
+                    edgecolors='black', 
+                    linewidths=1,
+                    zorder=5,
+                    label='Best Trial' if i == n_metrics-1 and j == 0 else ""
+                )
+                
+                # Add crosshairs for the best trial
+                ax.axvline(best_x, color='red', linestyle='--', alpha=0.7, linewidth=1)
+                ax.axhline(best_y, color='red', linestyle='--', alpha=0.7, linewidth=1)
+                
+                ax.set_xlabel(short_labels[j], fontsize=axis_label_fontsize)
+                ax.set_ylabel(short_labels[i], fontsize=axis_label_fontsize)
+                ax.grid(True, alpha=0.3)
+                
+                # Improve tick formatting
+                ax.tick_params(labelsize=axis_tick_fontsize)
+                
+            else:  # Upper triangle - hide these
+                ax.set_visible(False)
+    
+    # Create legend in the upper right corner
+    # Use one of the empty upper triangle spaces for the legend
+    legend_ax = axes[0, -1]  # Top-right corner
+    legend_ax.set_visible(True)
+    legend_ax.set_xlim(0, 1)
+    legend_ax.set_ylim(0, 1)
+    legend_ax.axis('off')
+    
+    # Create dummy scatter plots for legend
+    legend_elements = [
+        plt.scatter([], [], c='lightblue', s=25, alpha=0.6, label='All Trials'),
+        plt.scatter([], [], facecolors='none', edgecolors='gray', s=50, 
+                   linewidths=1.5, alpha=0.75, label='Pareto Front'),
+        plt.scatter([], [], color='red', s=80, marker='*', edgecolors='black', 
+                   linewidths=1, label='Best Trial')
+    ]
+    
+    legend_ax.legend(handles=legend_elements, loc='center', fontsize=axis_tick_fontsize,
+                    frameon=True, fancybox=True, shadow=True)
+    
+    # Add a colorbar if using AUC coloring
+    if 'auc' in trial_results.columns and colormap:
+        # Find a scatter plot to use for colorbar
+        scatter_ax = None
+        for i in range(n_metrics):
+            for j in range(n_metrics):
+                if i > j:
+                    scatter_ax = axes[i, j]
+                    break
+            if scatter_ax:
+                break
+        
+        if scatter_ax:
+            # Create colorbar on the right side of the figure
+            cbar = fig.colorbar(
+                scatter, ax=axes.ravel().tolist(), 
+                shrink=0.6, aspect=30, pad=0.02, 
+                location='right', fraction=0.03,
+            )
+            cbar.set_label('AUC', rotation=270, labelpad=20, fontsize=axis_label_fontsize)
+            cbar.ax.tick_params(labelsize=axis_tick_fontsize)
+    
+    plt.tight_layout(rect=[0, 0, 1, 0.93])
+    
+    if save_path:
+        plt.savefig(save_path, dpi=300, bbox_inches="tight", facecolor='white')
+        plt.close()
+    else:
+        plt.show()
+    
+    return fig, axes
