@@ -20,7 +20,7 @@ def determine_header_rows_and_delimiter(
 ) -> Tuple[Optional[int], Optional[str]]:
     """
     Given a filename pointing at a CSV files, decides:
-     * how many header lines there are (based on first line starting with a digit)
+     * how many header lines there are (based on first line starting with a digit or negative number)
      * the delimiter-- right now tries whitespace and comma
 
     Returns one of:
@@ -37,7 +37,7 @@ def determine_header_rows_and_delimiter(
         header_found = False
         line = ""  # modified in while below
 
-        # Search over lines until we find one starting with a digit
+        # Search over lines until we find one starting with a digit or negative number
         while not header_found:
             line = f.readline()
             if line == "":  # last line of file reached
@@ -308,6 +308,22 @@ def get_subject_data(data: DataSetObject, subject_id: str):
         psg_data.columns = [TIMESTAMP_COL, PSG_COL]
 
     return accelerometer_data, psg_data
+
+
+def calculate_binary_activity(
+        accelerometer_data: pd.DataFrame,
+        threshold: float = 50.0,
+) -> pd.DataFrame:
+    """
+    Calculate binary activity from accelerometer data using a threshold on the norm of the accelerometer.
+    """
+    norm = np.sqrt(accelerometer_data[X_COL]**2 + 
+                   accelerometer_data[Y_COL]**2 + 
+                   accelerometer_data[Z_COL]**2)
+    norm = (norm - norm.mean()) / norm.std()
+    norm = norm ** 2
+    binary_activity = np.where(norm > threshold, 1, 0)
+    return binary_activity
 
 
 def resample_accelerometer_data(
