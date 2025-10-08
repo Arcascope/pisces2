@@ -60,7 +60,7 @@ import numpy as np
 import random
 import tensorflow as tf
 import pisces2.learning as plearn
-import pisces2_scoring as p2s
+import scripts.paper_model_and_trainer as p2s
 PISCES_DIR = Path(__file__).parent.parent if __file__ else Path.cwd()
 RESULTS_BASE_DIR = PISCES_DIR / "paper_results"
 os.makedirs(RESULTS_BASE_DIR, exist_ok=True)
