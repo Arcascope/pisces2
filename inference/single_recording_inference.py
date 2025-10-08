@@ -91,7 +91,7 @@ def load_hf_psg(path: Path) -> pd.DataFrame:
     """Load a HF-format PSG CSV file and map labels to standard classes."""
     data = load_comma_sep_csv(path)
     data = uniform_psg_columns(data)
-    data = pds.map_psg_to_numeric_hf_disordered(data)
+    data = pds.psg_map(data, mapping_dict=pds.PSG_MAPPING_NO_N4)
     return data
 
 def load_arcawatch_accel(path: Path) -> pd.DataFrame:
@@ -190,7 +190,7 @@ def load_accel_and_psg(accel_path: str | Path, psg_path: str | Path | None,
         time=extraction.feature_time
     )
 
-    inputs_xy = plearn.prepare_io_2([extraction_xy], num_classes=NUM_CLASSES)
+    inputs_xy = plearn.PreparedIO.from_sequence([extraction_xy], num_classes=NUM_CLASSES)
 
     return inputs_xy, extraction
 
@@ -253,12 +253,6 @@ def plot_results(
     assert len(input_time_axis) == 2 * len(output_time_axis)
 
 
-    # output_time_axis = np.arange(len(y_true)) * 30 / 3600  # in hours
-    # # input_time_axis = np.linspace(0, output_time_axis[-1], X_in.shape[0])
-    # input_time_axis = np.arange(X_in.shape[0]) * (15 / 3600)
-    #spectrogram_time[:X_in.shape[0]] / 3600 \
-        # if spectrogram_time is not None and spectrogram_time.shape[0] > X_in.shape[0] \
-        #     else np.linspace(0, output_time_axis[-1], X_in.shape[0])
     # Build a mosaic layout using simple string variables and a nested-list mosaic
     # Row 1: input signal spanning both columns
     # Row 2: true and predicted stages spanning both columns
@@ -473,7 +467,7 @@ def main():
         predicted_proba=predicted_proba,
         save_path=args.output_plot,
         spectrogram=motion_ex.jerk_spectrogram,
-        spectrogram_time=motion_ex.spectrogram_time)
+        spectrogram_time=motion_ex.feature_time)
 
 if __name__ == "__main__":
     main()

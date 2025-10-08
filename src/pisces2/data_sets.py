@@ -336,10 +336,6 @@ def resample_accelerometer_data(
     if end_timestamp is None:
         end_timestamp = max(t)
 
-    # end = 18990.0, start = 0.0
-    print("start: ", start_timestamp, " end: ", end_timestamp)
-    # 18990 * 1000 / (31.25) = 607_680
-    print("every_ms: ", every_ms)
     num_samples = int((end_timestamp - start_timestamp) * 1000 / every_ms)
     t_new = np.linspace(start_timestamp, end_timestamp, num_samples)
 
@@ -551,7 +547,7 @@ def align_trim(
     ]
 
     print(
-        "UPdated accelerometer range: ",
+        "Updated accelerometer range: ",
         accelerometer_data[timestamp_col].iloc[0],
         " to ",
         accelerometer_data[timestamp_col].iloc[-1],
@@ -614,52 +610,6 @@ def psg_map(
     return psg_data
 
 
-def psg_to_wnr(
-    psg_data: pd.DataFrame,
-    psg_col: str = PSG_COL,  # column in psg_data to mask
-    psg_mask: int = PSG_MASK,  # value used to mask PSG data
-    mapping_dict: Dict[str, int] = PSG_MAPPING_WNR,
-) -> pd.DataFrame:
-    """
-    Convert PSG data to Wake Light Deep REM labels.
-    - Wake => Wake
-    - (1, 2) N1, N2 => Light
-    - (3) N3 => Deep
-    - (5) REM => REM
-    - PSG_MASK => PSG_MASK (masked data)
-    Assumes that PSG data has been masked.
-    """
-    return psg_map(
-        psg_data,
-        mapping_dict=mapping_dict,
-        psg_col=psg_col,
-        psg_mask=psg_mask,
-    )
-
-
-def psg_to_wldr(
-    psg_data: pd.DataFrame,
-    psg_col: str = PSG_COL,  # column in psg_data to mask
-    psg_mask: int = PSG_MASK,  # value used to mask PSG data
-    mapping_dict: Dict[str, int] = PSG_MAPPING_WLDR,
-) -> pd.DataFrame:
-    """
-    Convert PSG data to Wake Light Deep REM labels.
-    - Wake => Wake
-    - (1, 2) N1, N2 => Light
-    - (3) N3 => Deep
-    - (5) REM => REM
-    - PSG_MASK => PSG_MASK (masked data)
-    Assumes that PSG data has been masked.
-    """
-    return psg_map(
-        psg_data,
-        mapping_dict=mapping_dict,
-        psg_col=psg_col,
-        psg_mask=psg_mask,
-    )
-
-
 def psg_to_sleep_wake(
     psg_data: pd.DataFrame,
     psg_col: str = PSG_COL,  # column in psg_data to mask
@@ -679,40 +629,6 @@ def psg_to_sleep_wake(
         np.where(psg_data[psg_col] == 0, wake_class_label, psg_mask),
     )
     return psg_data_copy
-
-
-def map_psg_to_numeric_dreamt(
-    psg_raw: pd.DataFrame,
-    psg_col: str = PSG_COL,
-    psg_mask: int = PSG_MASK,
-    mapping_dict: Dict[str, int] = PSG_MAPPING_DREAMT,
-) -> pd.DataFrame:
-    """
-    Map the PSG data to numeric values.
-    """
-    return psg_map(
-        psg_raw,
-        mapping_dict=mapping_dict,
-        psg_col=psg_col,
-        psg_mask=psg_mask,
-    )
-
-
-def map_psg_to_numeric_hf_disordered(
-    psg_raw: pd.DataFrame,
-    psg_col: str = PSG_COL,
-    psg_mask: int = PSG_MASK,
-    mapping_dict: Dict[str, int] = PSG_MAPPING_NO_N4,
-) -> pd.DataFrame:
-    """
-    Map the PSG data to numeric values.
-    """
-    return psg_map(
-        psg_raw,
-        mapping_dict=mapping_dict,
-        psg_col=psg_col,
-        psg_mask=psg_mask,
-    )
 
 
 def compute_motion_rates(
@@ -916,7 +832,6 @@ class MotionExtraction:
     psg_df: pd.DataFrame
     accel_df: pd.DataFrame
     jerk_spectrogram: np.ndarray | None = None
-    spectrogram_time: np.ndarray | None = None
 
 
 def extract_motion(
@@ -982,9 +897,13 @@ def extract_motion(
             wake_class_label=wake_class,
         )
     elif num_classes == 3:
-        num_class_resolved_psg = psg_to_wnr(masked_psg_data)
+        num_class_resolved_psg = psg_map(
+            masked_psg_data,
+            mapping_dict=PSG_MAPPING_WNR)
     elif num_classes == 4:
-        num_class_resolved_psg = psg_to_wldr(masked_psg_data)
+        num_class_resolved_psg = psg_map(
+            masked_psg_data,
+            mapping_dict=PSG_MAPPING_WLDR)
     else:
         raise ValueError(
             f"Unsupported number of classes: {num_classes}. "
@@ -1004,7 +923,6 @@ def extract_motion(
     features = np.column_stack(
         (
             results["freq_sum"],
-            # Random noise for breathing rate-- propose this is irrelevant/harmful for generalization
             results["BR_smooth"],
             results["BR_smooth"],
             results["HR_smooth"],
@@ -1039,7 +957,6 @@ def extract_motion(
             "psg_df": num_class_resolved_psg,
             "accel_df": resampled_accelerometer_data,
             "jerk_spectrogram": results["p_full"] if return_specgram else None,
-            "spectrogram_time": results["t_spec"] if return_specgram else None,
         }
     )
 

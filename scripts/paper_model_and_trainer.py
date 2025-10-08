@@ -187,10 +187,12 @@ class SleepClassifier(plearn.LOOClassifier):
 
                     # Handle dataset-specific preprocessing
                     if "dreamt" in dataset_name:
-                        raw_psg_data = pds.map_psg_to_numeric_dreamt(raw_psg_data)
+                        raw_psg_data = pds.psg_map(
+                            raw_psg_data, mapping_dict=pds.PSG_MAPPING_DREAMT
+                        )
                     if "hf" in dataset_name:
-                        raw_psg_data = pds.map_psg_to_numeric_hf_disordered(
-                            raw_psg_data
+                        raw_psg_data = pds.psg_map(
+                            raw_psg_data, mapping_dict=pds.PSG_MAPPING_NO_N4
                         )
 
                     # Extract features

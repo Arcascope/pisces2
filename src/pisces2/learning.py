@@ -16,15 +16,11 @@ from .scoring import ThresholdFinder
 from sklearn.metrics import (
     balanced_accuracy_score,
     cohen_kappa_score,
-    f1_score,
-    confusion_matrix,
-    accuracy_score,
 )
 from .constants import (
     MAX_INPUT_LEN,
     PSG_CLASS_TO_NAME,
     SLEEP_CLASS_LABEL,
-    WAKE_CLASS_LABEL,
 )
 
 TST_ERROR_COL = "tst_error"
@@ -63,21 +59,15 @@ class MaskedMetrics:
         return class_accuracy
 
     @staticmethod
-    # @tf.function(reduce_retracing=True)
     def masked_accuracy(y_true, y_pred_logits):
         """Compute accuracy ignoring -1 labels."""
         if MaskedMetrics.num_classes == 1:
-            # Binary classification (similar to original)
-            y_pred = tf.nn.sigmoid(y_pred_logits)
-            y_pred_binary = tf.cast(y_pred > 0.5, tf.float32)
-            y_true = tf.cast(y_true, tf.float32)
-            y_true = tf.reshape(y_true, tf.shape(y_pred_binary))
-        else:
-            # Multi-class
-            y_pred_prob = tf.nn.softmax(y_pred_logits, axis=-1)
-            y_pred_binary = tf.cast(tf.argmax(y_pred_prob, axis=-1), tf.float32)
-            y_true = tf.cast(y_true, tf.float32)
-            y_true = tf.reshape(y_true, tf.shape(y_pred_binary))
+            raise NotImplementedError("Not implemented, use num_classes=2 for binary.")
+        # Multi-class
+        y_pred_prob = tf.nn.softmax(y_pred_logits, axis=-1)
+        y_pred_binary = tf.cast(tf.argmax(y_pred_prob, axis=-1), tf.float32)
+        y_true = tf.cast(y_true, tf.float32)
+        y_true = tf.reshape(y_true, tf.shape(y_pred_binary))
 
         # Create mask for valid labels (not -1)
         mask = tf.greater_equal(y_true, 0)
@@ -98,141 +88,65 @@ class MaskedMetrics:
         return accuracy
 
     @staticmethod
-    # @tf.function(reduce_retracing=True)
     def masked_focal_loss(y_true, y_pred_logits):
         """Focal loss ignoring -1 labels."""
         if MaskedMetrics.num_classes == 1:
-            # Binary focal loss (original implementation) - DO NOT CHANGE
-            y_true = tf.cast(y_true, tf.float32)
-            y_true = tf.reshape(y_true, tf.shape(y_pred_logits))
-            gamma = MaskedMetrics.focal_gamma
-            mask = tf.greater_equal(y_true, 0)
-            mask = tf.cast(mask, tf.float32)
-
-            y_true_clipped = tf.clip_by_value(y_true, 0.0, 1.0)
-
-            loss = tf.nn.sigmoid_cross_entropy_with_logits(
-                labels=y_true_clipped, logits=y_pred_logits
-            )
-
-            y_pred_sigmoid = tf.nn.sigmoid(y_pred_logits)
-            p_t = y_pred_sigmoid * y_true_clipped + (1 - y_pred_sigmoid) * (
-                1 - y_true_clipped
-            )
-
-            # Binary weights
-            pos_weight, neg_weight = MaskedMetrics.focal_alpha
-            alpha_t = pos_weight * y_true_clipped + neg_weight * (1 - y_true_clipped)
-            focal_loss = alpha_t * tf.pow(1 - p_t, gamma) * loss
-
-            masked_loss = focal_loss * mask
-            num_valid = tf.reduce_sum(mask)
-            # mean_loss = tf.cond(
-            #     num_valid > 0,
-            #     lambda: tf.reduce_sum(masked_loss) / num_valid,
-            #     lambda: tf.constant(0.0),
-            # )
-            mean_loss = tf.reduce_sum(masked_loss) / num_valid
-            return mean_loss
-        else:
-            # Multi-class focal loss - FIXED to avoid dynamic gather operations
-            # Flatten inputs
-            y_true_flat = tf.reshape(y_true, [-1])
-            y_pred_logits_flat = tf.reshape(
-                y_pred_logits, [-1, MaskedMetrics.num_classes]
-            )
-
-            # Create mask for valid labels (not -1)
-            mask = tf.cast(tf.greater_equal(y_true_flat, 0), tf.float32)
-
-            # Replace -1 labels with 0 (will be masked out anyway)
-            y_true_safe = tf.cast(y_true_flat, tf.int32)
-
-            # Clip to valid class range
-            y_true_safe = tf.clip_by_value(
-                y_true_safe, 0, MaskedMetrics.num_classes - 1
-            )
-
-            # Compute cross entropy loss for all samples
-            ce_loss = tf.nn.sparse_softmax_cross_entropy_with_logits(
-                labels=y_true_safe, logits=y_pred_logits_flat
-            )
-
-            # Get softmax probabilities
-            y_pred_softmax = tf.nn.softmax(y_pred_logits_flat, axis=-1)
-
-            # Get the probability of the true class for each sample
-            batch_size = tf.shape(y_true_safe)[0]
-            indices = tf.stack([tf.range(batch_size), y_true_safe], axis=1)
-            p_t = tf.gather_nd(y_pred_softmax, indices)
-
-            # Clip p_t to avoid numerical issues
-            p_t = tf.clip_by_value(p_t, 1e-7, 1.0 - 1e-7)
-
-            # Get alpha values for true classes
-            alpha_tensor = MaskedMetrics.focal_alpha
-            alpha_t = tf.gather(alpha_tensor, y_true_safe)
-
-            # Calculate focal loss
-            gamma = MaskedMetrics.focal_gamma
-            focal_weight = tf.pow(1.0 - p_t, gamma)
-            focal_loss = alpha_t * focal_weight * ce_loss
-
-            # Apply mask to zero out invalid samples
-            masked_focal_loss = focal_loss * mask
-
-            # Calculate mean loss only over valid samples
-            num_valid = tf.reduce_sum(mask)
-            mean_loss = tf.cond(
-                num_valid > 0,
-                lambda: tf.reduce_sum(masked_focal_loss) / num_valid,
-                lambda: tf.constant(0.0),
-            )
-
-            return mean_loss
-
-    @staticmethod
-    # @tf.function(reduce_retracing=True)
-    def masked_total_sleep_time(
-        y_wake_sleep: np.ndarray,
-        sleep_class_label: int = SLEEP_CLASS_LABEL,
-        mask_value: int = -1,
-    ):
-        """Compute total sleep time ignoring -1 labels."""
-        total_sleep_indices = np.sum(y_wake_sleep == sleep_class_label)
-        return total_sleep_indices * MaskedMetrics.psg_dt_minutes  # convert to minutes
-
-    @staticmethod
-    # @tf.function(reduce_retracing=True)
-    def masked_tst_error(
-        y_true: np.ndarray,
-        y_pred: np.ndarray,
-        sleep_class_label: int = SLEEP_CLASS_LABEL,
-        mask_value: int = -1,
-    ) -> Tuple[int, int]:
-        """Compute SIGNED total sleep time error ignoring -1 labels:
-        TRUE - PREDICTED
-
-        - Negative means over-estimating sleep, PREDICTED > TRUE
-        - Positive means under-estimating sleep, PREDICTED < TRUE
-        """
+            raise NotImplementedError("Not implemented, use num_classes=2 for binary.")
+        # Multi-class focal loss - FIXED to avoid dynamic gather operations
         # Flatten inputs
-        y_true_flat = y_true.flatten()
-        y_pred_flat = y_pred.flatten()
-
-        not_masked = y_pred_flat >= 0
-        y_true_flat = y_true_flat[not_masked]
-        y_pred_flat = y_pred_flat[not_masked]
-
-        true_tst = MaskedMetrics.masked_total_sleep_time(
-            y_true_flat, sleep_class_label, mask_value
-        )
-        pred_tst = MaskedMetrics.masked_total_sleep_time(
-            y_pred_flat, sleep_class_label, mask_value
+        y_true_flat = tf.reshape(y_true, [-1])
+        y_pred_logits_flat = tf.reshape(
+            y_pred_logits, [-1, MaskedMetrics.num_classes]
         )
 
-        return (true_tst - pred_tst), true_tst
+        # Create mask for valid labels (not -1)
+        mask = tf.cast(tf.greater_equal(y_true_flat, 0), tf.float32)
 
+        # Replace -1 labels with 0 (will be masked out anyway)
+        y_true_safe = tf.cast(y_true_flat, tf.int32)
+
+        # Clip to valid class range
+        y_true_safe = tf.clip_by_value(
+            y_true_safe, 0, MaskedMetrics.num_classes - 1
+        )
+
+        # Compute cross entropy loss for all samples
+        ce_loss = tf.nn.sparse_softmax_cross_entropy_with_logits(
+            labels=y_true_safe, logits=y_pred_logits_flat
+        )
+
+        # Get softmax probabilities
+        y_pred_softmax = tf.nn.softmax(y_pred_logits_flat, axis=-1)
+
+        # Get the probability of the true class for each sample
+        batch_size = tf.shape(y_true_safe)[0]
+        indices = tf.stack([tf.range(batch_size), y_true_safe], axis=1)
+        p_t = tf.gather_nd(y_pred_softmax, indices)
+
+        # Clip p_t to avoid numerical issues
+        p_t = tf.clip_by_value(p_t, 1e-7, 1.0 - 1e-7)
+
+        # Get alpha values for true classes
+        alpha_tensor = MaskedMetrics.focal_alpha
+        alpha_t = tf.gather(alpha_tensor, y_true_safe)
+
+        # Calculate focal loss
+        gamma = MaskedMetrics.focal_gamma
+        focal_weight = tf.pow(1.0 - p_t, gamma)
+        focal_loss = alpha_t * focal_weight * ce_loss
+
+        # Apply mask to zero out invalid samples
+        masked_focal_loss = focal_loss * mask
+
+        # Calculate mean loss only over valid samples
+        num_valid = tf.reduce_sum(mask)
+        mean_loss = tf.cond(
+            num_valid > 0,
+            lambda: tf.reduce_sum(masked_focal_loss) / num_valid,
+            lambda: tf.constant(0.0),
+        )
+
+        return mean_loss
 
 
 def print_metrics(metrics: Dict[str, float | np.ndarray]):
@@ -304,12 +218,6 @@ def evaluate_predictions(
 ):
     class_names = list(class_info.values())
     y_pred = y_pred[0] if y_pred.shape[0] == 1 else y_pred
-    if num_classes == 1:
-        # Uniformize to 2-class format
-        # Assume y_pred is logits or probas of class 1
-        y_pred = np.stack([-y_pred, y_pred], axis=-1) \
-            if from_logits else np.stack([1 - y_pred, y_pred], axis=-1)
-        num_classes = 2
 
     # Multi-class classification
     y_pred_prob = tf.nn.softmax(y_pred, axis=-1).numpy() \
@@ -503,10 +411,7 @@ def prepare_io(
     big_X_data_select = np.full_like(big_X_inputs, False, dtype=bool)
     # This helps us select the padded part of channel 0 in the original big_X
     big_X_channel_0_select = np.full_like(big_X_inputs, True, dtype=bool)
-    if num_classes == 1:
-        big_y_inputs = np.full((len(all_X_sequences), max_y_len), -1, dtype=np.int32)
-    else:
-        big_y_inputs = np.full((len(all_X_sequences), max_y_len), -1, dtype=np.int32)
+    big_y_inputs = np.full((len(all_X_sequences), max_y_len), -1, dtype=np.int32)
     big_time = (
         np.arange(max_X_len, dtype=np.float32) * feature_dt
     )  # Time axis for each sequence
@@ -587,14 +492,11 @@ class PreparedIO:
         self.y = y
         self.time = time
         self.dataset_names = dataset_names
-
-
-def prepare_io_2(
-    all_sequences_by_source: List[ModelXY],
-    num_classes: int = 4,
-) -> PreparedIO:
-    X, y, time, dataset_names = prepare_io(all_sequences_by_source, num_classes)
-    return PreparedIO(X=X, y=y, time=time, dataset_names=dataset_names)
+    
+    @classmethod
+    def from_sequence(cls, sequences: List[ModelXY], num_classes: int = 4):
+        X, y, time, dataset_names = prepare_io(sequences, num_classes)
+        return cls(X=X, y=y, time=time, dataset_names=dataset_names)
 
 
 @dataclass
