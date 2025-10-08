@@ -11,7 +11,7 @@
     "num_classes": 2,
     "leave_k_out": null,
     "k_new": null,
-    "mc_iter": 10,
+    "mc_iter": 20,
     "roc_legend": "Tr: Clinical",
     "run_extn": "LOO-mini-clinical",
     "params": {

@@ -8,7 +8,6 @@ results/*
 !results/**/cv_results*.csv
 .pisces2/*
 .vscode/*
-32_hz_1024_nfft/*
 *.keras
 *.png
 launch_experiment.sh
@@ -20,5 +19,3 @@ launch_experiment.sh
 paper_results/*
 inference/accel_files/*
 inference/psg_files/*
-paper_results.backup/figure_1_quantile_summary.csv
-**.backup
