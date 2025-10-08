@@ -140,7 +140,7 @@ def run_standard_loo_trained_healthy_and_clinical(mc_iter: int = 1, experiment_f
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
-        focal_alpha=p2s.CLASS_WEIGHTS,
+        focal_alpha=p2s.get_class_weights(4),
         sleep_class_label=p2s.SLEEP_CLASS,
         **BEST_DICT["params"],
         adaptive_alpha_tuning=False,
@@ -168,7 +168,7 @@ def run_standard_loo_trained_healthy_only(mc_iter: int = 1, experiment_flag: str
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
-        focal_alpha=p2s.CLASS_WEIGHTS,
+        focal_alpha=p2s.get_class_weights(4),
         sleep_class_label=p2s.SLEEP_CLASS,
         **BEST_DICT["params"],
         adaptive_alpha_tuning=False,
@@ -195,7 +195,7 @@ def run_standard_loo_clinical_only(mc_iter: int = 1, experiment_flag: str = ""):
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
-        focal_alpha=p2s.CLASS_WEIGHTS,
+        focal_alpha=p2s.get_class_weights(4),
         sleep_class_label=p2s.SLEEP_CLASS,
         **BEST_DICT["params"],
         adaptive_alpha_tuning=False,
@@ -223,7 +223,7 @@ def run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_iter: int = 5,
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
-        focal_alpha=p2s.CLASS_WEIGHTS,
+        focal_alpha=p2s.get_class_weights(4),
         sleep_class_label=p2s.SLEEP_CLASS,
         **BEST_DICT['params'],
         adaptive_alpha_tuning=False,
@@ -253,7 +253,7 @@ def old_params_run_random_l3o_healthy_and_clinical(lko_mc_iter: 5, same_k_mc_ite
     classifier_config = plearn.LOOClassifierConfig(
         num_classes=4,
         epochs=50,
-        focal_alpha=p2s.CLASS_WEIGHTS,
+        focal_alpha=p2s.get_class_weights(4),
         sleep_class_label=p2s.SLEEP_CLASS,
         kernel_width=61,
         base_filters=4,
@@ -301,10 +301,11 @@ def run_from_json(json_dict: dict):
     training_sets = json_dict['training_sets']
     testing_sets = json_dict['testing_sets']
 
+    num_classes = json_dict.get('num_classes', 4)
     classifier_config = plearn.LOOClassifierConfig(
-        num_classes=json_dict.get('num_classes', 4),
+        num_classes=num_classes,
         epochs=50,
-        focal_alpha=p2s.CLASS_WEIGHTS,
+        focal_alpha=p2s.get_class_weights(num_classes),
         sleep_class_label=p2s.SLEEP_CLASS,
         **json_dict['params'],
         adaptive_alpha_tuning=False,
