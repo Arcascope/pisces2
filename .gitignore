@@ -17,5 +17,8 @@ launch_experiment.sh
 **/config.json
 .venv
 .venv_ssh
-paper_results/HPO/
-paper_results/HPO_overall_accuracy
+paper_results/*
+inference/accel_files/*
+inference/psg_files/*
+paper_results.backup/figure_1_quantile_summary.csv
+**.backup
