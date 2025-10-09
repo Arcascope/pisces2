@@ -479,7 +479,7 @@ class SleepClassifier(plearn.LOOClassifier):
         start = time.time()
         # Create and compile model
         if fit_seed is not None:
-            tf.experimental.enable_op_determinism()
+            tf.config.experimental.enable_op_determinism()
             keras.utils.set_random_seed(fit_seed)
 
         model = self.create_model(input_shape=X_train[0].shape)
