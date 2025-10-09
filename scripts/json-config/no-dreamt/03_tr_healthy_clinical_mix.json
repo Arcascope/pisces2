@@ -12,7 +12,8 @@
     "num_classes": 2,
     "leave_k_out": null,
     "k_new": null,
-    "mc_iter": 20,
+    "run_seed": 48109,
+    "mc_iter": 1,
     "roc_legend": "Tr: Healthy + Clinical",
     "run_extn": "LOO-mini-healthy-clinical",
     "params": {
