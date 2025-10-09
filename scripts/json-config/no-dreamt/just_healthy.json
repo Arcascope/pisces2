@@ -5,6 +5,8 @@
     "testing_sets": [
         "walch_et_al"
     ],
+    "run_seed": 48109,
+    "mc_iter": 3,
     "experiment_flag": "healthy",
     "num_classes": 2,
     "leave_k_out": null,

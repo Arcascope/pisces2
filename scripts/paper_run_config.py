@@ -127,21 +127,22 @@ def run_from_json(json_dict: dict):
     run_time = json_dict.get("run_time")
     if run_time is None:
         run_time = int(time.time())
-        np.random.seed(run_time)
-        random.seed(run_time)
-        tf.random.set_seed(run_time)
-    else:
-        # default to 48109 if run_time is used. This ensures reproducibility.
-        default_seed = 48109
-        np.random.seed(default_seed)
-        random.seed(default_seed)
-        tf.random.set_seed(default_seed)
+    #     np.random.seed(run_time)
+    #     random.seed(run_time)
+    #     tf.random.set_seed(run_time)
+    # else:
+    #     # default to 48109 if run_time is used. This ensures reproducibility.
+    #     default_seed = 48109
+    #     np.random.seed(default_seed)
+    #     random.seed(default_seed)
+    #     tf.random.set_seed(default_seed)
     run_time = f"{run_time}"
     training_sets = json_dict['training_sets']
     testing_sets = json_dict['testing_sets']
 
     num_classes = json_dict.get('num_classes', 4)
     classifier_config = plearn.LOOClassifierConfig(
+        run_seed=json_dict.get('run_seed', None),
         num_classes=num_classes,
         epochs=50,
         focal_alpha=p2s.get_class_weights(num_classes),

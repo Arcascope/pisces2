@@ -474,9 +474,14 @@ class SleepClassifier(plearn.LOOClassifier):
         epochs: int,
         batch: int,
         fit_verbose: int = 0,
+        fit_seed: int | None = None,
     ):
         start = time.time()
         # Create and compile model
+        if fit_seed is not None:
+            tf.experimental.enable_op_determinism()
+            keras.utils.set_random_seed(fit_seed)
+
         model = self.create_model(input_shape=X_train[0].shape)
 
         # Compile
@@ -1108,19 +1113,6 @@ class SleepClassifier(plearn.LOOClassifier):
         cv_tqdm = tqdm(total=len(big_X_inputs), desc="LOO non-MC Cross-validation")
         # MARK: LOO Split for loop
         for mc_i in range(self.config.mc_iter):
-            bland_altman_rows = []
-            per_test_set_cumul_fpr = defaultdict(float)
-            per_test_set_avg_fpr = defaultdict(float)
-            per_test_set_count = defaultdict(int)
-
-            def update_thresholds(roc_legend_key, row_data):
-                per_test_set_cumul_fpr[roc_legend_key] += 1 - row_data["wake_accuracy"]
-                per_test_set_count[roc_legend_key] += 1
-
-                per_test_set_avg_fpr[roc_legend_key] = (
-                    per_test_set_cumul_fpr[roc_legend_key]
-                    / per_test_set_count[roc_legend_key]
-                )
 
             for i in range(len(big_X_inputs)):
                 test_subject = subject_ids[i]
@@ -1139,7 +1131,6 @@ class SleepClassifier(plearn.LOOClassifier):
                     model_row = self.results[
                         self.results["unique_key"] == test_key_i
                     ].to_dict()
-                    update_thresholds(roc_legend_key, model_row)
                     continue
                 # Prepare train/test split
                 # Get test data
@@ -1193,16 +1184,17 @@ class SleepClassifier(plearn.LOOClassifier):
                         testing_sets=[test_dataset],
                         epochs=self.config.epochs,
                         batch=self.config.batch,
+                        fit_seed=self.config.run_seed
                     )
                 )
 
                 row_data = {
                     **row_data,
                     "mc_iter": mc_i + 1,
+                    "run_seed": self.config.run_seed,
                     "subject_id": test_subject,
                 }
 
-                update_thresholds(roc_legend_key=roc_legend_key, row_data=row_data)
                 self.add_result_row(row_data)
                 roc_curves[test_key_i] = roc_data
                 self.save_roc_data(
@@ -1223,17 +1215,17 @@ class SleepClassifier(plearn.LOOClassifier):
                     )
 
                 # if mc_i == 0:
-                if False:
-                    plot_save_path = hypno_dir / f"{test_key}_results_{self.config.tag}.png"
+                if True:
+                    plot_save_path = hypno_dir / f"{test_key}_hypno_{self.config.tag}_{mc_i}.png"
                     # Plot results
                     test_features = X_test
                     y_pred_prob = (
                         y_pred_prob[0] if y_pred_prob.shape[0] == 1 else y_pred_prob
                     )
-                    if self.config.num_classes<= 2:
-                        y_pred_prob = y_pred_prob[
-                            ..., -1
-                        ]  # Get probabilities for the sleep class
+                    # if self.config.num_classes<= 2:
+                    #     y_pred_prob = y_pred_prob[
+                    #         ..., -1
+                    #     ]  # Get probabilities for the sleep class
                     y_test = y_test[0] if y_test.shape[0] == 1 else y_test
                     accel_df = all_features[test_key].accel_df
                     if accel_df[TIMESTAMP_COL].iloc[0] > 1e9:
@@ -1241,13 +1233,8 @@ class SleepClassifier(plearn.LOOClassifier):
                     try:
                         plotting.plot_subject_results(
                             subject_id=test_subject,
-                            accel_df=accel_df,  # comment out for now, it's not aligned with the time-centered features
+                            accel_df=accel_df,
                             features=test_features,
-                            # trim the data to test_features;
-                            # this might do nothing, or it
-                            # might cut off the padding added
-                            # to the end of this subject.
-                            # [: len(test_features)]
                             feature_times=big_time,
                             y_pred_prob=y_pred_prob,
                             true_psg=y_test,
@@ -1257,13 +1244,6 @@ class SleepClassifier(plearn.LOOClassifier):
                             save_path=plot_save_path,
                             dataset_name=test_dataset,
                         )
-                        # self.visualize_branch_activations(
-                        #     model=model,
-                        #     X_sample=test_features[0] if test_features.ndim == 3 else test_features,
-                        #     y_sample=y_test[0] if y_test.ndim == 2 else y_test,
-                        #     subject_id=test_subject,
-                        #     save_dir=self.output_dir / "branch_visualizations",
-                        # )
                     except Exception as e:
                         print(f"Error plotting results for {test_key}: {e}")
                         raise e
@@ -1274,10 +1254,6 @@ class SleepClassifier(plearn.LOOClassifier):
                 print(
                     f"ROC data: {putils.get_memory_size(roc_curves, units="kb"):.1f} kb"
                 )
-                # print(f"Head of ROC curve:")
-                # print(f"fpr: {roc_data['fpr'][:7]}"
-                #         f"\ntpr: {roc_data['tpr'][:7]}"
-                #         f"\nthresholds: {roc_data['thresholds'][:7]}")
 
         # Print summary of model architecture
         summary_model = self.create_model(input_shape=big_X_inputs[0].shape)

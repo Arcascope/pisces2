@@ -280,6 +280,27 @@ def plot_tst_bland_altman(
 
     return fig, ax
 
+def compute_aucs(roc_curves: dict) -> Dict[str, float]:
+    """
+    Compute AUC for each ROC curve in the provided dictionary.
+
+    Parameters:
+    -----------
+    roc_curves : dict
+        Dictionary with test keys as keys and dict with 'fpr', 'tpr', 'thresholds', 'legend_key' as values.
+
+    Returns:
+    --------
+    aucs : dict
+        Dictionary with test keys as keys and AUC values as values.
+    """
+    aucs = {}
+    for test_key, roc_data in roc_curves.items():
+        fpr = roc_data["fpr"]
+        tpr = roc_data["tpr"]
+        auc = scipy.integrate.trapezoid(tpr, fpr)
+        aucs[test_key] = auc
+    return aucs
 
 def plot_roc_curves(
     roc_curves,
@@ -448,47 +469,8 @@ def plot_roc_curves(
 
     ax.legend(loc="lower right")
 
-    # ax.grid(True, alpha=0.3)
     ax.set_xlim([0, 1])
     ax.set_ylim([0, 1])
-
-    # Changed: Use subplots_adjust to control layout - ensure plot gets 60% of horizontal space
-    # plt.subplots_adjust(right=0.75)  # Plot area ends at 75% of figure width, leaving 25% for legend
-    # plt.tight_layout(rect=[0, 0, 0.75, 1])  # Tight layout only applies to the plot area (left 75%)
-
-    # fig2, ax2 = plt.subplots(figsize=(10, 8))
-    # auc_diffs = np.diff(mean_prs, axis=0)
-    # auc_deltas = scipy.integrate.trapezoid(
-    #     auc_diffs, common_pr, axis=1
-    # )  # Calculate AUC delta
-    # curve_keys = list(map(lambda s: s.split(" ")[0], dataset_curves.keys()))
-    # for i in range(auc_diffs.shape[0]):
-    #     dataset_color = dataset_colors[(i + 1) % len(dataset_colors)]
-    #     auc_diffs_pos = np.clip(auc_diffs[i], 0, None)
-    #     auc_area_pos = scipy.integrate.trapezoid(auc_diffs_pos, common_pr)
-    #     auc_diffs_neg = np.clip(auc_diffs[i], None, 0)
-    #     auc_area_neg = -scipy.integrate.trapezoid(auc_diffs_neg, common_pr)
-    #     ax2.fill_between(
-    #         common_pr,
-    #         auc_diffs_pos,
-    #         color="green",
-    #         alpha=0.15,
-    #     )
-    #     ax2.fill_between(
-    #         common_pr,
-    #         auc_diffs_neg,
-    #         color="red",
-    #         alpha=0.15,
-    #     )
-    #     ax2.plot(
-    #         common_pr,
-    #         auc_diffs[i],
-    #         c=dataset_color,
-    #         alpha=0.7,
-    #         label=f"{curve_keys[i]}->{curve_keys[i+1]}: {auc_deltas[i]:.4f} = ({auc_area_pos:.4f} - {auc_area_neg:.4f})",
-    #     )
-    #     ax2.legend()
-    #     fig2.show()
 
     return fig, ax
 
@@ -745,10 +727,10 @@ def boxen_color_mapper(s: str):
 
 HUE_COL = TRAINING_SET_COL
 
-def make_boxen_colors(df_bundle: CSVBundle) -> Dict[str, str]:
+def make_boxen_colors(results_df: pd.DataFrame) -> Dict[str, str]:
     # apply color based on the training set
     boxen_colors = {
-        key: boxen_color_mapper(key) for key in np.unique(df_bundle.loo[HUE_COL])
+        key: boxen_color_mapper(key) for key in np.unique(results_df[HUE_COL])
     }
 
     return boxen_colors
@@ -785,7 +767,7 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False, roc_average: str = "mean
     roc_data = load_rocs()
 
     boxen_x = sorted(df_bundle.loo[HUE_COL].unique(), key=set_order_mapper)
-    boxen_colors = make_boxen_colors(df_bundle)
+    boxen_colors = make_boxen_colors(df_bundle.loo)
     colors_sorted = [boxen_colors[k] for k in boxen_x]
     mosaic = [[loo_wake, loo_sleep], [loo_diagnosis, loo_roc]]
     if use_l3o:
@@ -1039,20 +1021,40 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False, roc_average: str = "mean
 
 
 def easy_wake_level_t(
-    activity: np.ndarray, wakes: np.ndarray, non_masked: np.ndarray, t: float
+    activity: np.ndarray, wakes: np.ndarray, non_masked: np.ndarray, t: float, return_counts=False
 ) -> np.ndarray:
-    """Returns the fraction of easy to score wakes at threshold `t`. Assumes that `activty`, `wakes`, and `non_masked` all have the same shape or broadcastable shapes, and that the axes are (Batch, Time).
+    """Returns the fraction of easy to score wakes at threshold `t`.
+    Assumes that `activty`, `wakes`, and `non_masked` all have the
+    same shape or broadcastable shapes, and that the axes are (Batch, Time).
 
     The return has shape (Batch,) and dtype float"""
     high_activity = activity >= t
     non_masked_weights = wakes * non_masked
-    c = np.sum(high_activity * non_masked_weights, axis=1) / np.sum(
-        non_masked_weights, axis=1
-    )
+    c = np.sum(high_activity * non_masked_weights, axis=1)
+
+    if not return_counts:
+        total = np.sum(non_masked_weights, axis=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            c = np.true_divide(c, total)
+            c[total == 0] = np.nan  # set to nan if no non-masked data
+    return c
+
+def percent_wake(wakes: np.ndarray, non_masked: np.ndarray) -> np.ndarray:
+    """Returns the fraction of time spent awake during non-masked periods.
+    Assumes that `wakes` and `non_masked` have the same shape or broadcastable shapes,
+    and that the axes are (Batch, Time).
+
+    The return has shape (Batch,) and dtype float"""
+    non_masked_weights = wakes * non_masked
+    c = np.sum(non_masked_weights, axis=1)
+    total = np.sum(non_masked, axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        c = np.true_divide(c, total)
+        c[total == 0] = np.nan  # set to nan if no non-masked data
     return c
 
 
-def make_figure_2_compact():
+def make_figure_2_compact(return_counts: bool = False, compute_easy_wakes: bool = True, easy_wake_threshold: float = 5.0):
     cb_colors = set_colorblind_friendly_colors()
 
     # Create a 2-row layout: large regplot on top, compact boxen plot below (shared x-axis).
@@ -1064,6 +1066,8 @@ def make_figure_2_compact():
         sharex=True,
     )
 
+    set_tag("with-dreamt")
+
     model_io = load_cached_model_in_out()
     activity = model_io.X[..., 0]
     # bin wake activity into 30s epochs, currently at 15 seconds
@@ -1072,12 +1076,14 @@ def make_figure_2_compact():
     wakes = model_io.y == 0
     non_masked = model_io.y >= 0
 
+
     easy = easy_wake_level_t(
         activity30,
         wakes,
         non_masked,
-        t=5,
-    )
+        t=easy_wake_threshold,
+        return_counts=return_counts,
+    ) if compute_easy_wakes else percent_wake(wakes, non_masked)
     easy_df = pd.DataFrame({"test_ids": model_io.subject_ids, "easy_wakes": easy})
 
     rocs = load_rocs()
@@ -1092,6 +1098,9 @@ def make_figure_2_compact():
     cv_auc = pd.merge(cvr, auroc_df, on="unique_key")
 
     cvr_plus = pd.merge(cv_auc, easy_df, on="test_ids")
+    cvr_plus['total_epochs'] = cvr_plus['wake_count'] + cvr_plus['sleep_count']
+    cvr_plus['fraction_wake'] = cvr_plus['wake_count'] / cvr_plus['total_epochs']
+
     cvr_diag = cvr_plus[(cvr_plus["train_dataset"] == cvr_plus["test_dataset"])]
 
     # datasets of interest and mapping -> colors/markers/pretty names
@@ -1100,17 +1109,22 @@ def make_figure_2_compact():
     colors_map = dict(zip(sets, [cb_colors[0], cb_colors[1], cb_colors[6]]))
     pretty = {k: DATA_SET_PRETTY_NAMES[k] for k in sets}
 
+    x_col = "easy_wakes" if compute_easy_wakes else (
+        "fraction_wake" if not return_counts else "wake_count")
+    y_col = "auroc"
+
     # --- Regression line fitted to all points (no scatter) ---
     if len(cvr_diag) > 1:
         sns.regplot(
             data=cvr_diag,
-            x="easy_wakes",
-            y="auroc",
+            x=x_col,
+            y=y_col,
             scatter=False,
             ax=ax_reg,
             line_kws={"color": "black", "linewidth": 2},
             ci=95,
         )
+    
 
     # --- Scatter points per dataset with different symbols, plotted on same axes ---
     for ds in sets:
@@ -1119,8 +1133,8 @@ def make_figure_2_compact():
             print(f"No data for dataset {ds}, skipping scatter points.")
             continue
         ax_reg.scatter(
-            sub["easy_wakes"],
-            sub["auroc"],
+            sub[x_col],
+            sub[y_col],
             label=pretty[ds],
             marker=marker_map[ds],
             s=60,
@@ -1128,15 +1142,15 @@ def make_figure_2_compact():
             edgecolor="k",
             alpha=0.9,
         )
-        easy_wake_max = sub["easy_wakes"].max()
-        easy_wake_index = sub["easy_wakes"].idxmax()
-        easy_wake_auroc = sub.loc[easy_wake_index, "auroc"]
+        easy_wake_max = sub[x_col].max()
+        easy_wake_index = sub[x_col].idxmax()
+        easy_wake_auroc = sub.loc[easy_wake_index, y_col]
         print(
-            f"Dataset {ds}: max easy_wakes={easy_wake_max:.3f} with auroc={easy_wake_auroc:.3f}, subject id={sub.loc[easy_wake_index, 'test_ids']}"
+            f"Dataset {ds}: max {x_col}={easy_wake_max:.3f} with {y_col}={easy_wake_auroc:.3f}, subject id={sub.loc[easy_wake_index, 'test_ids']}"
         )
 
     ax_reg.set_ylim(0.0, 1.05)
-    ax_reg.set_ylabel("AUROC")
+    ax_reg.set_ylabel("AUROC" if y_col == "auroc" else y_col)
     ax_reg.set_xlabel("")  # shared x-label shown on the bottom axis
     make_plot_pretty(ax_reg, fontsize_labels=16, fontsize_ticks=14)
     # moved legend to bottom-right as requested
@@ -1145,8 +1159,8 @@ def make_figure_2_compact():
     # compute p-value for the overall fit and add bottom-center text
     p_value = np.nan
     if cvr_diag.shape[0] >= 2:
-        x = cvr_diag["easy_wakes"].to_numpy(dtype=float)
-        y = cvr_diag["auroc"].to_numpy(dtype=float)
+        x = cvr_diag[x_col].to_numpy(dtype=float)
+        y = cvr_diag[y_col].to_numpy(dtype=float)
         try:
 
             lr = stats.linregress(x, y)
@@ -1162,7 +1176,7 @@ def make_figure_2_compact():
 
     sns.boxenplot(
         data=cvr_diag,
-        x="easy_wakes",
+        x=x_col,
         y="test_dataset",
         order=order,
         orient="h",
@@ -1173,7 +1187,12 @@ def make_figure_2_compact():
 
     # Replace categorical tick labels with pretty names and remove spines for a cleaner look
     ax_box.set_yticklabels([pretty[k] for k in order])
-    ax_box.set_xlabel("Fraction of Easy to Score Wakes")
+    x_label = (
+        f"{'Number' if return_counts else 'Fraction'} of Wakes with Activity ≥ {easy_wake_threshold}"
+        if compute_easy_wakes
+        else f"{'Number' if return_counts else 'Fraction'} of Epochs Spent Awake"
+    )
+    ax_box.set_xlabel(x_label)
     ax_box.set_ylabel("")
     make_plot_pretty(ax_box, fontsize_labels=14, fontsize_ticks=12)
     ax_box.spines["top"].set_visible(False)
@@ -1181,8 +1200,8 @@ def make_figure_2_compact():
     ax_box.spines["left"].set_visible(False)
 
     # Align x-limits between plots (use combined data extents with a small margin)
-    if not cvr_diag["easy_wakes"].empty:
-        xmin, xmax = cvr_diag["easy_wakes"].min(), cvr_diag["easy_wakes"].max()
+    if not cvr_diag[x_col].empty:
+        xmin, xmax = cvr_diag[x_col].min(), cvr_diag[x_col].max()
         margin = max(0.01, (xmax - xmin) * 0.05)
         ax_reg.set_xlim(xmin - margin, xmax + margin)
         ax_box.set_xlim(xmin - margin, xmax + margin)

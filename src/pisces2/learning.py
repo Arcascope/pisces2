@@ -512,6 +512,7 @@ class LOOClassifierConfig:
     feature_cache_dir: Path  # Preprocessed features are saved in here.
     focal_alpha: List[float]  # Focal loss alpha values
     sleep_class_label: int  # Label for sleep class
+    run_seed: int | None = None  # Random seed for reproducibility, None to not set a seed
     epochs: int = 50
     batch: int = 8
     force_retrain: bool = (
