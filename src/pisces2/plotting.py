@@ -1244,6 +1244,8 @@ def plot_subject_results(
     class_names: list,
     y_pred_class: np.ndarray = None,
     optimal_threshold=None,
+    wake_accuracy: float | None = None,
+    sleep_accuracy: float | None = None,
     scorer: ThresholdFinder = None,
     save_path=None,
     dataset_name=None,
@@ -1342,89 +1344,76 @@ def plot_subject_results(
             label="HR Std",
         )
 
-    if num_classes <= 2:
-        # Binary: probability of sleep
-        output_times = feature_times[::len(feature_times)//len(y_pred_prob)]
-        axes[4 - idx_adj].plot(output_times, y_pred_prob, "k-", linewidth=1.5)
-        axes[4 - idx_adj].set_ylabel("P(Sleep)", fontsize=10)
-        axes[4 - idx_adj].set_ylim(-0.05, 1.05)
-        axes[4 - idx_adj].grid(True, alpha=0.3)
-
-        # PSG ground truth
-        if true_psg is not None:
-            axes[4 - idx_adj].step(
-                output_times,
-                true_psg,
-                where="post",
-                color="purple",
-                linewidth=1.5,
-                label="PSG Label",
+    # Multi-class: stacked probability plot
+    colors = ["yellow", "lightblue", "darkblue", "red"] \
+        if num_classes <= 4 else (
+            ["yellow", "lightblue", "red"] if num_classes == 2 else (
+                ["yellow", "blue"]
             )
-            axes[4 - idx_adj].legend(loc="upper right")
-        if scorer is not None:
-            optimal_threshold = scorer.thresholds[0]
-        if optimal_threshold is not None:
-            axes[4 - idx_adj].axhline(optimal_threshold,
-                            color='tab:orange',
-                            linestyle='--',
-                            linewidth=1.5,
-                            label='Training set best threshold')
-            y_pred_class = y_pred_class or y_pred_prob > optimal_threshold
-            axes[4 - idx_adj].step(output_times,
-                         y_pred_class,
-                         where='post',
-                         color='orange', linewidth=1.5, label='Prediction')
-            axes[4 - idx_adj].legend(loc='upper right')
-    else:
-        # Multi-class: stacked probability plot
-        colors = ["yellow", "lightblue", "darkblue", "red"]
-        output_times = feature_times[::len(feature_times)//len(y_pred_prob)]
-        axes[4 - idx_adj].stackplot(
-            output_times,
-            *[y_pred_prob[:, i] for i in range(num_classes)],
-            colors=colors[:num_classes],
-            labels=class_names,
-            alpha=0.8,
         )
-        axes[4 - idx_adj].set_ylabel("Class Probabilities", fontsize=10)
-        axes[4 - idx_adj].set_ylim(0, 1)
-        axes[4 - idx_adj].legend(loc="upper right", ncol=num_classes)
-        axes[4 - idx_adj].grid(True, alpha=0.3)
+    output_times = feature_times[::len(feature_times)//len(y_pred_prob)]
+    axes[4 - idx_adj].stackplot(
+        output_times,
+        *[y_pred_prob[:, i] for i in range(num_classes)],
+        colors=colors[:num_classes],
+        labels=class_names,
+        alpha=0.8,
+    )
+    axes[4 - idx_adj].set_ylabel("Class Probabilities", fontsize=10)
+    axes[4 - idx_adj].set_ylim(0, 1)
+    axes[4 - idx_adj].legend(loc="upper right", ncol=num_classes)
+    axes[4 - idx_adj].grid(True, alpha=0.3)
 
-        # PSG ground truth and predictions
-        if true_psg is not None:
-            print("Unique PSG labels:", np.unique(true_psg))
+    if has_threshold:
+        label_str = ""
+        if wake_accuracy is not None:
+            label_str += f"Wake Acc: {wake_accuracy:.2f} "
+        if sleep_accuracy is not None:
+            label_str += f"Sleep Acc: {sleep_accuracy:.2f}"
+        if label_str:
+            label_str = " (" + label_str.strip() + ")"
+        axes[4 - idx_adj].axhline(
+            y=optimal_threshold,
+            color="red",
+            linestyle="--",
+            label=f"Threshold {label_str}",
+        )
+        axes[4 - idx_adj].legend(loc="upper right")
 
-            axes[5 - idx_adj].step(
-                output_times,
-                true_psg,
-                where="post",
-                color="black",
-                linewidth=2,
-                label="PSG Truth",
-                alpha=0.7,
-            )
+    # PSG ground truth and predictions
+    if true_psg is not None:
+        print("Unique PSG labels:", np.unique(true_psg))
 
-            if y_pred_class is None:
-                y_pred_class = (np.argmax(y_pred_prob, axis=1) \
-                    if scorer is None else scorer.predict(y_pred=y_pred_prob))
-            axes[5 - idx_adj].step(
-                output_times,
-                y_pred_class,
-                where="post",
-                marker="1",
-                color="red",
-                linewidth=1.5,
-                label="Prediction",
-                alpha=0.9,
-            )
+        axes[5 - idx_adj].step(
+            output_times,
+            true_psg,
+            where="post",
+            color="black",
+            linewidth=2,
+            label="PSG Truth",
+            alpha=0.7,
+        )
 
-            axes[5 - idx_adj].set_ylabel("Sleep Stage", fontsize=10)
-            axes[5 - idx_adj].set_ylim(-0.5, num_classes - 0.5)
-            axes[5 - idx_adj].set_yticks(list(range(num_classes)))
-            axes[5 - idx_adj].set_yticklabels(class_names)
-            axes[5 - idx_adj].legend(loc="upper right")
-            axes[5 - idx_adj].grid(True, alpha=0.3)
+        if y_pred_class is None:
+            y_pred_class = (np.argmax(y_pred_prob, axis=1) \
+                if scorer is None else scorer.predict(y_pred=y_pred_prob))
+        axes[5 - idx_adj].step(
+            output_times,
+            y_pred_class,
+            where="post",
+            marker="1",
+            color="red",
+            linewidth=1.5,
+            label="Prediction",
+            alpha=0.9,
+        )
+
+        axes[5 - idx_adj].set_ylabel("Sleep Stage", fontsize=10)
+        axes[5 - idx_adj].set_ylim(-0.5, num_classes - 0.5)
+        axes[5 - idx_adj].set_yticks(list(range(num_classes)))
+        axes[5 - idx_adj].set_yticklabels(class_names)
+        axes[5 - idx_adj].legend(loc="upper right")
+        axes[5 - idx_adj].grid(True, alpha=0.3)
 
     axes[-1].set_xlabel("Time (s)", fontsize=10)
     title = f"Sleep Analysis - Subject {subject_id}"

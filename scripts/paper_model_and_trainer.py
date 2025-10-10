@@ -1213,6 +1213,11 @@ class SleepClassifier(plearn.LOOClassifier):
                     if accel_df[TIMESTAMP_COL].iloc[0] > 1e9:
                         accel_df[TIMESTAMP_COL] /= 1000  # Convert to seconds if needed
                     try:
+                        sleep_threshold = row_data.get("threshold", None)
+                        if sleep_threshold is not None:
+                            wake_threshold = 1 - sleep_threshold
+                        else:
+                            wake_threshold = None
                         plotting.plot_subject_results(
                             subject_id=test_subject,
                             accel_df=accel_df,
@@ -1223,6 +1228,9 @@ class SleepClassifier(plearn.LOOClassifier):
                             y_pred_class=y_pred_class,
                             num_classes=self.config.num_classes,
                             class_names=get_class_names(self.config.num_classes),
+                            optimal_threshold=wake_threshold,
+                            wake_accuracy=row_data.get("wake_accuracy", None),
+                            sleep_accuracy=row_data.get("sleep_accuracy", None),
                             save_path=plot_save_path,
                             dataset_name=test_dataset,
                         )
