@@ -12,7 +12,7 @@
     "leave_k_out": null,
     "k_new": null,
     "run_seed": 48109,
-    "mc_iter": 1,
+    "mc_iter": 10,
     "roc_legend": "Tr: Healthy",
     "run_extn": "LOO-mini-healthy",
     "params": {

@@ -469,16 +469,16 @@ class SleepClassifier(plearn.LOOClassifier):
         testing_sets: List[str],
         training_metrics: List[Callable],
         loss: Callable,
-        initial_lr: float,
         test_key: str,
         epochs: int,
         batch: int,
         fit_verbose: int = 0,
         fit_seed: int | None = None,
     ):
-        start = time.time()
+        outer_start = time.time()
         # Create and compile model
         if fit_seed is not None:
+            print(f"Setting fit seed to {fit_seed} for reproducibility")
             tf.config.experimental.enable_op_determinism()
             keras.utils.set_random_seed(fit_seed)
 
@@ -528,6 +528,18 @@ class SleepClassifier(plearn.LOOClassifier):
         # Train model
         print(f"\nTraining shape: {X_train.shape} -> {y_train.shape}")
         print(f"Testing shape: {X_test.shape} -> {y_test.shape}")
+        # contextualize the results, compare stats of train and test sets
+        print(
+            f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\t std: {np.std(X_train, axis=(0, 1))}"
+        )
+        test_means = np.mean(X_test, axis=0)
+        while test_means.ndim > 1:
+            test_means = np.mean(test_means, axis=0)
+
+        test_stds = np.std(X_test, axis=0)
+        while test_stds.ndim > 1:
+            test_stds = np.std(test_stds, axis=0)
+        print(f"X_test\n\tmean: {test_means}\n\t std: {test_stds}")
 
         start = time.time()
         _ = model.fit(
@@ -541,19 +553,6 @@ class SleepClassifier(plearn.LOOClassifier):
         )
         end = time.time()
         print(f">>>>>>> Took {end - start:.2f} seconds to train 1 split")
-
-        # contextualize the results, compare stats of train and test sets
-        print(
-            f"X_train\n\tmean: {np.mean(X_train, axis=(0, 1))}\n\t std: {np.std(X_train, axis=(0, 1))}"
-        )
-        test_means = np.mean(X_test, axis=0)
-        while test_means.ndim > 1:
-            test_means = np.mean(test_means, axis=0)
-
-        test_stds = np.std(X_test, axis=0)
-        while test_stds.ndim > 1:
-            test_stds = np.std(test_stds, axis=0)
-        print(f"X_test\n\tmean: {test_means}\n\t std: {test_stds}")
 
         if testing_sets:
             set_select = np.full(shape=sets_train.shape, fill_value=False, dtype=bool)
@@ -574,17 +573,7 @@ class SleepClassifier(plearn.LOOClassifier):
             y_train_from_test_set = y_train
         print(f"Evaluating on {X_train_from_test_set.shape[0]} subjects")
         y_train_pred_logits = model(X_train_from_test_set, training=False)
-        outputs_1d = y_train_pred_logits.shape[-1] == 1
-        if outputs_1d:
-            y_train_pred_logits = y_train_pred_logits[
-                ..., -1
-            ]  # Get logits for the sleep class
-            y_train_pred_proba = 1 / (1 + np.exp(-y_train_pred_logits))
-            y_train_pred_proba = tf.stack(
-                [1 - y_train_pred_proba, y_train_pred_proba], axis=-1
-            ).numpy()
-        else:
-            y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1).numpy()
+        y_train_pred_proba = tf.nn.softmax(y_train_pred_logits, axis=-1).numpy()
 
         sleep_proba = 1 - y_train_pred_proba[..., WAKE_CLASS]
         not_masked = y_train_from_test_set >= 0
@@ -595,6 +584,7 @@ class SleepClassifier(plearn.LOOClassifier):
                             np.where(not_wake, 1, 0), 
                             y_train_from_test_set)
         
+        print("Evaluating model on training data to find optimal thresholds...")
         if SLEEP_CLASS_TARGET_ACCS is not None:
             thresholds = np.zeros(len(SLEEP_CLASS_TARGET_ACCS), dtype=np.float32)
             # Find optimal threshold for each sleep accuracy point
@@ -615,7 +605,6 @@ class SleepClassifier(plearn.LOOClassifier):
             thresholds = [None]  # hacky way to turn off threshold, just argmax
         # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
 
-        print("Evaluating model on training data to find optimal thresholds...")
         y_train_pred, y_train_proba, metrics_train = plearn.evaluate_predictions(
             y_test=y_train_from_test_set,
             y_pred=y_train_pred_proba,
@@ -632,12 +621,7 @@ class SleepClassifier(plearn.LOOClassifier):
         print("Evaluating model on test data...")
         X_eval = X_test[None, ...] if X_test.ndim < X_train.ndim else X_test
         y_test_logits = model(X_eval, training=False)
-        if outputs_1d:
-            y_test_logits = y_test_logits[..., -1]  # Get logits for the sleep class
-            y_test_proba = 1 / (1 + np.exp(-y_test_logits))
-            y_test_proba = tf.stack([1 - y_test_proba, y_test_proba], axis=-1).numpy()
-        else:
-            y_test_proba = tf.nn.softmax(y_test_logits, axis=-1).numpy()
+        y_test_proba = tf.nn.softmax(y_test_logits, axis=-1).numpy()
         y_pred_class, y_pred_prob, metrics = plearn.evaluate_predictions(
             y_test=y_test,
             y_pred=y_test_proba,
@@ -668,6 +652,7 @@ class SleepClassifier(plearn.LOOClassifier):
             "train_dataset": training_datasets_combined,
             "commit_hash": self.commit_hash,
             "run_start_time": self.start_time,
+            "fit_seed": fit_seed,
             **metrics,
         }
 
@@ -678,12 +663,9 @@ class SleepClassifier(plearn.LOOClassifier):
             test_ids=ids_test,
         )
 
-        # remove confusion matrix
-        if "confusion_matrix" in row_data:
-            row_data.pop("confusion_matrix")
         self.print_memory_usage()
-        end = time.time()
-        print(f">>>>>>> Single split took {end - start:.2f} seconds.")
+        outer_end = time.time()
+        print(f">>>>>>> Single split took {outer_end - outer_start:.2f} seconds.")
 
         return row_data, roc_data, y_pred_prob, y_pred_class, model
 
@@ -1164,6 +1146,8 @@ class SleepClassifier(plearn.LOOClassifier):
                 if test_key_i in roc_curves:
                     print(f"Skipping {test_key_i} as it's already been computed.")
                     continue
+                split_seed = self.config.run_seed + mc_i \
+                    if self.config.run_seed is not None else None
                 row_data, roc_data, y_pred_prob, y_pred_class, model = (
                     self._run_single_iteration(
                         X_train=X_train,
@@ -1177,21 +1161,19 @@ class SleepClassifier(plearn.LOOClassifier):
                         ids_test=np.array([test_subject]),
                         ids_train=subject_ids[train_indices],
                         sets_train=sets_train,
-                        initial_lr=self.config.lr,
                         test_key=test_key_i,
                         roc_legend_key=roc_legend_key,
                         training_sets=training_sets,
                         testing_sets=[test_dataset],
                         epochs=self.config.epochs,
                         batch=self.config.batch,
-                        fit_seed=self.config.run_seed
+                        fit_seed=split_seed,
                     )
                 )
 
                 row_data = {
                     **row_data,
                     "mc_iter": mc_i + 1,
-                    "run_seed": self.config.run_seed,
                     "subject_id": test_subject,
                 }
 
@@ -1410,7 +1392,6 @@ class SleepClassifier(plearn.LOOClassifier):
                             ids_test=test_subject,
                             ids_train=ids_train,
                             sets_train=sets_train,
-                            initial_lr=self.config.lr,
                             test_key=test_key_i,
                             roc_legend_key=roc_legend_key,
                             training_sets=training_sets,

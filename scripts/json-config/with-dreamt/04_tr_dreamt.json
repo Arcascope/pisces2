@@ -9,6 +9,8 @@
     ],
     "experiment_flag": "dreamt",
     "run_time": 4,
+    "mc_iter": 10,
+    "run_seed": 48109,
     "leave_k_out": null,
     "k_new": null,
     "roc_legend": "Tr: DREAMT",
