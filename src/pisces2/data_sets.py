@@ -311,17 +311,19 @@ def get_subject_data(data: DataSetObject, subject_id: str):
 
 
 def calculate_binary_activity(
-        accelerometer_data: pd.DataFrame,
-        threshold: float = 50.0,
+    accelerometer_data: pd.DataFrame,
+    threshold: float = 50.0,
 ) -> pd.DataFrame:
     """
     Calculate binary activity from accelerometer data using a threshold on the norm of the accelerometer.
     """
-    norm = np.sqrt(accelerometer_data[X_COL]**2 + 
-                   accelerometer_data[Y_COL]**2 + 
-                   accelerometer_data[Z_COL]**2)
+    norm = np.sqrt(
+        accelerometer_data[X_COL] ** 2
+        + accelerometer_data[Y_COL] ** 2
+        + accelerometer_data[Z_COL] ** 2
+    )
     norm = (norm - norm.mean()) / norm.std()
-    norm = norm ** 2
+    norm = norm**2
     binary_activity = np.where(norm > threshold, 1, 0)
     return binary_activity
 
@@ -544,13 +546,6 @@ def align_trim(
         PSG_DT * round(accelerometer_data[timestamp_col].iloc[-1] / PSG_DT),
         psg_data[timestamp_col].iloc[-1],
     )
-    print(f"Trimming data to common time range: {start_time} to {end_time}")
-    print(
-        f"Accelerometer range: {accelerometer_data[timestamp_col].iloc[0]} to {accelerometer_data[timestamp_col].iloc[-1]}"
-    )
-    print(
-        f"PSG range: {psg_data[timestamp_col].iloc[0]} to {psg_data[timestamp_col].iloc[-1]}"
-    )
     psg_data = psg_data[
         (psg_data[timestamp_col] >= start_time) & (psg_data[timestamp_col] <= end_time)
     ]
@@ -561,19 +556,6 @@ def align_trim(
         (accelerometer_data[timestamp_col] >= start_time)
         & (accelerometer_data[timestamp_col] <= end_time)
     ]
-
-    print(
-        "Updated accelerometer range: ",
-        accelerometer_data[timestamp_col].iloc[0],
-        " to ",
-        accelerometer_data[timestamp_col].iloc[-1],
-    )
-    print(
-        "Updated PSG range: ",
-        psg_data[timestamp_col].iloc[0],
-        " to ",
-        psg_data[timestamp_col].iloc[-1],
-    )
 
     return accelerometer_data, psg_data
 
@@ -603,7 +585,6 @@ def mask_data(
             end = min(len(psg_data) - 1, tidx + extra_mask_idx)
             psg_data.loc[start:end, psg_col] = PSG_MASK
             masks_added += 1
-    print(f"Added {masks_added} masks to PSG data.")
     return psg_data
 
 
@@ -645,6 +626,7 @@ def psg_to_sleep_wake(
         np.where(psg_data[psg_col] == 0, wake_class_label, psg_mask),
     )
     return psg_data_copy
+
 
 def compute_motion_rates(
     accelerometer_data: pd.DataFrame,
@@ -912,13 +894,9 @@ def extract_motion(
             wake_class_label=wake_class,
         )
     elif num_classes == 3:
-        num_class_resolved_psg = psg_map(
-            masked_psg_data,
-            mapping_dict=PSG_MAPPING_WNR)
+        num_class_resolved_psg = psg_map(masked_psg_data, mapping_dict=PSG_MAPPING_WNR)
     elif num_classes == 4:
-        num_class_resolved_psg = psg_map(
-            masked_psg_data,
-            mapping_dict=PSG_MAPPING_WLDR)
+        num_class_resolved_psg = psg_map(masked_psg_data, mapping_dict=PSG_MAPPING_WLDR)
     else:
         raise ValueError(
             f"Unsupported number of classes: {num_classes}. "
@@ -995,7 +973,17 @@ class ModelIOBundle:
             input_bundle["subject_ids"],
         )
         return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subids)
-    
+
+    def save_npz(self, npz_path: Path):
+        np.savez_compressed(
+            npz_path,
+            X=self.X,
+            y=self.y,
+            time=self.time,
+            datasets=self.datasets,
+            subject_ids=self.subject_ids,
+        )
+
     @classmethod
     def combine(cls, bundles: List["ModelIOBundle"]) -> "ModelIOBundle":
         if len(bundles) == 0:
@@ -1003,7 +991,7 @@ class ModelIOBundle:
         # concatenate each array along axis 0, except time which should be the same for all
         X = np.concatenate([b.X for b in bundles], axis=0)
         y = np.concatenate([b.y for b in bundles], axis=0)
-        time = bundles[0].time 
+        time = bundles[0].time
         datasets = np.concatenate([b.datasets for b in bundles], axis=0)
         subject_ids = np.concatenate([b.subject_ids for b in bundles], axis=0)
         return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subject_ids)
