@@ -3,6 +3,10 @@ FROM nvcr.io/nvidia/tensorflow:25.02-tf2-py3
 
 # Define build argument for username with default value
 ARG USERNAME=pisces2
+ARG GROUP=pisces
+ARG USER_UID=1234
+ARG USER_GID=1001
+
 
 # Set ulimits for memlock and stack (equivalent to --ulimit flags)
 # Note: These will be defaults but can still be overridden at runtime
@@ -14,8 +18,11 @@ RUN echo "* soft memlock unlimited" >> /etc/security/limits.conf && \
 # Install nvtop for GPU monitoring
 RUN apt-get update && apt-get install -y nvtop && rm -rf /var/lib/apt/lists/*
 
-# Create a non-root user
-RUN useradd -m -u 1234 -s /bin/bash $USERNAME
+# Create a group with GID 1001 (matching host's pisces group)
+RUN groupadd -g ${USER_GID} ${GROUP}
+
+# Create user pisces2 with UID 1234 and add to the pisces group
+RUN useradd -u ${USER_UID} -g ${GROUP} -m -s /bin/bash ${USERNAME}
 
 # Set working directory
 WORKDIR /app
@@ -31,10 +38,11 @@ COPY src/ src/
 COPY warning_grep.sh .
 
 # Install the package in development mode
-RUN pip install -e .
+RUN pip install .
 
 # Change ownership of the app directory to the non-root user
-RUN chown -R $USERNAME:$USERNAME /app
+RUN chown -R $USERNAME:$GROUP /app
+RUN chown -R $USERNAME:$GROUP /home/$USERNAME
 
 # Switch to non-root user
 USER $USERNAME
