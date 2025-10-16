@@ -121,6 +121,68 @@ def get_acc_g_factor(data_set_name):
         if key in data_set_name:
             return ACC_G[key]
 
+class Conv1DBlock(layers.Layer):
+    def __init__(
+        self,
+        filters: int,
+        kernel_size: int,
+        dilation_rate: int = 1,
+        regularizer: keras.regularizers.Regularizer | None = None,
+        name: str = None,
+    ):
+        super(Conv1DBlock, self).__init__(name=name)
+        self.conv = layers.Conv1D(
+            filters,
+            kernel_size=kernel_size,
+            dilation_rate=dilation_rate,
+            padding="same",
+            activation=None,
+            kernel_regularizer=regularizer,
+            name=f"conv_{name}",
+        )
+        self.bn = layers.BatchNormalization(name=f"bn_{name}")
+        self.lky = layers.LeakyReLU(name=f"lky_{name}")
+
+    def call(self, inputs, training=False):
+        x = self.conv(inputs)
+        x = self.bn(x, training=training)
+        x = self.lky(x)
+        return x
+
+class StackedConv1DBlocks(layers.Layer):
+    def __init__(
+        self,
+        n_layers: int,
+        base_filters: int,
+        filters_multiplier: int,
+        kernel_size: int,
+        base_dilation: int = 1,
+        dilation_multiplier: int = 1,
+        regularizer: keras.regularizers.Regularizer | None = None,
+        name: str = None,
+    ):
+        super(StackedConv1DBlocks, self).__init__(name=name)
+        self.blocks = []
+        filters = base_filters
+        dilation = base_dilation
+        for i in range(n_layers):
+            block = Conv1DBlock(
+                filters=int(filters),
+                kernel_size=kernel_size,
+                dilation_rate=dilation,
+                regularizer=regularizer,
+                name=f"{name}_block_{i}",
+            )
+            self.blocks.append(block)
+            filters *= filters_multiplier
+            dilation *= dilation_multiplier
+
+    def call(self, inputs, training=False):
+        x = inputs
+        for block in self.blocks:
+            x = block(x, training=training)
+        return x
+
 class TwoPathSleepModel(keras.Model):
     def __init__(
         self,
@@ -130,7 +192,8 @@ class TwoPathSleepModel(keras.Model):
         kernel_width: int = 5,
         base_dilation: int = 2,
         dilation_multiplier: int = 2,
-        l1reg: float = 1e-5,
+        regularization: float = 1e-5,
+        regularizer: str | None = "l1", # "l1" or "l1l2" or None
         softmax_output: bool = False,
         **kwargs,
     ):
@@ -141,86 +204,68 @@ class TwoPathSleepModel(keras.Model):
         self.kernel_width = kernel_width
         self.base_dilation = base_dilation
         self.dilation_multiplier = dilation_multiplier
-        self.l1reg = l1reg
+        self.layer_regularization = regularization
+        self.regularizer = regularizer
 
         self.softmax_output = softmax_output
 
-        self._regularizer = keras.regularizers.L1(self.l1reg)
+        self._regularizer = self._get_regularizer()
 
         # Main branch - existing architecture
-        self.main_branch_layers = []
-        filters = self.base_filters
-        for i in range(3):
-            conv_layer = layers.Conv1D(
-                filters=int(filters),
-                kernel_size=self.kernel_width,
-                padding="same",
-                activation=None,
-                kernel_regularizer=self._regularizer,
-                name=f"main_conv_{i}",
-            )
-            bn_layer = layers.BatchNormalization(name=f"main_bn_{i}")
-            act_layer = layers.LeakyReLU(name=f"main_lky_{i}")
-            self.main_branch_layers.extend([conv_layer, bn_layer, act_layer])
-            filters *= self.filters_multiplier
+        self.main_branch = StackedConv1DBlocks(
+            n_layers=3,
+            base_filters=self.base_filters,
+            filters_multiplier=self.filters_multiplier,
+            kernel_size=self.kernel_width,
+            regularizer=self._regularizer,
+            name="main_branch",
+        )
 
         # Wide/dilated branch for long-term temporal context
-        self.wide_branch_layers = []
-        filters = self.base_filters
-        dilation = self.base_dilation
-        for i in range(3):
-            conv_layer = layers.Conv1D(
-                filters=int(filters),
-                kernel_size=self.kernel_width,
-                dilation_rate=dilation,
-                padding="same",
-                activation=None,
-                kernel_regularizer=self._regularizer,
-                name=f"wide_conv_{i}",
-            )
-            bn_layer = layers.BatchNormalization(name=f"wide_bn_{i}")
-            act_layer = layers.LeakyReLU(name=f"wide_lky_{i}")
-            self.wide_branch_layers.extend([conv_layer, bn_layer, act_layer])
-            dilation *= self.dilation_multiplier
+        self.wide_branch = StackedConv1DBlocks(
+            n_layers=3,
+            base_filters=self.base_filters,
+            filters_multiplier=self.filters_multiplier,
+            kernel_size=self.kernel_width,
+            base_dilation=self.base_dilation,
+            dilation_multiplier=self.dilation_multiplier,
+            regularizer=self._regularizer,
+            name="wide_branch",
+        )
 
-        # Final classification layer
-        final_filters = self.num_classes
-        self.final_conv = layers.Conv1D(
-            final_filters,
+        self.final_block = Conv1DBlock(
+            filters=self.num_classes,
             kernel_size=5,
             padding="same",
             activation=None,
             kernel_regularizer=self._regularizer,
-            name="final_conv",
+            name="final_block",
         )
-        self.final_bn = layers.BatchNormalization(name="final_bn")
-        self.final_act = layers.LeakyReLU(name="final_lky")
-        self.softmax = layers.Softmax(name="softmax") \
+        self.output_layer = layers.Softmax(name="softmax") \
             if self.softmax_output else layers.Identity()
+        
+
+    def _get_regularizer(self) -> keras.regularizers.Regularizer | None:
+        """Return a regularizer for Conv1D layers."""
+        return self._l1reg() if self.regularizer == "l1" else (
+            self._l1l2reg() if self.regularizer == "l1l2" else None
+        )
 
     def call(self, inputs, training=False):
-        # Main branch forward pass
-        x_main = inputs
-        for layer in self.main_branch_layers:
-            x_main = layer(x_main, training=training)
+        main_out = self.main_branch(inputs, training=training)
+        wide_out = self.wide_branch(inputs, training=training)
+        combined = layers.Concatenate()([main_out, wide_out])
+        final_out = self.final_block(combined, training=training)
+        output = self.output_layer(final_out)
+        return output
 
-        # Wide branch forward pass
-        x_wide = inputs
-        for layer in self.wide_branch_layers:
-            x_wide = layer(x_wide, training=training)
+    def _l1reg(self):
+        """Return a L1 regularizer for Conv1D layers."""
+        return keras.regularizers.L1(self.config.l1reg)
 
-        # Combine branches
-        x = layers.Concatenate(name="concat")([x_main, x_wide])
-
-        # Final classification
-        x = self.final_conv(x, training=training)
-        x = self.final_bn(x, training=training)
-        x = self.final_act(x)
-
-        # Global average pooling and softmax
-        x = layers.GlobalAveragePooling1D(name="gap")(x)
-        x = self.softmax(x)
-        return x
+    def _l1l2reg(self):
+        """Return a L1L2 regularizer for Conv1D layers."""
+        return keras.regularizers.L1L2(l1=self.config.l1reg, l2=1e-4)
 
 
 class SleepClassifier(plearn.LOOClassifier):
