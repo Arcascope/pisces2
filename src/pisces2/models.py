@@ -3,6 +3,8 @@ from keras import layers
 import numpy as np
 import tensorflow as tf
 
+import pisces2.learning as plearn
+
 class Conv1DBlock(layers.Layer):
     def __init__(
         self,
@@ -148,3 +150,83 @@ class TwoPathSleepModel(keras.Model):
     def _l1l2reg(self):
         """Return a L1L2 regularizer for Conv1D layers."""
         return keras.regularizers.L1L2(l1=self.config.l1reg, l2=1e-4)
+    
+    def masked_metrics_compile(self):
+        self.compile(
+            optimizer=keras.optimizers.AdamW(learning_rate=1e-3),
+            loss=plearn.MaskedMetrics.masked_focal_loss,
+            metrics=[
+                plearn.MaskedMetrics.get_class_accuracy(0, class_name="wake"),
+                plearn.MaskedMetrics.get_class_accuracy(1, class_name="sleep"),
+            ]
+        )
+    
+    def train_with_early_stopping(
+        self,
+        train_x,
+        train_y,
+        checkpoint_path: str | Path,
+        verbose: int = 1,
+        epochs: int = 150,
+        batch_size: int = 32,
+        stopping_patience: int = 30,
+        lr_reduce_patience: int = 15,
+        fit_seed: int | None = None,
+    ):
+        if fit_seed is not None:
+            print(f"Setting fit seed to {fit_seed} for reproducibility")
+            tf.config.experimental.enable_op_determinism()
+            keras.utils.set_random_seed(fit_seed)
+        monitor_metric = "loss"
+        metric_mode = "min"
+        callbacks = [
+            keras.callbacks.EarlyStopping(
+                monitor=monitor_metric,
+                patience=stopping_patience,
+                restore_best_weights=True,
+                verbose=0,
+                mode=metric_mode,
+            ),
+            keras.callbacks.ModelCheckpoint(
+                checkpoint_path,
+                monitor=monitor_metric,
+                save_best_only=True,
+                verbose=0,
+                mode=metric_mode,
+            ),
+            keras.callbacks.ReduceLROnPlateau(
+                monitor=monitor_metric,
+                factor=0.8,
+                patience=lr_reduce_patience,
+                min_lr=1e-6,
+                verbose=0,
+                mode=metric_mode,
+            ),
+        ]
+        metrics_history = self.fit(
+            train_x, train_y,
+            epochs=epochs,
+            batch_size=batch_size,
+            validation_split=0.0,
+            verbose=verbose,
+            callbacks=callbacks
+        )
+        # reload best weights
+        self.load_weights(checkpoint_path)
+         
+        return metrics_history
+    
+    def get_config(self):
+        config = super(TwoPathSleepModel, self).get_config()
+        config.update({
+            "num_classes": self.num_classes,
+            "base_filters": self.base_filters,
+            "filters_multiplier": self.filters_multiplier,
+            "kernel_width": self.kernel_width,
+            "base_dilation": self.base_dilation,
+            "dilation_multiplier": self.dilation_multiplier,
+            "regularization": self.layer_regularization,
+            "regularizer": self.regularizer,
+            "softmax_output": self.softmax_output,
+        })
+        return config
