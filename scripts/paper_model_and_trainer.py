@@ -121,6 +121,107 @@ def get_acc_g_factor(data_set_name):
         if key in data_set_name:
             return ACC_G[key]
 
+class TwoPathSleepModel(keras.Model):
+    def __init__(
+        self,
+        num_classes: int = 2,
+        base_filters: int = 4,
+        filters_multiplier: int = 2,
+        kernel_width: int = 5,
+        base_dilation: int = 2,
+        dilation_multiplier: int = 2,
+        l1reg: float = 1e-5,
+        softmax_output: bool = False,
+        **kwargs,
+    ):
+        super(TwoPathSleepModel, self).__init__(**kwargs)
+        self.num_classes = num_classes
+        self.base_filters = base_filters
+        self.filters_multiplier = filters_multiplier
+        self.kernel_width = kernel_width
+        self.base_dilation = base_dilation
+        self.dilation_multiplier = dilation_multiplier
+        self.l1reg = l1reg
+
+        self.softmax_output = softmax_output
+
+        self._regularizer = keras.regularizers.L1(self.l1reg)
+
+        # Main branch - existing architecture
+        self.main_branch_layers = []
+        filters = self.base_filters
+        for i in range(3):
+            conv_layer = layers.Conv1D(
+                filters=int(filters),
+                kernel_size=self.kernel_width,
+                padding="same",
+                activation=None,
+                kernel_regularizer=self._regularizer,
+                name=f"main_conv_{i}",
+            )
+            bn_layer = layers.BatchNormalization(name=f"main_bn_{i}")
+            act_layer = layers.LeakyReLU(name=f"main_lky_{i}")
+            self.main_branch_layers.extend([conv_layer, bn_layer, act_layer])
+            filters *= self.filters_multiplier
+
+        # Wide/dilated branch for long-term temporal context
+        self.wide_branch_layers = []
+        filters = self.base_filters
+        dilation = self.base_dilation
+        for i in range(3):
+            conv_layer = layers.Conv1D(
+                filters=int(filters),
+                kernel_size=self.kernel_width,
+                dilation_rate=dilation,
+                padding="same",
+                activation=None,
+                kernel_regularizer=self._regularizer,
+                name=f"wide_conv_{i}",
+            )
+            bn_layer = layers.BatchNormalization(name=f"wide_bn_{i}")
+            act_layer = layers.LeakyReLU(name=f"wide_lky_{i}")
+            self.wide_branch_layers.extend([conv_layer, bn_layer, act_layer])
+            dilation *= self.dilation_multiplier
+
+        # Final classification layer
+        final_filters = self.num_classes
+        self.final_conv = layers.Conv1D(
+            final_filters,
+            kernel_size=5,
+            padding="same",
+            activation=None,
+            kernel_regularizer=self._regularizer,
+            name="final_conv",
+        )
+        self.final_bn = layers.BatchNormalization(name="final_bn")
+        self.final_act = layers.LeakyReLU(name="final_lky")
+        self.softmax = layers.Softmax(name="softmax") \
+            if self.softmax_output else layers.Identity()
+
+    def call(self, inputs, training=False):
+        # Main branch forward pass
+        x_main = inputs
+        for layer in self.main_branch_layers:
+            x_main = layer(x_main, training=training)
+
+        # Wide branch forward pass
+        x_wide = inputs
+        for layer in self.wide_branch_layers:
+            x_wide = layer(x_wide, training=training)
+
+        # Combine branches
+        x = layers.Concatenate(name="concat")([x_main, x_wide])
+
+        # Final classification
+        x = self.final_conv(x, training=training)
+        x = self.final_bn(x, training=training)
+        x = self.final_act(x)
+
+        # Global average pooling and softmax
+        x = layers.GlobalAveragePooling1D(name="gap")(x)
+        x = self.softmax(x)
+        return x
+
 
 class SleepClassifier(plearn.LOOClassifier):
 
