@@ -73,7 +73,7 @@ class ThresholdFinder:
 
         # Convert logits to probabilities
         # elements here represent the probability of the target class
-        y_pred_prob = tf.sigmoid(y_pred).numpy().flatten() if from_logits \
+        y_pred_prob = tf.softmax(y_pred, axis=-1).numpy().flatten() if from_logits \
             else y_pred.flatten() if isinstance(y_pred, np.ndarray) \
             else y_pred.numpy().flatten()
 

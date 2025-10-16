@@ -115,7 +115,7 @@ def plot_tst_bland_altman(
         fig, ax = axis.figure, axis
 
     # Define color and style mappers following the same pattern as plot_roc_curves
-    cb_colors = set_colorblind_friendly_colors()
+    cb_colors = plotting.set_colorblind_friendly_colors()
 
     # apply color based on the testing set
     def color_mapper(s: str):
@@ -302,178 +302,6 @@ def compute_aucs(roc_curves: dict) -> Dict[str, float]:
         aucs[test_key] = auc
     return aucs
 
-def plot_roc_curves(
-    roc_curves,
-    legend_color_map: Callable[[str], str],
-    legend_style_map: Callable[[str], str],
-    axis: plt.Axes,
-    mean_curves_only: bool = False,
-    add_ci_shading: bool = True,
-    average: str = "mean",
-    average_axis: str = "y",
-):
-    """
-    Plot ROC curves for multiple test splits with average curve per dataset.
-
-    Parameters:
-    -----------
-    roc_curves : dict
-        Dictionary with test keys as keys and dict with 'fpr', 'tpr', 'thresholds', 'legend_key' as values.
-    legend_color_map : Callable[[str], str]
-        Function mapping dataset names to colors.
-    legend_style_map : Callable[[str], str]
-        Function mapping dataset names to line styles.
-    axis : plt.Axes, optional
-        Matplotlib axis to plot on. If None, a new figure and axis are created.
-    mean_curves_only : bool
-        If True, only plot the mean ROC curves per dataset, not individual curves.
-    add_ci_shading : bool
-        If True, add shading for standard deviation around mean curves.
-    average : str
-        Method to average curves: 'mean' or 'median'
-    average_axis : str
-        Axis along which to average: 'x' or 'y'. Default is 'y', which averages TPR at common FPR points.
-
-    Returns:
-    --------
-    fig, ax : matplotlib figure and axis objects
-    """
-
-    fig, ax = axis.figure, axis
-
-    # Group curves by dataset
-    dataset_curves = {}
-    for test_key, roc_data in roc_curves.items():
-        if "test_dataset" in roc_data:
-            roc_data["legend_key"] = roc_data["test_dataset"]
-        dataset = roc_data.get("legend_key", "unknown")
-        if dataset not in dataset_curves:
-            dataset_curves[dataset] = {}
-        dataset_curves[dataset][test_key] = roc_data
-
-    # Common threshold points for interpolation (for averaging)
-    # _prs = _tprs or _fprs depending on average_axis
-    common_pr = np.linspace(0, 1, 1001)
-    mean_prs = np.zeros((len(dataset_curves), common_pr.shape[0]))
-    colors_used = []
-    data_set_curve_list = list(dataset_curves.items())
-    data_set_curve_list = sorted(data_set_curve_list, key=lambda x: x[0])[::-1]
-
-    def interp(tpr, fpr):
-        y = tpr if average_axis == "y" else fpr
-        x = fpr if average_axis == "y" else tpr
-        return np.interp(common_pr, x, y)
-
-    # Process each dataset
-    for dataset_idx, (dataset, curves) in enumerate(data_set_curve_list):
-        n_curves = len(curves)
-        dataset_color = mcolors.to_rgba(legend_color_map(dataset))
-        interpolated_prs = np.zeros((n_curves, common_pr.shape[0]))
-        interpolated_thresholds = np.zeros((n_curves, common_pr.shape[0]))
-        training_thresholds = np.full(n_curves, np.nan)
-        aucs = []
-
-        # Plot individual curves for this dataset
-        for i, (test_key, roc_data) in enumerate(curves.items()):
-            fpr = roc_data["fpr"]
-            tpr = roc_data["tpr"]
-            thresholds = roc_data["thresholds"]
-            if "training_threshold" in roc_data:
-                training_thresholds[i] = roc_data["training_threshold"]
-
-            # Calculate AUC
-            auc = scipy.integrate.trapezoid(tpr, fpr)
-            aucs.append(auc)
-
-            # # Interpolate TPR at common FPR points for averaging
-            # # Handle edge case where TPR might not start at 0 or end at 1
-            # fpr[0] = 0.0
-            # tpr[0] = 0.0
-            # fpr[-1] = 1
-            # tpr[-1] = 1
-
-            # Create interpolation function
-            interpolated_pr = interp(fpr=fpr, tpr=tpr)
-            interpolated_threshold = interp(fpr=fpr, tpr=tpr)
-            interpolated_pr[0] = 0
-            interpolated_prs[i] = interpolated_pr
-
-            interpolated_thresholds[i] = interpolated_threshold
-
-            # Plot individual curve with lighter version of dataset color
-            if not mean_curves_only:
-                ax.plot(
-                    fpr,
-                    tpr,
-                    color=dataset_color,
-                    ls=legend_style_map.get(dataset, "-"),
-                    alpha=0.3,
-                    linewidth=1,
-                    label=None,
-                )
-
-        # Calculate and plot average ROC curve for this dataset
-        mean_pr: np.ndarray
-        mean_fpr: np.ndarray
-        if len(interpolated_prs) > 1:
-            avg_func = np.mean if average == "mean" else np.median
-            mean_pr = avg_func(interpolated_prs, axis=0)
-            mean_y = mean_pr if average_axis == "y" else common_pr
-            mean_x = common_pr if average_axis == "y" else mean_pr
-            mean_prs[dataset_idx] = mean_pr
-            std_tpr = np.std(interpolated_prs, axis=0)
-            mean_auc = scipy.integrate.trapezoid(mean_y, mean_x)
-            ci = quick_ci95(aucs)
-
-            # Plot mean curve for this dataset
-            ax.plot(
-                mean_x,
-                mean_y,
-                color=dataset_color,
-                linewidth=3,
-                ls=legend_style_map(dataset),
-                label=f"{dataset} AUC CI: ({mean_auc-ci:3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
-            )
-            colors_used.append(dataset_color)
-
-            # Add confidence interval for this dataset
-            if add_ci_shading:
-                ax.fill_between(
-                    mean_x,
-                    np.clip(mean_y - std_tpr, 0, 1),
-                    np.clip(mean_y + std_tpr, 0, 1),
-                    alpha=0.15,
-                    color=dataset_color,
-                )
-        elif len(interpolated_prs) == 1:
-            # Single curve for this dataset
-            mean_tpr = interpolated_prs[0]
-            mean_fpr = common_pr
-            mean_auc = aucs[0]
-            ax.plot(
-                mean_fpr,
-                mean_tpr,
-                color=dataset_color,
-                ls=legend_style_map.get(dataset, "-"),
-                linewidth=3,
-                alpha=0.9,
-                label=f"{dataset} (AUC = {mean_auc:.2f})",
-            )
-
-    # Add diagonal line for random classifier
-    ax.plot([0, 1], [0, 1], "k--", alpha=0.5, linewidth=1, label="Random Classifier")
-
-    # Formatting
-    ax.set_xlabel("Wake scored as NREM or REM (False Positive Rate)")
-    ax.set_ylabel("Sleep scored as Sleep (True Positive Rate)")
-
-    ax.legend(loc="lower right")
-
-    ax.set_xlim([0, 1])
-    ax.set_ylim([0, 1])
-
-    return fig, ax
-
 
 
 
@@ -481,6 +309,7 @@ OSA_COL = "OSA status"
 N_ADDED_COL = "N added"
 TRAINING_SET_COL = "Training Data Set"
 TESTING_SET_COL = "Testing Data Set"
+HUE_COL = TRAINING_SET_COL
 WSS_FPR_COL = "Wake Scored as Sleep (FPR)"
 WAKE_ACC_COL = "Wake Accuracy"
 DATA_SET_PRETTY_NAMES = {
@@ -516,84 +345,6 @@ def enrich_csvs(bundle: CSVBundle) -> CSVBundle:
         bundle.l3o[WAKE_ACC_COL] = bundle.l3o["wake_accuracy"]
 
     return bundle
-
-
-def set_global_plotting_style():
-    font_names = [f.name for f in fm.fontManager.ttflist]
-    if "Arial" in font_names:
-        font_family = "Arial"
-    elif "Helvetica" in font_names:
-        font_family = "Helvetica"
-    else:
-        font_family = "sans-serif"
-
-    plt.rcParams["font.family"] = font_family
-    plt.rcParams["font.size"] = 20
-
-
-def make_plot_pretty(ax, fontsize_labels=16, fontsize_ticks=14):
-    """
-    Apply Olivia's design guidelines to make matplotlib plots look more professional.
-
-    Parameters:
-    -----------
-    ax : plt.Axes
-        The matplotlib Axes object to be styled
-    fontsize_labels : int
-        Font size for x and y labels (default: 16)
-    fontsize_ticks : int
-        Font size for tick labels (default: 14)
-
-    Returns:
-    --------
-    ax : plt.Axes
-        The styled matplotlib Axes object
-    """
-    # Set font to Arial or Helvetica
-    # Check if Arial is available, otherwise fall back to Helvetica or sans-serif
-
-    # Turn off the top and right spines
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-
-    # Set font sizes for labels and ticks
-    if ax.get_xlabel():
-        ax.set_xlabel(ax.get_xlabel(), fontsize=fontsize_labels)
-    if ax.get_ylabel():
-        ax.set_ylabel(ax.get_ylabel(), fontsize=fontsize_labels)
-
-    ax.tick_params(axis="both", which="major", labelsize=fontsize_ticks)
-
-    # Remove grid if present
-    ax.grid(False)
-
-    # Automatically reposition the legend to avoid overlapping with data
-    if ax.get_legend() is not None:
-        ax.legend(frameon=False, loc="best")
-
-    return ax
-
-# Okabe-Ito colorblind-friendly palette
-CB_COLORS = [
-    "#E69F00",  # orange
-    "#56B4E9",  # sky blue
-    "#009E73",  # bluish green
-    "#F0E442",  # yellow
-    "#0072B2",  # blue
-    "#D55E00",  # vermilion
-    "#CC79A7",  # reddish purple
-    "#000000",  # black
-]
-
-def set_colorblind_friendly_colors():
-    """
-    Set a colorblind-friendly color palette for the current matplotlib session.
-    This uses a variant of the Okabe-Ito colorblind-friendly palette.
-    """
-
-    plt.rcParams["axes.prop_cycle"] = cycler("color", CB_COLORS)
-
-    return CB_COLORS 
 
 
 def save_figure(fig, filename, dpi=300):
@@ -706,59 +457,14 @@ def create_multipart_figure(
 
     return canvas
 
-def set_order_mapper(s: str):
-    if "Healthy" in s and "+" not in s:
-        return 0
-    elif "Clinical" in s and "+" not in s:
-        return 1
-    elif "+" in s:
-        return 2
-    elif "DREAMT" in s:
-        return 6
-    else:
-        return 99
-
-def boxen_color_mapper(s: str):
-    set_order = set_order_mapper(s)
-    if set_order < len(CB_COLORS):
-        return CB_COLORS[set_order]
-    else:
-        return "#333333"
-
-HUE_COL = TRAINING_SET_COL
-
-def make_boxen_colors(results_df: pd.DataFrame) -> Dict[str, str]:
-    # apply color based on the training set
-    boxen_colors = {
-        key: boxen_color_mapper(key) for key in np.unique(results_df[HUE_COL])
-    }
-
-    return boxen_colors
-
-def roc_color_mapper(s: str):
-    # want "Tr: Healthy" to match the color for "Healthy" from boxen_color_mapper
-    import re
-    # Match "Tr: <dataset>" or "Tr: <dataset> + <dataset>"
-    match = re.search(r"Tr: ((\w+)(?: ?\+ ?(\w+))?)", s)
-    if match:
-        return boxen_color_mapper(match.group(1))
-    return boxen_color_mapper(s)
-
-def roc_style_mapper(s: str):
-    if "Test: Healthy" in s:
-        return ":"
-    else:
-        return "-"
-
-
 def make_figure_1(loo_extn: str, use_l3o: bool = False, roc_average: str = "mean", roc_average_axis: str = "y"):
     loo_wake = "loo-wake"
     loo_sleep = "loo-sleep"
     loo_roc = "loo-roc"
     l3o_wake = "l3o-wake"
     loo_diagnosis = "loo-diagnosis"
-    cb_colors = set_colorblind_friendly_colors()
-    set_global_plotting_style()
+    cb_colors = plotting.set_colorblind_friendly_colors()
+    plotting.set_global_plotting_style()
     set_tag(loo_extn)
     
     # load in the data, this uses the global environment we set using set_tag
@@ -766,8 +472,9 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False, roc_average: str = "mean
     df_bundle = enrich_csvs(df_bundle)
     roc_data = load_rocs()
 
-    boxen_x = sorted(df_bundle.loo[HUE_COL].unique(), key=set_order_mapper)
-    boxen_colors = make_boxen_colors(df_bundle.loo)
+    boxen_x = sorted(df_bundle.loo[HUE_COL].unique(), 
+                     key=plotting.set_order_mapper)
+    boxen_colors = plotting.make_boxen_colors(df_bundle.loo, HUE_COL)
     colors_sorted = [boxen_colors[k] for k in boxen_x]
     mosaic = [[loo_wake, loo_sleep], [loo_diagnosis, loo_roc]]
     if use_l3o:
@@ -780,7 +487,7 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False, roc_average: str = "mean
     )
 
     for k in ax:
-        make_plot_pretty(ax[k], fontsize_labels=25, fontsize_ticks=18)
+        plotting.make_plot_pretty(ax[k], fontsize_labels=25, fontsize_ticks=18)
 
     box_kws = {
         "palette": colors_sorted,
@@ -864,11 +571,11 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False, roc_average: str = "mean
                 )
 
     # MARK: loo roc
-    plot_roc_curves(
+    plotting.plot_roc_curves(
         roc_curves=roc_data,
         axis=ax[loo_roc],
-        legend_color_map=roc_color_mapper,
-        legend_style_map=roc_style_mapper,
+        legend_color_map=plotting.roc_color_mapper,
+        legend_style_map=plotting.roc_style_mapper,
         mean_curves_only=True,
         add_ci_shading=False,
         average=roc_average,
@@ -1055,7 +762,7 @@ def percent_wake(wakes: np.ndarray, non_masked: np.ndarray) -> np.ndarray:
 
 
 def make_figure_2_compact(return_counts: bool = False, compute_easy_wakes: bool = True, easy_wake_threshold: float = 5.0):
-    cb_colors = set_colorblind_friendly_colors()
+    cb_colors = plotting.set_colorblind_friendly_colors()
 
     # Create a 2-row layout: large regplot on top, compact boxen plot below (shared x-axis).
     fig, (ax_reg, ax_box) = plt.subplots(
@@ -1152,7 +859,7 @@ def make_figure_2_compact(return_counts: bool = False, compute_easy_wakes: bool 
     ax_reg.set_ylim(0.0, 1.05)
     ax_reg.set_ylabel("AUROC" if y_col == "auroc" else y_col)
     ax_reg.set_xlabel("")  # shared x-label shown on the bottom axis
-    make_plot_pretty(ax_reg, fontsize_labels=16, fontsize_ticks=14)
+    plotting.make_plot_pretty(ax_reg, fontsize_labels=16, fontsize_ticks=14)
     # moved legend to bottom-right as requested
     ax_reg.legend(frameon=False, fontsize=12, loc="lower right")
 
@@ -1194,7 +901,7 @@ def make_figure_2_compact(return_counts: bool = False, compute_easy_wakes: bool 
     )
     ax_box.set_xlabel(x_label)
     ax_box.set_ylabel("")
-    make_plot_pretty(ax_box, fontsize_labels=14, fontsize_ticks=12)
+    plotting.make_plot_pretty(ax_box, fontsize_labels=14, fontsize_ticks=12)
     ax_box.spines["top"].set_visible(False)
     ax_box.spines["right"].set_visible(False)
     ax_box.spines["left"].set_visible(False)
@@ -1216,7 +923,7 @@ def make_figure_2_compact(return_counts: bool = False, compute_easy_wakes: bool 
 
 
 def make_figure_2_supplemental():
-    cb_colors = set_colorblind_friendly_colors()
+    cb_colors = plotting.set_colorblind_friendly_colors()
     fig, axes = plt.subplots(2, 3, figsize=(17.6075, 7), sharey=False, sharex=True)
     model_io = load_cached_model_in_out()
     activity = model_io.X[..., 0]
@@ -1276,8 +983,8 @@ def make_figure_2_supplemental():
             axes[1][i].set_xlabel("Fraction of Easy to Score Wakes")
         else:
             axes[1][i].set_xlabel("")
-        make_plot_pretty(axes[0][i], fontsize_labels=16, fontsize_ticks=14)
-        make_plot_pretty(axes[1][i], fontsize_labels=16, fontsize_ticks=14)
+        plotting.make_plot_pretty(axes[0][i], fontsize_labels=16, fontsize_ticks=14)
+        plotting.make_plot_pretty(axes[1][i], fontsize_labels=16, fontsize_ticks=14)
 
     fig.tight_layout()
     fig.savefig(results_dir / "figure_2_supplemental.png", dpi=300)
@@ -1285,7 +992,7 @@ def make_figure_2_supplemental():
 
 def make_bland_altman():
     """Loads the data as the other functions do, and use the Bland Altman method from this script to make a figure."""
-    cb_colors = set_colorblind_friendly_colors()
+    cb_colors = plotting.set_colorblind_friendly_colors()
     palette = {
         "Healthy": cb_colors[0],
         "Clinical": cb_colors[1],
