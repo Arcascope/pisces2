@@ -1,3 +1,4 @@
+from pathlib import Path
 import keras
 from keras import layers
 import numpy as np
@@ -72,10 +73,10 @@ class TwoPathSleepModel(keras.Model):
         self,
         num_classes: int = 2,
         base_filters: int = 4,
-        filters_multiplier: int = 2,
-        kernel_width: int = 5,
+        filters_multiplier: int = 3,
+        kernel_width: int = 31,
         base_dilation: int = 2,
-        dilation_multiplier: int = 2,
+        dilation_multiplier: int = 3,
         regularization: float = 1e-5,
         regularizer: str | None = "l1", # "l1" or "l1l2" or None
         softmax_output: bool = False,
@@ -120,9 +121,7 @@ class TwoPathSleepModel(keras.Model):
         self.final_block = Conv1DBlock(
             filters=self.num_classes,
             kernel_size=5,
-            padding="same",
-            activation=None,
-            kernel_regularizer=self._regularizer,
+            regularizer=self._regularizer,
             name="final_block",
         )
         self.output_layer = layers.Softmax(name="softmax") \
@@ -145,15 +144,17 @@ class TwoPathSleepModel(keras.Model):
 
     def _l1reg(self):
         """Return a L1 regularizer for Conv1D layers."""
-        return keras.regularizers.L1(self.config.l1reg)
+        return keras.regularizers.L1(self.layer_regularization)
 
     def _l1l2reg(self):
         """Return a L1L2 regularizer for Conv1D layers."""
-        return keras.regularizers.L1L2(l1=self.config.l1reg, l2=1e-4)
-    
-    def masked_metrics_compile(self):
+        return keras.regularizers.L1L2(l1=self.layer_regularization, l2=1e-4)
+
+    def masked_metrics_compile(self, initial_lr=0.001, weight_decay=1e-5):
         self.compile(
-            optimizer=keras.optimizers.AdamW(learning_rate=1e-3),
+            optimizer=keras.optimizers.AdamW(
+                learning_rate=initial_lr,
+                weight_decay=weight_decay),
             loss=plearn.MaskedMetrics.masked_focal_loss,
             metrics=[
                 plearn.MaskedMetrics.get_class_accuracy(0, class_name="wake"),

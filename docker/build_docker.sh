@@ -1,3 +1,3 @@
 #!/bin/bash
 
-docker buildx build --no-cache -t pisces2:"${1:-latest}" -f ./docker/Dockerfile "$PWD"
+docker buildx build -t pisces2:"${1:-latest}" -f ./docker/Dockerfile "$PWD"
