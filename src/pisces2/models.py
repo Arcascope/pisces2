@@ -6,6 +6,7 @@ import tensorflow as tf
 
 import pisces2.learning as plearn
 
+@keras.saving.register_keras_serializable()
 class Conv1DBlock(layers.Layer):
     def __init__(
         self,
@@ -34,6 +35,17 @@ class Conv1DBlock(layers.Layer):
         x = self.lky(x)
         return x
 
+    def get_config(self):
+        config = super(Conv1DBlock, self).get_config()
+        config.update({
+            "filters": self.conv.filters,
+            "kernel_size": self.conv.kernel_size[0],
+            "dilation_rate": self.conv.dilation_rate[0],
+            "regularizer": keras.utils.serialize_keras_object(self.conv.kernel_regularizer),
+        })
+        return config
+
+@keras.saving.register_keras_serializable()
 class StackedConv1DBlocks(layers.Layer):
     def __init__(
         self,
@@ -47,6 +59,14 @@ class StackedConv1DBlocks(layers.Layer):
         name: str = None,
     ):
         super(StackedConv1DBlocks, self).__init__(name=name)
+        self.n_layers = n_layers
+        self.base_filters = base_filters
+        self.filters_multiplier = filters_multiplier
+        self.kernel_size = kernel_size
+        self.base_dilation = base_dilation
+        self.dilation_multiplier = dilation_multiplier
+        self.regularizer = regularizer
+        
         self.blocks = []
         filters = base_filters
         dilation = base_dilation
@@ -68,6 +88,20 @@ class StackedConv1DBlocks(layers.Layer):
             x = block(x, training=training)
         return x
 
+    def get_config(self):
+        config = super(StackedConv1DBlocks, self).get_config()
+        config.update({
+            "n_layers": self.n_layers,
+            "base_filters": self.base_filters,
+            "filters_multiplier": self.filters_multiplier,
+            "kernel_size": self.kernel_size,
+            "base_dilation": self.base_dilation,
+            "dilation_multiplier": self.dilation_multiplier,
+            "regularizer": keras.utils.serialize_keras_object(self.regularizer),
+        })
+        return config
+
+@keras.saving.register_keras_serializable()
 class TwoPathSleepModel(keras.Model):
     def __init__(
         self,
@@ -173,6 +207,7 @@ class TwoPathSleepModel(keras.Model):
         stopping_patience: int = 30,
         lr_reduce_patience: int = 15,
         fit_seed: int | None = None,
+        tflite_path: str | Path | None = None,
     ):
         if fit_seed is not None:
             print(f"Setting fit seed to {fit_seed} for reproducibility")
@@ -214,8 +249,25 @@ class TwoPathSleepModel(keras.Model):
         )
         # reload best weights
         self.load_weights(checkpoint_path)
+        
+        # Optionally save to TFLite after training
+        if tflite_path is not None:
+            self.save_to_tflite(tflite_path)
          
         return metrics_history
+    
+    def save_to_tflite(self, tflite_path: str | Path) -> None:
+        """Convert and save the model to TFLite format."""
+        import tensorflow as tf
+        converter = tf.lite.TFLiteConverter.from_keras_model(self)
+        converter.optimizations = [tf.lite.Optimize.DEFAULT]
+        converter.target_spec.supported_types = [tf.float32]
+        tflite_model = converter.convert()
+        
+        tflite_path = Path(tflite_path)
+        with open(tflite_path, "wb") as f:
+            f.write(tflite_model)
+        print(f"Converted model to TFLite and saved to {tflite_path}")
     
     def get_config(self):
         config = super(TwoPathSleepModel, self).get_config()
