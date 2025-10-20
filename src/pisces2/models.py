@@ -17,10 +17,13 @@ class Conv1DBlock(layers.Layer):
         name: str = None,
     ):
         super(Conv1DBlock, self).__init__(name=name)
-        self.conv = layers.Conv1D(
+        # Conv1D is equivalent to Conv2D with 2nd dimension = 1.
+        # Dilated convolutions are supported in Conv2D, but not Conv1D, in tensorflow lite.
+        # Hence we upgraded to Conv2D and reshape the data accordingly.
+        self.conv = layers.Conv2D(
             filters,
-            kernel_size=kernel_size,
-            dilation_rate=dilation_rate,
+            kernel_size=(kernel_size, 1),
+            dilation_rate=(dilation_rate, 1),
             padding="same",
             activation=None,
             kernel_regularizer=regularizer,
@@ -30,9 +33,13 @@ class Conv1DBlock(layers.Layer):
         self.lky = layers.LeakyReLU(name=f"lky_{name}")
 
     def call(self, inputs, training=False):
-        x = self.conv(inputs)
+        # Reshape for Conv2D compatibility
+        x = layers.Reshape((-1, 1, inputs.shape[-1]))(inputs)
+        x = self.conv(x)
         x = self.bn(x, training=training)
         x = self.lky(x)
+        # Reshape back to original 3D tensor
+        x = layers.Reshape((-1, self.conv.filters))(x)
         return x
 
     def get_config(self):
