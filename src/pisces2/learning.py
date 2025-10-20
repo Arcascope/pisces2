@@ -152,6 +152,22 @@ class MaskedMetrics:
 
         return mean_loss
 
+def pad_or_truncate(
+    array: np.ndarray, target_length: int, pad_value: float = 0.0, axis: int = 0
+) -> np.ndarray:
+    current_length = array.shape[axis]
+    if current_length > target_length:
+        # Truncate the array
+        slices = [slice(None)] * array.ndim
+        slices[axis] = slice(0, target_length)
+        return array[tuple(slices)]
+    elif current_length < target_length:
+        # Pad the array
+        pad_width = [(0, 0)] * array.ndim
+        pad_width[axis] = (0, target_length - current_length)
+        return np.pad(array, pad_width, mode="constant", constant_values=pad_value)
+    else:
+        return array
 
 def print_metrics(metrics: Dict[str, float | np.ndarray]):
     """Pretty print metrics, handle confusion matrix nicely."""
