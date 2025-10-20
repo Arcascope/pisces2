@@ -220,6 +220,10 @@ class TwoPathSleepModel(keras.Model):
             print(f"Setting fit seed to {fit_seed} for reproducibility")
             tf.config.experimental.enable_op_determinism()
             keras.utils.set_random_seed(fit_seed)
+        self.masked_metrics_compile(
+            initial_lr=4.5e-3,
+            weight_decay=3e-3
+        )
         monitor_metric = "loss"
         metric_mode = "min"
         callbacks = [
