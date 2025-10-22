@@ -298,6 +298,34 @@ def check_duplicate_timestamps(
     """
     return df[df[timestamp_col].duplicated()]
 
+def load_weaver(accel_df: pd.DataFrame, psg_df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Load accelerometer and PSG data Weaver et al's CSV files.
+
+    These come with the columns:
+        Accelerometer, from apple:
+            appleTime,applex,appley,applez,applemagnitude,appleenmo,timestamp
+        PSG:
+            psgtime,psgstg,labels,timestamp,Time
+    
+    We will return accelerometer data with columns:
+        timestamp->TIMESTAMP_COL,
+        x->X_COL,
+        y->Y_COL,
+        z->Z_COL
+    And PSG data with columns:
+        timestamp->TIMESTAMP_COL,
+        psg->PSG_COL
+    """
+
+    accel_cols_keep = ['timestamp', 'applex', 'appley', 'applez']
+    psg_cols_keep = ['timestamp', 'psgstg']
+
+    accel_df = accel_df[accel_cols_keep]
+    psg_df = psg_df[psg_cols_keep]
+    accel_df.columns = [TIMESTAMP_COL, X_COL, Y_COL, Z_COL]
+    psg_df.columns = [TIMESTAMP_COL, PSG_COL]
+    return accel_df,psg_df 
 
 def get_subject_data(data: DataSetObject, subject_id: str):
     accelerometer_data = data.get_feature_data("accelerometer", subject_id)

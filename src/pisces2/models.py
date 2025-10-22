@@ -7,6 +7,52 @@ import tensorflow as tf
 import pisces2.learning as plearn
 
 @keras.saving.register_keras_serializable()
+class Conv2DBlock(layers.Layer):
+    def __init__(
+        self,
+        filters: int,
+        kernel_t: int,
+        dilation_rate: int = 1,
+        regularizer: keras.regularizers.Regularizer | None = None,
+        name: str = None,
+    ):
+        super(Conv2DBlock, self).__init__(name=name)
+        # Conv1D is equivalent to Conv2D with 2nd dimension = 1.
+        # Dilated convolutions are supported in Conv2D, but not Conv1D, in tensorflow lite.
+        # Hence we upgraded to Conv2D and reshape the data accordingly.
+        self.conv = layers.Conv2D(
+            filters,
+            kernel_size=(kernel_size, 1),
+            dilation_rate=(dilation_rate, 1),
+            padding="same",
+            activation=None,
+            kernel_regularizer=regularizer,
+            name=f"conv_{name}",
+        )
+        self.bn = layers.BatchNormalization(name=f"bn_{name}")
+        self.lky = layers.LeakyReLU(name=f"lky_{name}")
+
+    def call(self, inputs, training=False):
+        # Reshape for Conv2D compatibility
+        x = layers.Reshape((-1, 1, inputs.shape[-1]))(inputs)
+        x = self.conv(x)
+        x = self.bn(x, training=training)
+        x = self.lky(x)
+        # Reshape back to original 3D tensor
+        x = layers.Reshape((-1, self.conv.filters))(x)
+        return x
+
+    def get_config(self):
+        config = super(Conv1DBlock, self).get_config()
+        config.update({
+            "filters": self.conv.filters,
+            "kernel_size": self.conv.kernel_size[0],
+            "dilation_rate": self.conv.dilation_rate[0],
+            "regularizer": keras.utils.serialize_keras_object(self.conv.kernel_regularizer),
+        })
+        return config
+
+@keras.saving.register_keras_serializable()
 class Conv1DBlock(layers.Layer):
     def __init__(
         self,
@@ -168,6 +214,8 @@ class TwoPathSleepModel(keras.Model):
         self.output_layer = layers.Softmax(name="softmax") \
             if self.softmax_output else layers.Identity()
         
+        self.model = None # this will be set after first call
+        
 
     def _get_regularizer(self) -> keras.regularizers.Regularizer | None:
         """Return a regularizer for Conv1D layers."""
@@ -175,12 +223,20 @@ class TwoPathSleepModel(keras.Model):
             self._l1l2reg() if self.regularizer == "l1l2" else None
         )
 
+    def summary(self, *args, **kwargs):
+        if self.model is None:
+            raise ValueError("Model summary is not available until the model has been called at least once.")
+        return self.model.summary(*args, **kwargs)
+
     def call(self, inputs, training=False):
+        if self.model is not None:
+            return self.model(inputs, training=training)
         main_out = self.main_branch(inputs, training=training)
         wide_out = self.wide_branch(inputs, training=training)
         combined = layers.Concatenate()([main_out, wide_out])
         final_out = self.final_block(combined, training=training)
         output = self.output_layer(final_out)
+        self.model = keras.Model(inputs=inputs, outputs=output)
         return output
 
     def _l1reg(self):

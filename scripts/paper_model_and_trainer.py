@@ -30,6 +30,7 @@ import pisces2.learning as plearn
 import pisces2.scoring as pscore
 import pisces2.plotting as plotting
 import pisces2.utils as putils
+import pisces2.models as pmodels
 from pisces2.constants import END_HZ, TIMESTAMP_COL
 
 # Global configuration
@@ -246,6 +247,15 @@ class SleepClassifier(plearn.LOOClassifier):
         name="sleep_conv1d",
     ) -> keras.Model:
         """Create a Conv1D-based neural network for sleep classification."""
+        return pmodels.TwoPathSleepModel(
+            num_classes=self.config.num_classes,
+            base_filters=self.config.base_filters,
+            filters_multiplier=self.config.filters_multiplier,
+            kernel_width=self.config.kernel_width,
+            base_dilation=self.config.base_dilation,
+            dilation_multiplier=self.config.dilation_multiplier,
+            regularizer=self.config.regularizer,
+        )
 
         # Multi-class classification
         # Main branch - existing architecture
