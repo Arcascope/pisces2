@@ -14,4 +14,6 @@ fi
 
 docker buildx build \
     $CACHE_ARG \
-    -t pisces2:"${1:-latest}" -f ./docker/Dockerfile "$PWD"
+    -t pisces2:"${1:-latest}" \
+    -f ./Dockerfile \
+    "$PWD"

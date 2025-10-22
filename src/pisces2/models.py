@@ -223,20 +223,12 @@ class TwoPathSleepModel(keras.Model):
             self._l1l2reg() if self.regularizer == "l1l2" else None
         )
 
-    def summary(self, *args, **kwargs):
-        if self.model is None:
-            raise ValueError("Model summary is not available until the model has been called at least once.")
-        return self.model.summary(*args, **kwargs)
-
     def call(self, inputs, training=False):
-        if self.model is not None:
-            return self.model(inputs, training=training)
         main_out = self.main_branch(inputs, training=training)
         wide_out = self.wide_branch(inputs, training=training)
         combined = layers.Concatenate()([main_out, wide_out])
         final_out = self.final_block(combined, training=training)
         output = self.output_layer(final_out)
-        self.model = keras.Model(inputs=inputs, outputs=output)
         return output
 
     def _l1reg(self):

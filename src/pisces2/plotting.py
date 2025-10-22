@@ -291,9 +291,9 @@ def roc_style_mapper(s: str):
 
 def plot_roc_curves(
     roc_curves,
-    legend_color_map: Callable[[str], str],
-    legend_style_map: Callable[[str], str],
     axis: plt.Axes,
+    legend_color_map: Callable[[str], str] = roc_color_mapper,
+    legend_style_map: Callable[[str], str] = roc_style_mapper,
     mean_curves_only: bool = False,
     add_ci_shading: bool = True,
     average: str = "mean",
@@ -442,7 +442,7 @@ def plot_roc_curves(
                 mean_fpr,
                 mean_tpr,
                 color=dataset_color,
-                ls=legend_style_map.get(dataset, "-"),
+                ls=legend_style_map(dataset),
                 linewidth=3,
                 alpha=0.9,
                 label=f"{dataset} (AUC = {mean_auc:.2f})",

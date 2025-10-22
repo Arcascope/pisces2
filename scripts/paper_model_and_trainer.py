@@ -247,40 +247,41 @@ class SleepClassifier(plearn.LOOClassifier):
         name="sleep_conv1d",
     ) -> keras.Model:
         """Create a Conv1D-based neural network for sleep classification."""
-        return pmodels.TwoPathSleepModel(
+
+        # Multi-class classification
+        # Main branch - existing architecture
+        main_input = layers.Input(shape=input_shape)
+        two_path = pmodels.TwoPathSleepModel(
             num_classes=self.config.num_classes,
             base_filters=self.config.base_filters,
             filters_multiplier=self.config.filters_multiplier,
             kernel_width=self.config.kernel_width,
             base_dilation=self.config.base_dilation,
             dilation_multiplier=self.config.dilation_multiplier,
-            regularizer=self.config.regularizer,
+            regularizer=self._regularizer(),
+            name=name,
         )
 
-        # Multi-class classification
-        # Main branch - existing architecture
-        main_input = layers.Input(shape=input_shape)
+        # # Main processing path
+        # main_branch = self.create_main_path(
+        #     main_input,
+        #     n_layers=3,
+        #     base_filters=self.base_filters,
+        #     filters_multiplier=self.filters_multiplier,
+        #     kernel_width=self.kernel_width,
+        # )
 
-        # Main processing path
-        main_branch = self.create_main_path(
-            main_input,
-            n_layers=3,
-            base_filters=self.base_filters,
-            filters_multiplier=self.filters_multiplier,
-            kernel_width=self.kernel_width,
-        )
+        # wide_branch = self.create_wide_path(
+        #     main_input,
+        #     n_layers=3,
+        #     base_filters=self.base_filters,
+        #     kernel_width=self.kernel_width,
+        #     base_dilation=self.base_dilation,
+        #     dilation_multiplier=self.dilation_multiplier,
+        # )
 
-        wide_branch = self.create_wide_path(
-            main_input,
-            n_layers=3,
-            base_filters=self.base_filters,
-            kernel_width=self.kernel_width,
-            base_dilation=self.base_dilation,
-            dilation_multiplier=self.dilation_multiplier,
-        )
-
-        # Concatenate branches before final classification
-        combined = layers.Concatenate()([main_branch, wide_branch])
+        # # Concatenate branches before final classification
+        # combined = layers.Concatenate()([main_branch, wide_branch])
 
         # pre_output = self.attention_block(
         #     # combined,
@@ -296,17 +297,18 @@ class SleepClassifier(plearn.LOOClassifier):
         #     num_heads=4,
         #     block_idx=1
         # )
-        pre_output = combined
+        # pre_output = combined
         # pre_output = main_branch
         # Polish the distribution with a final 1D conv
-        final_filters = self.num_classes
-        output = layers.Conv1D(
-            final_filters,
-            kernel_size=5,
-            padding="same",
-            activation=None,
-            kernel_regularizer=self._regularizer(),
-        )(pre_output)
+        # final_filters = self.num_classes
+        # output = layers.Conv1D(
+        #     final_filters,
+        #     kernel_size=5,
+        #     padding="same",
+        #     activation=None,
+        #     kernel_regularizer=self._regularizer(),
+        # )(pre_output)
+        output = two_path(main_input)
 
         # add Pool with input width 2, stride 2, to halve the output time (axis 1)
         output = layers.MaxPooling1D(pool_size=2, strides=2)(output)
@@ -747,16 +749,12 @@ class SleepClassifier(plearn.LOOClassifier):
             np.savez(roc_path, roc_curves)
             print(f"ROC curves saved to {roc_path}")
         if plot_curves:
-            fig, ax = plotting.plot_roc_curves(
+            fig, ax = plt.subplots(figsize=(20, 13))
+            plotting.plot_roc_curves(
                 roc_curves,
-                figsize=(35, 10),
-                title=title or "ROC Curves",
-                dataset_pretty_names=DATA_SET_PRETTY_NAMES,
-                fpr_to_mark=fpr_to_mark,
+                axis=ax,
                 mean_curves_only=True,
                 add_ci_shading=False,
-                hue="train",
-                style="test",
             )
             roc_plot_path = self.get_roc_plot_path()
             fig.savefig(roc_plot_path, dpi=300, bbox_inches="tight")
