@@ -235,6 +235,11 @@ CB_COLORS = [
     "#000000",  # black
 ]
 
+HEALTHY_COLOR = CB_COLORS[0]
+CLINICAL_COLOR = CB_COLORS[1]
+HC_COLOR = CB_COLORS[2]
+DREAMT_COLOR = CB_COLORS[6]
+
 def set_colorblind_friendly_colors():
     """
     Set a colorblind-friendly color palette for the current matplotlib session.

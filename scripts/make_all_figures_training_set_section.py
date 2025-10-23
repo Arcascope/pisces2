@@ -38,7 +38,7 @@ import pisces2.plotting as plotting
 import pisces2.data_sets as pds
 
 pisces_root = Path(__file__).parent.parent
-results_base_dir = pisces_root / "paper_results" / "combined_experiments"
+results_base_dir = pisces_root / "combined_experiments"
 results_dir = results_base_dir
 tag = "no-dreamt"
 loo_results_dir = results_dir / f"LOO-{tag}"
@@ -63,7 +63,7 @@ class CSVBundle:
     clinical_diagnoses: pd.DataFrame
 
 def load_cached_model_in_out() -> pds.ModelIOBundle:
-    return pds.ModelIOBundle.from_npz(loo_training_arts / "cv_inputs_4.npz")
+    return pds.ModelIOBundle.from_npz(loo_training_arts / "cv_inputs_healthy_clinical_dreamt.npz")
 
 
 def load_rocs() -> dict:

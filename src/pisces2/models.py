@@ -167,6 +167,7 @@ class TwoPathSleepModel(keras.Model):
         regularization: float = 1e-5,
         regularizer: str | None = "l1", # "l1" or "l1l2" or None
         softmax_output: bool = False,
+        channels: int | None = None,
         **kwargs,
     ):
         super(TwoPathSleepModel, self).__init__(**kwargs)
@@ -178,6 +179,7 @@ class TwoPathSleepModel(keras.Model):
         self.dilation_multiplier = dilation_multiplier
         self.layer_regularization = regularization
         self.regularizer = regularizer
+        self.channels = channels
 
         self.softmax_output = softmax_output
 
@@ -214,8 +216,6 @@ class TwoPathSleepModel(keras.Model):
         self.output_layer = layers.Softmax(name="softmax") \
             if self.softmax_output else layers.Identity()
         
-        self.model = None # this will be set after first call
-        
 
     def _get_regularizer(self) -> keras.regularizers.Regularizer | None:
         """Return a regularizer for Conv1D layers."""
@@ -224,6 +224,15 @@ class TwoPathSleepModel(keras.Model):
         )
 
     def call(self, inputs, training=False):
+        if self.channels is not None:
+            # Max over channels if specified
+            # (Batch, Time, Freq, Channels) -> (Batch, Time, Freq, 1)
+            inputs_bchw = keras.ops.swapaxes(inputs, 1, 3)  # to (batch, channels, time, freq)
+            # collapses the dim
+            inputs_b1hw = layers.MaxPooling2D(
+                pool_size=(self.channels, 1),
+            )(inputs_bchw)
+            inputs = keras.ops.swapaxes(inputs_b1hw, 2, 3)  # back to (batch, time, freq)
         main_out = self.main_branch(inputs, training=training)
         wide_out = self.wide_branch(inputs, training=training)
         combined = layers.Concatenate()([main_out, wide_out])
