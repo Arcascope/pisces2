@@ -93,6 +93,7 @@ DATA_SET_PRETTY_NAMES = {
     "hf_raw": "Clinical",
     "hf_cleaned": "Clinical",
     "dreamt": "DREAMT",
+    "hybrid_motion": "Hybrid",
 }
 
 MASK = {
@@ -101,10 +102,12 @@ MASK = {
     "hf_raw": True,  # Mask PSG for HF Disordered dataset
     "hf_cleaned": True,  # Mask PSG for HF Cleaned dataset
     "dreamt": False,  # do not MASK PSG for Dreamt dataset
+    "hybrid_motion": True,
 }
 
 ACC_G = {
     "walch": 1.0,  # g factor for Walch dataset
+    "hybrid_motion": 1.0,
     "hf_disordered": 1.0,  # g factor for HF Disordered dataset
     "hf_raw": 1.0,  # g factor for HF Raw dataset
     "hf_cleaned": 1.0,  # g factor for HF Cleaned dataset
@@ -1144,9 +1147,15 @@ class SleepClassifier(plearn.LOOClassifier):
                 X_train: np.ndarray = big_X_inputs[train_indices]
                 y_train: np.ndarray = big_y_inputs[train_indices]
                 sets_train: np.ndarray = dataset_array[train_indices]
+                train_ids = subject_ids[train_indices]
+                if test_subject in train_ids:
+                    print(f"Dropping {test_subject} from training set as it's also in test set.")
+                    subject_mask = train_ids != test_subject
+                    X_train = X_train[subject_mask]
+                    y_train = y_train[subject_mask]
+                    sets_train = sets_train[subject_mask]
+                    train_ids = train_ids[subject_mask]
 
-                # Validate on data from sets that are NOT equal to the test set
-                training_not_from_testing_set = sets_train != test_dataset
                 X_val = None
                 y_val = None
 
