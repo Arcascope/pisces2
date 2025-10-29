@@ -107,7 +107,7 @@ class SpectrogramService:
         minFrequency: float = 0.0,
         maxFrequency: float = -1.0,
         with_progress: bool = True,
-    ) -> 'SpectrogramResult':
+    ) -> SpectrogramResult:
         """
         Reproduces the provided Dart spectrogram algorithm exactly:
         - step = nperseg - noverlap
