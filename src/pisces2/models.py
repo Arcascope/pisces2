@@ -7,90 +7,62 @@ import tensorflow as tf
 import pisces2.learning as plearn
 
 @keras.saving.register_keras_serializable()
-class Conv2DBlock(layers.Layer):
-    def __init__(
-        self,
-        filters: int,
-        kernel_t: int,
-        dilation_rate: int = 1,
-        regularizer: keras.regularizers.Regularizer | None = None,
-        name: str = None,
-    ):
-        super(Conv2DBlock, self).__init__(name=name)
-        # Conv1D is equivalent to Conv2D with 2nd dimension = 1.
-        # Dilated convolutions are supported in Conv2D, but not Conv1D, in tensorflow lite.
-        # Hence we upgraded to Conv2D and reshape the data accordingly.
-        self.conv = layers.Conv2D(
-            filters,
-            kernel_size=(kernel_size, 1),
-            dilation_rate=(dilation_rate, 1),
-            padding="same",
-            activation=None,
-            kernel_regularizer=regularizer,
-            name=f"conv_{name}",
-        )
-        self.bn = layers.BatchNormalization(name=f"bn_{name}")
-        self.lky = layers.LeakyReLU(name=f"lky_{name}")
-
-    def call(self, inputs, training=False):
-        # Reshape for Conv2D compatibility
-        x = layers.Reshape((-1, 1, inputs.shape[-1]))(inputs)
-        x = self.conv(x)
-        x = self.bn(x, training=training)
-        x = self.lky(x)
-        # Reshape back to original 3D tensor
-        x = layers.Reshape((-1, self.conv.filters))(x)
-        return x
-
-    def get_config(self):
-        config = super(Conv1DBlock, self).get_config()
-        config.update({
-            "filters": self.conv.filters,
-            "kernel_size": self.conv.kernel_size[0],
-            "dilation_rate": self.conv.dilation_rate[0],
-            "regularizer": keras.utils.serialize_keras_object(self.conv.kernel_regularizer),
-        })
-        return config
-
-@keras.saving.register_keras_serializable()
-class Conv1DBlock(layers.Layer):
+class BatchNormConvBlock(layers.Layer):
     def __init__(
         self,
         filters: int,
         kernel_size: int,
         dilation_rate: int = 1,
+        channels_in: bool = True,
+        channels_out: bool = True,
         regularizer: keras.regularizers.Regularizer | None = None,
         name: str = None,
     ):
-        super(Conv1DBlock, self).__init__(name=name)
+        super(BatchNormConvBlock, self).__init__(name=name)
+        self.uses_channels_in = channels_in
+        self.uses_channels_out = channels_out
         # Conv1D is equivalent to Conv2D with 2nd dimension = 1.
+        if not self.uses_channels_in:
+            kernel_size = (kernel_size, 1)
+            dilation_rate = (dilation_rate, 1)
         # Dilated convolutions are supported in Conv2D, but not Conv1D, in tensorflow lite.
         # Hence we upgraded to Conv2D and reshape the data accordingly.
         self.conv = layers.Conv2D(
             filters,
-            kernel_size=(kernel_size, 1),
-            dilation_rate=(dilation_rate, 1),
+            kernel_size=kernel_size,
+            dilation_rate=dilation_rate,
             padding="same",
             activation=None,
             kernel_regularizer=regularizer,
+            data_format='channels_last',
             name=f"conv_{name}",
         )
         self.bn = layers.BatchNormalization(name=f"bn_{name}")
         self.lky = layers.LeakyReLU(name=f"lky_{name}")
+        self._input_reshaper = layers.Identity() if self.uses_channels_in else self._1d_to_2d_conversion
+        self._output_reshaper = layers.Identity() if self.uses_channels_out else self._2d_to_1d_conversion
 
-    def call(self, inputs, training=False):
+    def _1d_to_2d_conversion(self, inputs):
         # Reshape for Conv2D compatibility
-        x = layers.Reshape((-1, 1, inputs.shape[-1]))(inputs)
+        return layers.Reshape((-1, 1, inputs.shape[-1]))(inputs)
+    
+    def _2d_to_1d_conversion(self, x):
+        # Reshape back to original (B, T, F) shape
+        return layers.Reshape((-1, self.conv.filters))(x)
+    
+    def call(self, inputs, training=False):
+        x = self._input_reshaper(inputs)
         x = self.conv(x)
         x = self.bn(x, training=training)
         x = self.lky(x)
-        # Reshape back to original 3D tensor
-        x = layers.Reshape((-1, self.conv.filters))(x)
+        x = self._output_reshaper(x)
         return x
 
     def get_config(self):
-        config = super(Conv1DBlock, self).get_config()
+        config = super(BatchNormConvBlock, self).get_config()
         config.update({
+            "channels_in": self.uses_channels_in,
+            "channels_out": self.uses_channels_out,
             "filters": self.conv.filters,
             "kernel_size": self.conv.kernel_size[0],
             "dilation_rate": self.conv.dilation_rate[0],
@@ -99,19 +71,21 @@ class Conv1DBlock(layers.Layer):
         return config
 
 @keras.saving.register_keras_serializable()
-class StackedConv1DBlocks(layers.Layer):
+class StackedNormedConvBlocks(layers.Layer):
     def __init__(
         self,
         n_layers: int,
         base_filters: int,
         filters_multiplier: int,
         kernel_size: int,
+        channels_in: bool = True,
+        channels_out: bool = True,
         base_dilation: int = 1,
         dilation_multiplier: int = 1,
         regularizer: keras.regularizers.Regularizer | None = None,
         name: str = None,
     ):
-        super(StackedConv1DBlocks, self).__init__(name=name)
+        super(StackedNormedConvBlocks, self).__init__(name=name)
         self.n_layers = n_layers
         self.base_filters = base_filters
         self.filters_multiplier = filters_multiplier
@@ -119,17 +93,21 @@ class StackedConv1DBlocks(layers.Layer):
         self.base_dilation = base_dilation
         self.dilation_multiplier = dilation_multiplier
         self.regularizer = regularizer
+        self.uses_channels_in = channels_in
+        self.uses_channels_out = channels_out
         
         self.blocks = []
         filters = base_filters
         dilation = base_dilation
         for i in range(n_layers):
-            block = Conv1DBlock(
+            block = BatchNormConvBlock(
                 filters=int(filters),
                 kernel_size=kernel_size,
                 dilation_rate=dilation,
                 regularizer=regularizer,
                 name=f"{name}_block_{i}",
+                channels_in=channels_in,
+                channels_out=channels_out
             )
             self.blocks.append(block)
             filters *= filters_multiplier
@@ -142,7 +120,7 @@ class StackedConv1DBlocks(layers.Layer):
         return x
 
     def get_config(self):
-        config = super(StackedConv1DBlocks, self).get_config()
+        config = super(StackedNormedConvBlocks, self).get_config()
         config.update({
             "n_layers": self.n_layers,
             "base_filters": self.base_filters,
@@ -151,6 +129,8 @@ class StackedConv1DBlocks(layers.Layer):
             "base_dilation": self.base_dilation,
             "dilation_multiplier": self.dilation_multiplier,
             "regularizer": keras.utils.serialize_keras_object(self.regularizer),
+            "channels_in": self.uses_channels_in,
+            "channels_out": self.uses_channels_out
         })
         return config
 
@@ -168,6 +148,8 @@ class TwoPathSleepModel(keras.Model):
         regularizer: str | None = "l1", # "l1" or "l1l2" or None
         softmax_output: bool = False,
         channels: int | None = None,
+        wide_layers: int = 3,
+        narrow_layers: int = 3,
         **kwargs,
     ):
         super(TwoPathSleepModel, self).__init__(**kwargs)
@@ -186,18 +168,20 @@ class TwoPathSleepModel(keras.Model):
         self._regularizer = self._get_regularizer()
 
         # Main branch - existing architecture
-        self.main_branch = StackedConv1DBlocks(
-            n_layers=3,
+        self.main_branch = StackedNormedConvBlocks(
+            n_layers=narrow_layers,
             base_filters=self.base_filters,
             filters_multiplier=self.filters_multiplier,
             kernel_size=self.kernel_width,
             regularizer=self._regularizer,
             name="main_branch",
-        )
+            channels_in=bool(channels),
+            channels_out=True,
+        ) if narrow_layers > 0 else None
 
         # Wide/dilated branch for long-term temporal context
-        self.wide_branch = StackedConv1DBlocks(
-            n_layers=3,
+        self.wide_branch = StackedNormedConvBlocks(
+            n_layers=wide_layers,
             base_filters=self.base_filters,
             filters_multiplier=self.filters_multiplier,
             kernel_size=self.kernel_width,
@@ -205,40 +189,72 @@ class TwoPathSleepModel(keras.Model):
             dilation_multiplier=self.dilation_multiplier,
             regularizer=self._regularizer,
             name="wide_branch",
-        )
+            channels_in=bool(channels),
+            channels_out=True
+        ) if wide_layers > 0 else None
 
-        self.final_block = Conv1DBlock(
+        self.has_branches = (self.main_branch is not None) or (self.wide_branch is not None)
+        self.has_both_branches = (self.main_branch is not None) and (self.wide_branch is not None)
+
+        self.final_block = BatchNormConvBlock(
             filters=self.num_classes,
             kernel_size=5,
             regularizer=self._regularizer,
             name="final_block",
+            channels_in=self.has_branches or bool(channels),
+            channels_out=False
         )
         self.output_layer = layers.Softmax(name="softmax") \
             if self.softmax_output else layers.Identity()
         
+        if not self.has_branches:
+            self.call = self._call_with_final_only
+        else:
+            if self.has_both_branches:
+                self.call = self._call_with_2_branches
+            elif self.main_branch is not None:
+                self.call = self._call_with_main_only
+            else:
+                self.call = self._call_with_wide_only
+    
+    def get_keras_model_for_input_shape(self, input_shape):
+        input_layer = layers.Input(input_shape)
+        model = keras.Model(inputs=input_layer, outputs=output)
+        return model
 
     def _get_regularizer(self) -> keras.regularizers.Regularizer | None:
         """Return a regularizer for Conv1D layers."""
         return self._l1reg() if self.regularizer == "l1" else (
             self._l1l2reg() if self.regularizer == "l1l2" else None
         )
-
-    def call(self, inputs, training=False):
-        if self.channels is not None:
-            # Max over channels if specified
-            # (Batch, Time, Freq, Channels) -> (Batch, Time, Freq, 1)
-            inputs_bchw = keras.ops.swapaxes(inputs, 1, 3)  # to (batch, channels, time, freq)
-            # collapses the dim
-            inputs_b1hw = layers.MaxPooling2D(
-                pool_size=(self.channels, 1),
-            )(inputs_bchw)
-            inputs = keras.ops.swapaxes(inputs_b1hw, 2, 3)  # back to (batch, time, freq)
+    
+    def _call_with_2_branches(self, inputs, training=False):
         main_out = self.main_branch(inputs, training=training)
         wide_out = self.wide_branch(inputs, training=training)
         combined = layers.Concatenate()([main_out, wide_out])
         final_out = self.final_block(combined, training=training)
         output = self.output_layer(final_out)
         return output
+    
+    def _call_with_main_only(self, inputs, training=False):
+        main_out = self.main_branch(inputs, training=training)
+        final_out = self.final_block(main_out, training=training)
+        output = self.output_layer(final_out)
+        return output
+    
+    def _call_with_wide_only(self, inputs, training=False):
+        wide_out = self.wide_branch(inputs, training=training)
+        final_out = self.final_block(wide_out, training=training)
+        output = self.output_layer(final_out)
+        return output
+    
+    def _call_with_final_only(self, inputs, training=False):
+        final_out = self.final_block(inputs, training=training)
+        output = self.output_layer(final_out)
+        return output
+    
+    def call(self, inputs, training=False):
+        raise ValueError("Not initialized?! `.call` is overwritten on init.")
 
     def _l1reg(self):
         """Return a L1 regularizer for Conv1D layers."""
