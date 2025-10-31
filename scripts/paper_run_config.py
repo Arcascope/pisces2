@@ -73,6 +73,7 @@ dataset_configs = [
     ("hf_cleaned", PISCES_DIR / "data/hf_cleaned"),
     ("dreamt", PISCES_DIR / "data/dreamt"),
     ("hybrid_motion", PISCES_DIR / "data/hybrid_motion"),
+    ("chop", PISCES_DIR / "data/chop"),
 ]
 # If None, all subjects will be used
 walch_ignored = ["7749105", "8258170", "5383425"]

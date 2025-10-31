@@ -94,6 +94,7 @@ DATA_SET_PRETTY_NAMES = {
     "hf_cleaned": "Clinical",
     "dreamt": "DREAMT",
     "hybrid_motion": "Hybrid",
+    "chop": "CHOP",
 }
 
 MASK = {
@@ -103,11 +104,13 @@ MASK = {
     "hf_cleaned": True,  # Mask PSG for HF Cleaned dataset
     "dreamt": False,  # do not MASK PSG for Dreamt dataset
     "hybrid_motion": True,
+    "chop": True,
 }
 
 ACC_G = {
     "walch": 1.0,  # g factor for Walch dataset
     "hybrid_motion": 1.0,
+    "chop": 1.0,
     "hf_disordered": 1.0,  # g factor for HF Disordered dataset
     "hf_raw": 1.0,  # g factor for HF Raw dataset
     "hf_cleaned": 1.0,  # g factor for HF Cleaned dataset
@@ -265,52 +268,6 @@ class SleepClassifier(plearn.LOOClassifier):
             name=name,
         )
 
-        # # Main processing path
-        # main_branch = self.create_main_path(
-        #     main_input,
-        #     n_layers=3,
-        #     base_filters=self.base_filters,
-        #     filters_multiplier=self.filters_multiplier,
-        #     kernel_width=self.kernel_width,
-        # )
-
-        # wide_branch = self.create_wide_path(
-        #     main_input,
-        #     n_layers=3,
-        #     base_filters=self.base_filters,
-        #     kernel_width=self.kernel_width,
-        #     base_dilation=self.base_dilation,
-        #     dilation_multiplier=self.dilation_multiplier,
-        # )
-
-        # # Concatenate branches before final classification
-        # combined = layers.Concatenate()([main_branch, wide_branch])
-
-        # pre_output = self.attention_block(
-        #     # combined,
-        #     main_input,
-        #     # num_heads=self.config.num_heads,
-        #     num_heads=4,
-        #     block_idx=0
-        # )
-        # pre_output = self.attention_block(
-        #     # combined,
-        #     pre_output,
-        #     # num_heads=self.config.num_heads,
-        #     num_heads=4,
-        #     block_idx=1
-        # )
-        # pre_output = combined
-        # pre_output = main_branch
-        # Polish the distribution with a final 1D conv
-        # final_filters = self.num_classes
-        # output = layers.Conv1D(
-        #     final_filters,
-        #     kernel_size=5,
-        #     padding="same",
-        #     activation=None,
-        #     kernel_regularizer=self._regularizer(),
-        # )(pre_output)
         output = two_path(main_input)
 
         # add Pool with input width 2, stride 2, to halve the output time (axis 1)
@@ -318,131 +275,8 @@ class SleepClassifier(plearn.LOOClassifier):
 
         model = keras.Model(inputs=main_input, outputs=output, name=name)
 
-        # Create debug model for visualization
-        # debug_outputs = {
-        #     "main_branch": main_branch,
-        #     "wide_branch": wide_branch,
-        #     "combined": combined,
-        #     "attention_output": pre_output,
-        #     "final_output": output,
-        # }
-        # debug_model = keras.Model(
-        #     inputs=main_input, outputs=debug_outputs, name=f"{name}_debug"
-        # )
-        # model.debug_model = debug_model
-
         return model
 
-    def create_wide_path(
-        self,
-        main_input: layers.Input,
-        kernel_width: int,
-        n_layers: int = 3,
-        base_filters: int = 4,
-        base_dilation: int = 2,
-        dilation_multiplier: int = 2,
-    ) -> layers.Layer:
-        """Create a wide path for long-term temporal context."""
-        filters = base_filters
-        dilation = base_dilation
-
-        # Wide/dilated branch for long-term temporal context
-        wide_branch = main_input
-        for i in range(n_layers):
-            wide_branch = self.conv1d_block(
-                x=wide_branch,
-                filters=int(filters),
-                kernel_size=kernel_width,
-                dilation_rate=dilation,
-                name=f"wide_{i}",
-            )
-            dilation *= dilation_multiplier
-
-        return wide_branch
-
-    def create_main_path(
-        self,
-        main_input: layers.Input,
-        kernel_width: int,
-        n_layers: int = 2,
-        base_filters: int = 4,
-        filters_multiplier: int = 2,
-    ) -> layers.Layer:
-        """Create the main path for short-term temporal context."""
-        filters = base_filters
-
-        main_branch = main_input
-        for i in range(n_layers):
-            main_branch = self.conv1d_block(
-                x=main_branch,
-                filters=int(filters),
-                kernel_size=kernel_width,
-                name=f"main_{i}",
-            )
-            filters *= filters_multiplier
-
-        return main_branch
-
-    def conv1d_block(
-        self,
-        x,
-        filters: int,
-        kernel_size: int,
-        dilation_rate: int = 1,
-        name: str = None,
-    ):
-        y = layers.Conv1D(
-            filters,
-            kernel_size=kernel_size,
-            dilation_rate=dilation_rate,
-            padding="same",
-            activation=None,
-            kernel_regularizer=self._regularizer(),
-            name=f"conv_{name}",
-        )(x)
-        y = layers.BatchNormalization(name=f"bn_{name}")(y)
-        y = layers.LeakyReLU(name=f"lky_{name}")(y)
-
-        return y
-
-    def attention_block(
-        self, x, num_heads=4, ff_filters=None, ff_kernel_size=3, block_idx: int = 0
-    ):
-        if ff_filters is None:
-            ff_filters = x.shape[-1] * 2
-
-        # Multi-head attention with causal masking for temporal dependencies
-        attention = layers.MultiHeadAttention(
-            num_heads=num_heads, key_dim=x.shape[-1] // num_heads, dropout=0.1
-        )
-
-        attn_out = attention(x, x, use_causal_mask=True)
-
-        x = layers.Add(name=f"attn_add_0_{block_idx}")([x, attn_out])
-        x = layers.LayerNormalization(name=f"attn_ln_0_{block_idx}")(x)
-
-        # Feed forward with wider kernels for local temporal patterns
-        # This captures short-term transition patterns between sleep stages
-        ff = layers.Conv1D(
-            ff_filters,
-            kernel_size=ff_kernel_size,
-            padding="same",
-            activation="gelu",  # Better for sequence modeling
-            kernel_regularizer=self._regularizer(),
-            name=f"attn_c1_{block_idx}",
-        )(x)
-        ff = layers.Dropout(0.1, name=f"attn_dropout_{block_idx}")(ff)
-        ff = layers.Conv1D(
-            x.shape[-1],
-            kernel_size=ff_kernel_size,
-            padding="same",
-            kernel_regularizer=self._regularizer(),
-            name=f"attn_c2_{block_idx}",
-        )(ff)
-        x = layers.Add(name=f"attn_add_1_{block_idx}")([x, ff])
-        x = layers.LayerNormalization(name=f"attn_ln_1_{block_idx}")(x)
-
-        return x
 
     def perform_cross_validation(
         self,
@@ -837,148 +671,6 @@ class SleepClassifier(plearn.LOOClassifier):
 
         return roc_data
 
-    def visualize_branch_activations(
-        self, model, X_sample, y_sample, subject_id="unknown", save_dir=None
-    ):
-        """Visualize what each branch (main, wide, attention) is learning."""
-        import matplotlib.pyplot as plt
-        from mpl_toolkits.axes_grid1 import make_axes_locatable
-
-        if not hasattr(model, "debug_model"):
-            print(
-                "Model doesn't have debug_model. Create model with visualization enabled."
-            )
-            return
-
-        if save_dir is None:
-            save_dir = self.output_dir / "branch_visualizations"
-        save_dir = Path(save_dir)
-        save_dir.mkdir(exist_ok=True, parents=True)
-
-        # Get intermediate outputs
-        debug_outputs = model.debug_model(X_sample[None, ...])
-
-        # Create subplots for each branch + final with consistent alignment
-        fig, axes = plt.subplots(6, 1, figsize=(20, 24))
-
-        # Plot input features
-        ax = axes[0]
-        im = ax.imshow(
-            X_sample.T, aspect="auto", cmap="viridis", interpolation="nearest"
-        )
-        ax.set_title(f"Input Features - Subject {subject_id}")
-        ax.set_ylabel("Feature Channel")
-        ax.set_xlim(0, len(X_sample))
-
-        # Plot main branch activations (average across filters)
-        ax = axes[1]
-        main_avg = np.mean(debug_outputs["main_branch"][0], axis=-1)
-        ax.imshow(
-            debug_outputs["main_branch"][0].numpy().T,
-            label="Main Branch (Short-term)",
-            aspect="auto",
-            cmap="spring",
-        )
-        ax.set_title("Main Branch: Short-term Temporal Features")
-        ax.set_ylabel("Activation")
-        ax.set_xlim(0, len(main_avg))
-
-        # Plot wide branch activations
-        ax = axes[2]
-        wide_avg = np.mean(debug_outputs["wide_branch"][0], axis=-1)
-        ax.imshow(
-            debug_outputs["wide_branch"][0].numpy().T,
-            label="Wide Branch (Long-term)",
-            aspect="auto",
-            cmap="summer",
-        )
-        # ax.plot(wide_avg, label='Wide Branch (Long-term)', color='red')
-        ax.set_title("Wide Branch: Long-term Temporal Features (Dilated)")
-        ax.set_ylabel("Activation")
-        ax.set_xlim(0, len(wide_avg))
-
-        # Plot attention output
-        ax = axes[3]
-        attn_avg = np.mean(debug_outputs["attention_output"][0], axis=-1)
-        ax.imshow(
-            debug_outputs["attention_output"][0].numpy().T,
-            label="Attention Output",
-            aspect="auto",
-            cmap="cool",
-        )
-        # ax.plot(attn_avg, label='Attention Output', color='green')
-        ax.set_title("Attention Block: Sequence Dependencies")
-        ax.set_ylabel("Activation")
-        ax.set_xlim(0, len(attn_avg))
-
-        # Plot final predictions vs ground truth
-        ax = axes[4]
-        final_logits = debug_outputs["final_output"][0]
-        if final_logits.shape[-1] == 1:
-            # Binary case
-            probs = 1 / (1 + np.exp(-final_logits[..., 0]))
-            ax.plot(probs, label="Sleep Probability", color="purple")
-        else:
-            # Multi-class case
-            probs = tf.nn.softmax(final_logits, axis=-1).numpy()
-            ax.stackplot(
-                np.arange(final_logits.shape[0]),
-                *[probs[:, i] for i in range(self.config.num_classes)],
-                labels=get_class_names(self.config.num_classes),
-            )
-
-        # Plot ground truth
-        valid_mask = y_sample >= 0
-        if np.any(valid_mask):
-            y_valid = y_sample[valid_mask]
-            time_valid = np.arange(len(y_sample))[valid_mask]
-            ax.scatter(
-                time_valid,
-                y_valid / max(self.config.num_classes - 1, 1),
-                label="Ground Truth",
-                color="black",
-                alpha=0.6,
-                s=10,
-            )
-
-        ax.set_title("Final Predictions vs Ground Truth")
-        ax.set_ylabel("Probability / Scaled GT")
-        ax.set_xlim(0, len(y_sample))
-        ax.legend()
-
-        # Feature correlation heatmap
-        ax = axes[5]
-        combined_features = debug_outputs["combined"][0].numpy()  # [time, features]
-        corr_matrix = np.corrcoef(combined_features.T)
-        im = ax.imshow(corr_matrix, cmap="coolwarm", vmin=-1, vmax=1)
-        ax.set_title("Combined Feature Correlations")
-        ax.set_xlabel("Feature Index")
-        ax.set_ylabel("Feature Index")
-
-        plt.tight_layout()
-
-        # Save plot
-        save_path = save_dir / f"branch_analysis_{subject_id}.png"
-        plt.savefig(save_path, dpi=200, bbox_inches="tight")
-        print(f"Branch visualization saved to: {save_path}")
-        plt.close()
-
-        # Also save attention weights if possible
-        self._visualize_attention_weights(model, X_sample, subject_id, save_dir)
-
-        return debug_outputs
-
-    def _visualize_attention_weights(self, model, X_sample, subject_id, save_dir):
-        """Extract and visualize attention weights."""
-        try:
-            # This is trickier - need to modify attention block to return weights
-            # For now, just placeholder
-            print(
-                f"Attention weight visualization for {subject_id} - TODO: implement weight extraction"
-            )
-        except Exception as e:
-            print(f"Could not extract attention weights: {e}")
-    
     def make_violin_plot(self,
                          x_col="test_dataset",
                          y_col="wake_accuracy",
@@ -1052,6 +744,7 @@ class SleepClassifier(plearn.LOOClassifier):
                 fig.tight_layout()
                 fig.savefig(self.output_dir / f"violin_plot.png", dpi=300)
                 plt.close('all')
+
     def get_training_data_path(self) -> Path:
         return self.training_artifacts / f"cv_inputs_{self.config.tag}.npz"
 
