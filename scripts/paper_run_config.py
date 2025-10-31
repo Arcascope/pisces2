@@ -105,6 +105,7 @@ dataset_ignore_ids = {
     "dreamt": dreamt_ignored,
     "hf_cleaned": hf_disordered_ignored,
     "hybrid_motion": walch_ignored,
+    "chop": ["332"]
 }
 
 def run_with_config(config: plearn.LOOClassifierConfig,

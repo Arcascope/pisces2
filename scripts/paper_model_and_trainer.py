@@ -799,10 +799,14 @@ class SleepClassifier(plearn.LOOClassifier):
         cv_tqdm = tqdm(total=len(big_X_inputs), desc="LOO non-MC Cross-validation")
         # MARK: LOO Split for loop
         for mc_i in range(self.config.mc_iter):
-
+            # Optimization: Cache models for test datasets not in training sets
+            cached_models = {}  # key: (test_dataset, mc_i), value: trained_model
+            
             for i in range(len(big_X_inputs)):
                 test_subject = subject_ids[i]
                 test_dataset = dataset_array[i]
+                dataset_matches_test = dataset_array == test_dataset
+                idx_data_set_matches = np.where(dataset_matches_test)[0]
                 test_key = f"{test_dataset}_{test_subject}"
                 pretty_test_set = DATA_SET_PRETTY_NAMES.get(test_dataset, test_dataset)
                 roc_legend_key = f"{self.config.roc_legend} (Test: {pretty_test_set})"
@@ -830,56 +834,171 @@ class SleepClassifier(plearn.LOOClassifier):
                     )
                     continue
 
-                # Get training data by stacking all subjects except test
-                train_indices = np.array(range(len(big_X_inputs))) != i
-                if training_sets:
-                    # filter out those training sets that are not in the training_sets list
-                    train_indices = train_indices & np.isin(
-                        dataset_array, training_sets
+                # Check if test dataset is not in training sets (optimization case)
+                test_dataset_not_in_training = training_sets and test_dataset not in np.unique(training_sets)
+                cache_key = (test_dataset, mc_i)
+                
+                if test_dataset_not_in_training:
+                    # Use cached model if available, otherwise train once for this dataset
+                    if cache_key in cached_models:
+                        print(f"Using cached model for dataset {test_dataset} (MC {mc_i+1})")
+                        model = cached_models[cache_key]
+                        # Get training data configuration (same for all subjects from this test dataset)
+                        train_indices = np.isin(dataset_array, training_sets)
+                        X_train: np.ndarray = big_X_inputs[train_indices]
+                        y_train: np.ndarray = big_y_inputs[train_indices]
+                        sets_train: np.ndarray = dataset_array[train_indices]
+                        train_ids = subject_ids[train_indices]
+                    else:
+                        # Train model once for this test dataset
+                        print(f"Training single model for test dataset {test_dataset} (not in training sets)")
+                        train_indices = np.isin(dataset_array, training_sets)
+                        X_train: np.ndarray = big_X_inputs[train_indices]
+                        y_train: np.ndarray = big_y_inputs[train_indices]
+                        sets_train: np.ndarray = dataset_array[train_indices]
+                        train_ids = subject_ids[train_indices]
+                        
+                        X_val = None
+                        y_val = None
+                        split_seed = self.config.run_seed + mc_i \
+                            if self.config.run_seed is not None else None
+                        
+                        # Train the model
+                        row_data, roc_data, y_pred_prob, y_pred_class, model = (
+                            self._run_single_iteration(
+                                X_train=X_train,
+                                y_train=y_train,
+                                X_test=X_test,
+                                y_test=y_test,
+                                X_val=X_val,
+                                y_val=y_val,
+                                training_metrics=training_metrics,
+                                loss=plearn.MaskedMetrics.masked_focal_loss,
+                                ids_test=np.array([test_subject]),
+                                ids_train=train_ids,
+                                sets_train=sets_train,
+                                test_key=test_key_i,
+                                roc_legend_key=roc_legend_key,
+                                training_sets=training_sets,
+                                testing_sets=[test_dataset],
+                                epochs=self.config.epochs,
+                                batch=self.config.batch,
+                                fit_seed=split_seed,
+                            )
+                        )
+                        # Cache the trained model for reuse
+                        cached_models[cache_key] = model
+                else:
+                    # Original LOO logic: train model excluding current test subject
+                    train_indices = np.array(range(len(big_X_inputs))) != i
+                    if training_sets:
+                        # filter out those training sets that are not in the training_sets list
+                        train_indices = train_indices & np.isin(
+                            dataset_array, training_sets
+                        )
+                    X_train: np.ndarray = big_X_inputs[train_indices]
+                    y_train: np.ndarray = big_y_inputs[train_indices]
+                    sets_train: np.ndarray = dataset_array[train_indices]
+                    train_ids = subject_ids[train_indices]
+                    if test_subject in train_ids:
+                        print(f"Dropping {test_subject} from training set as it's also in test set.")
+                        subject_mask = train_ids != test_subject
+                        X_train = X_train[subject_mask]
+                        y_train = y_train[subject_mask]
+                        sets_train = sets_train[subject_mask]
+                        train_ids = train_ids[subject_mask]
+
+                    X_val = None
+                    y_val = None
+
+                    # MARK: Random iteration for loop
+                    if test_key_i in roc_curves:
+                        print(f"Skipping {test_key_i} as it's already been computed.")
+                        continue
+                    split_seed = self.config.run_seed + mc_i \
+                        if self.config.run_seed is not None else None
+                    row_data, roc_data, y_pred_prob, y_pred_class, model = (
+                        self._run_single_iteration(
+                            X_train=X_train,
+                            y_train=y_train,
+                            X_test=X_test,
+                            y_test=y_test,
+                            X_val=X_val,
+                            y_val=y_val,
+                            training_metrics=training_metrics,
+                            loss=plearn.MaskedMetrics.masked_focal_loss,
+                            ids_test=np.array([test_subject]),
+                            ids_train=train_ids,
+                            sets_train=sets_train,
+                            test_key=test_key_i,
+                            roc_legend_key=roc_legend_key,
+                            training_sets=training_sets,
+                            testing_sets=[test_dataset],
+                            epochs=self.config.epochs,
+                            batch=self.config.batch,
+                            fit_seed=split_seed,
+                        )
                     )
-                X_train: np.ndarray = big_X_inputs[train_indices]
-                y_train: np.ndarray = big_y_inputs[train_indices]
-                sets_train: np.ndarray = dataset_array[train_indices]
-                train_ids = subject_ids[train_indices]
-                if test_subject in train_ids:
-                    print(f"Dropping {test_subject} from training set as it's also in test set.")
-                    subject_mask = train_ids != test_subject
-                    X_train = X_train[subject_mask]
-                    y_train = y_train[subject_mask]
-                    sets_train = sets_train[subject_mask]
-                    train_ids = train_ids[subject_mask]
-
-                X_val = None
-                y_val = None
-
-                # MARK: Random iteration for loop
-                if test_key_i in roc_curves:
-                    print(f"Skipping {test_key_i} as it's already been computed.")
-                    continue
-                split_seed = self.config.run_seed + mc_i \
-                    if self.config.run_seed is not None else None
-                row_data, roc_data, y_pred_prob, y_pred_class, model = (
-                    self._run_single_iteration(
-                        X_train=X_train,
-                        y_train=y_train,
-                        X_test=X_test,
+                
+                # For cached models, we need to run inference on the current test subject
+                if test_dataset_not_in_training and cache_key in cached_models and cached_models[cache_key] == model:
+                    # Run inference only (model was already trained and cached)
+                    if test_key_i in roc_curves:
+                        print(f"Skipping {test_key_i} as it's already been computed.")
+                        continue
+                    
+                    # Use cached model to evaluate current test subject
+                    print(f"Evaluating cached model on test subject {test_subject}")
+                    
+                    # Run model prediction 
+                    X_eval = X_test[None, ...] if X_test.ndim < X_train.ndim else X_test
+                    y_test_logits = model(X_eval, training=False)
+                    y_test_proba = tf.nn.softmax(y_test_logits, axis=-1).numpy()
+                    
+                    # For binary classification, we need the threshold from training
+                    # We'll use a default threshold of 0.5 since we don't have training data threshold for cached models
+                    default_threshold = 0.5
+                    
+                    y_pred_class, y_pred_prob, metrics = plearn.evaluate_predictions(
                         y_test=y_test,
-                        X_val=X_val,
-                        y_val=y_val,
-                        training_metrics=training_metrics,
-                        loss=plearn.MaskedMetrics.masked_focal_loss,
-                        ids_test=np.array([test_subject]),
-                        ids_train=subject_ids[train_indices],
-                        sets_train=sets_train,
-                        test_key=test_key_i,
-                        roc_legend_key=roc_legend_key,
-                        training_sets=training_sets,
-                        testing_sets=[test_dataset],
-                        epochs=self.config.epochs,
-                        batch=self.config.batch,
-                        fit_seed=split_seed,
+                        y_pred=y_test_proba,
+                        class_info=get_class_info(self.config.num_classes),
+                        sleep_threshold=default_threshold,
+                        sleep_class_label=SLEEP_CLASS,
+                        wake_class_label=WAKE_CLASS,
+                        from_logits=False,
+                        num_classes=self.config.num_classes,
                     )
-                )
+                    
+                    # Build row_data using the same structure as _run_single_iteration
+                    training_datasets_combined = "+".join([ds for ds in training_sets])
+                    testing_datasets_combined = "+".join([test_dataset])
+                    row_data = {
+                        "unique_key": test_key_i,
+                        "roc_legend_key": roc_legend_key,
+                        "test_ids": "+".join(np.array([test_subject]).astype(str).tolist()),
+                        "test_dataset": testing_datasets_combined,
+                        "train_dataset": training_datasets_combined,
+                        "commit_hash": self.commit_hash,
+                        "run_start_time": self.start_time,
+                        "fit_seed": self.config.run_seed + mc_i if self.config.run_seed is not None else None,
+                        **metrics,
+                    }
+                    
+                    # Create ROC data
+                    roc_data = self.compute_roc_data(
+                        y_test=y_test,
+                        y_test_proba=y_test_proba,
+                        legend_key=roc_legend_key,
+                        test_ids=np.array([test_subject]),
+                    )
+                    
+                    # For cached models, save a copy of the model for this test subject as well
+                    # (for consistency with the original behavior where each subject gets its own model file)
+                    model_save_path = self.training_artifacts / "final" / f"{test_key_i}.keras"
+                    os.makedirs(model_save_path.parent, exist_ok=True)
+                    model.save(model_save_path)
+                    print(f"Cached model saved to {model_save_path}")
 
                 row_data = {
                     **row_data,

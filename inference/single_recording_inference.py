@@ -6,6 +6,7 @@ import matplotlib.pyplot as plt
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 import numpy as np
 import pandas as pd
+import tensorflow as tf
 
 # from pisces2.learning import 
 from pisces2.constants import END_HZ
@@ -207,7 +208,7 @@ def run_inference(
         X_test = X_test[:, :, np.newaxis]
     predictions = mspec.model(X_test, training=False)
     # apply softmax
-    predictions = keras.activations.softmax(predictions).numpy()[0]
+    predictions = tf.nn.softmax(predictions, axis=-1).numpy()[0]
     # wake threshold is chosen so that P(sleep) > threshold is classified as sleep
     wake_predictions = (predictions[:, 0] <= mspec.wake_threshold).astype(int)
     print(f"Fraction of epochs predicted as sleep: {np.mean(wake_predictions)}")
