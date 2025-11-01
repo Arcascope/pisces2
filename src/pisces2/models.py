@@ -196,9 +196,11 @@ class TwoPathSleepModel(keras.Model):
         self.has_branches = (self.main_branch is not None) or (self.wide_branch is not None)
         self.has_both_branches = (self.main_branch is not None) and (self.wide_branch is not None)
 
+        need_2d_final_kernel = self.has_branches or bool(channels)
+        final_kernel = (5, 1) if need_2d_final_kernel else (5,)
         self.final_block = BatchNormConvBlock(
             filters=self.num_classes,
-            kernel_size=5,
+            kernel_size=final_kernel,
             regularizer=self._regularizer,
             name="final_block",
             channels_in=self.has_branches or bool(channels),
@@ -217,10 +219,12 @@ class TwoPathSleepModel(keras.Model):
             else:
                 self.call = self._call_with_wide_only
     
-    def get_keras_model_for_input_shape(self, input_shape):
-        input_layer = layers.Input(input_shape)
-        model = keras.Model(inputs=input_layer, outputs=output)
-        return model
+    @property
+    def has_wide_branch(self):
+        return self.wide_branch is not None
+    @property
+    def has_main_branch(self):
+        return self.main_branch is not None
 
     def _get_regularizer(self) -> keras.regularizers.Regularizer | None:
         """Return a regularizer for Conv1D layers."""
@@ -365,5 +369,69 @@ class TwoPathSleepModel(keras.Model):
             "regularization": self.layer_regularization,
             "regularizer": self.regularizer,
             "softmax_output": self.softmax_output,
+        })
+        return config
+
+
+class EasyToClassifyWakeClassifier(keras.Model):
+    """For spectrogram inputs.
+    Sums along the frequency axis and then applies a Gaussian smoother across `kernel_width` time axis inputs.
+    """
+    def __init__(
+        self,
+        kernel_width: int = 5,
+        **kwargs,
+    ):
+        super(EasyToClassifyWakeClassifier, self).__init__(**kwargs)
+        self.kernel_width = kernel_width
+        self.smoother = self._generate_gaussian_kernel()
+    
+    def _generate_gaussian_kernel(self):
+        """Compute the gaussian coefficients, then store in Conv1D weights.
+        this conv1d is untrainable unless changed.
+        """
+        # Generate Gaussian kernel
+        sigma = self.kernel_width / 6  # Approx 99.7% data within ±3σ
+        x = np.linspace(-3*sigma, 3*sigma, self.kernel_width)
+        gaussian_kernel = np.exp(-0.5 * (x / sigma) ** 2)
+        gaussian_kernel /= np.sum(gaussian_kernel)  # Normalize
+
+        # Reshape to fit Conv1D weight shape (kernel_size, input_channels, output_channels)
+        gaussian_kernel = gaussian_kernel.reshape((self.kernel_width, 1, 1))
+
+        smoother = layers.Conv1D(
+            filters=1,
+            kernel_size=self.kernel_width,
+            padding="same",
+            use_bias=False,
+            trainable=False,
+            name="gaussian_smoother"
+        )
+        smoother.build((None, None, 1))  # Input shape: (batch_size, time_steps, channels)
+        smoother.set_weights([gaussian_kernel.astype(np.float32)])
+
+        return smoother
+    
+    def call(self, inputs, training=False):
+        # if inputs has channels dimension, take max along it
+        if inputs.shape.ndims == 4:
+            inputs = keras.ops.max(inputs, axis=-1)  # Shape: (B, T, F)
+        # Sum along frequency axis
+        freq_sum = keras.ops.sum(inputs, axis=-1, keepdims=True)  # Shape: (B, T, 1)
+        time_avg = keras.layers.AveragePooling1D(
+            pool_size=self.kernel_width,
+            padding="same")(freq_sum)
+        freq_sum -= time_avg  # Centering
+        freq_sum = keras.activations.relu(freq_sum)  # ReLU activation
+        # Apply Gaussian smoothing
+        output = self.smoother(freq_sum)
+        return output
+    
+    def get_config(self):
+        config = super(EasyToClassifyWakeClassifier, self).get_config()
+        config.update({
+            "kernel_width": self.kernel_width,
+            # (i think?) this is implied by super().get_config()
+            # "smoother": self.smoother.get_config(),
         })
         return config
