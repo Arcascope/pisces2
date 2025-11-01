@@ -418,15 +418,17 @@ class EasyToClassifyWakeClassifier(keras.Model):
             inputs = keras.ops.max(inputs, axis=-1)  # Shape: (B, T, F)
         # Sum along frequency axis
         freq_sum = keras.ops.sum(inputs, axis=-1, keepdims=True)  # Shape: (B, T, 1)
+        # Apply Gaussian smoothing
+        freq_sum = self.smoother(freq_sum)
+        # Subtract time-averaged signal to center
         time_avg = keras.layers.AveragePooling1D(
             pool_size=self.kernel_width,
+            strides=1,
             padding="same")(freq_sum)
-        freq_sum -= time_avg  # Centering
+        freq_sum -= 1.03 * time_avg  # Centering
         freq_sum = keras.activations.relu(freq_sum)  # ReLU activation
-        # Apply Gaussian smoothing
-        output = self.smoother(freq_sum)
-        return output
-    
+        return freq_sum
+
     def get_config(self):
         config = super(EasyToClassifyWakeClassifier, self).get_config()
         config.update({
