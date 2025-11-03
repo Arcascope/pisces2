@@ -8,7 +8,7 @@ import pisces2.learning as plearn
 
 
 @keras.saving.register_keras_serializable()
-class BatchNormConvBlock(layers.Layer):
+class ConvBlock(layers.Layer):
     def __init__(
         self,
         filters: int,
@@ -17,9 +17,11 @@ class BatchNormConvBlock(layers.Layer):
         channels_in: bool = True,
         channels_out: bool = True,
         regularizer: keras.regularizers.Regularizer | None = None,
+        use_batchnorm: bool = True,
+        activation: str | None = "leaky_relu",
         name: str = None,
     ):
-        super(BatchNormConvBlock, self).__init__(name=name)
+        super(ConvBlock, self).__init__(name=name)
         self.uses_channels_in = channels_in
         self.uses_channels_out = channels_out
         # Conv1D is equivalent to Conv2D with 2nd dimension = 1.
@@ -38,8 +40,16 @@ class BatchNormConvBlock(layers.Layer):
             data_format="channels_last",
             name=f"conv_{name}",
         )
-        self.bn = layers.BatchNormalization(name=f"bn_{name}")
-        self.lky = layers.LeakyReLU(name=f"lky_{name}")
+        self.bn = (
+            layers.BatchNormalization(name=f"bn_{name}")
+            if use_batchnorm
+            else layers.Identity()
+        )
+        self.lky = (
+            layers.Activation(activation, name=f"{activation}_{name}")
+            if activation is not None
+            else layers.Identity()
+        )
         self._input_reshaper = (
             layers.Identity() if self.uses_channels_in else self._1d_to_2d_conversion
         )
@@ -64,7 +74,7 @@ class BatchNormConvBlock(layers.Layer):
         return x
 
     def get_config(self):
-        config = super(BatchNormConvBlock, self).get_config()
+        config = super(ConvBlock, self).get_config()
         config.update(
             {
                 "channels_in": self.uses_channels_in,
@@ -110,7 +120,7 @@ class StackedNormedConvBlocks(layers.Layer):
         filters = base_filters
         dilation = base_dilation
         for i in range(n_layers):
-            block = BatchNormConvBlock(
+            block = ConvBlock(
                 filters=int(filters),
                 kernel_size=kernel_size,
                 dilation_rate=dilation,
@@ -221,15 +231,15 @@ class TwoPathSleepModel(keras.Model):
             self.wide_branch is not None
         )
 
-        need_2d_final_kernel = self.has_branches or bool(channels)
-        final_kernel = (5, 1) if need_2d_final_kernel else (5,)
-        self.final_block = BatchNormConvBlock(
+        self.final_block = ConvBlock(
             filters=self.num_classes,
-            kernel_size=final_kernel,
+            kernel_size=5,
             regularizer=self._regularizer,
             name="final_block",
-            channels_in=self.has_branches or bool(channels),
+            channels_in=False,
             channels_out=False,
+            use_batchnorm=False,
+            activation=None,
         )
         self.output_layer = (
             layers.Softmax(name="softmax") if self.softmax_output else layers.Identity()
@@ -265,23 +275,27 @@ class TwoPathSleepModel(keras.Model):
         main_out = self.main_branch(inputs, training=training)
         wide_out = self.wide_branch(inputs, training=training)
         combined = layers.Concatenate()([main_out, wide_out])
+        combined = keras.ops.max(combined, axis=-1)
         final_out = self.final_block(combined, training=training)
         output = self.output_layer(final_out)
         return output
 
     def _call_with_main_only(self, inputs, training=False):
         main_out = self.main_branch(inputs, training=training)
+        main_out = keras.ops.max(main_out, axis=-1)
         final_out = self.final_block(main_out, training=training)
         output = self.output_layer(final_out)
         return output
 
     def _call_with_wide_only(self, inputs, training=False):
         wide_out = self.wide_branch(inputs, training=training)
+        wide_out = keras.ops.max(wide_out, axis=-1)
         final_out = self.final_block(wide_out, training=training)
         output = self.output_layer(final_out)
         return output
 
     def _call_with_final_only(self, inputs, training=False):
+        inputs = keras.ops.max(inputs, axis=-1)
         final_out = self.final_block(inputs, training=training)
         output = self.output_layer(final_out)
         return output
