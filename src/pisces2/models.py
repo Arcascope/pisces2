@@ -6,6 +6,7 @@ import tensorflow as tf
 
 import pisces2.learning as plearn
 
+
 @keras.saving.register_keras_serializable()
 class BatchNormConvBlock(layers.Layer):
     def __init__(
@@ -34,22 +35,26 @@ class BatchNormConvBlock(layers.Layer):
             padding="same",
             activation=None,
             kernel_regularizer=regularizer,
-            data_format='channels_last',
+            data_format="channels_last",
             name=f"conv_{name}",
         )
         self.bn = layers.BatchNormalization(name=f"bn_{name}")
         self.lky = layers.LeakyReLU(name=f"lky_{name}")
-        self._input_reshaper = layers.Identity() if self.uses_channels_in else self._1d_to_2d_conversion
-        self._output_reshaper = layers.Identity() if self.uses_channels_out else self._2d_to_1d_conversion
+        self._input_reshaper = (
+            layers.Identity() if self.uses_channels_in else self._1d_to_2d_conversion
+        )
+        self._output_reshaper = (
+            layers.Identity() if self.uses_channels_out else self._2d_to_1d_conversion
+        )
 
     def _1d_to_2d_conversion(self, inputs):
         # Reshape for Conv2D compatibility
         return layers.Reshape((-1, 1, inputs.shape[-1]))(inputs)
-    
+
     def _2d_to_1d_conversion(self, x):
         # Reshape back to original (B, T, F) shape
         return layers.Reshape((-1, self.conv.filters))(x)
-    
+
     def call(self, inputs, training=False):
         x = self._input_reshaper(inputs)
         x = self.conv(x)
@@ -60,15 +65,20 @@ class BatchNormConvBlock(layers.Layer):
 
     def get_config(self):
         config = super(BatchNormConvBlock, self).get_config()
-        config.update({
-            "channels_in": self.uses_channels_in,
-            "channels_out": self.uses_channels_out,
-            "filters": self.conv.filters,
-            "kernel_size": self.conv.kernel_size[0],
-            "dilation_rate": self.conv.dilation_rate[0],
-            "regularizer": keras.utils.serialize_keras_object(self.conv.kernel_regularizer),
-        })
+        config.update(
+            {
+                "channels_in": self.uses_channels_in,
+                "channels_out": self.uses_channels_out,
+                "filters": self.conv.filters,
+                "kernel_size": self.conv.kernel_size[0],
+                "dilation_rate": self.conv.dilation_rate[0],
+                "regularizer": keras.utils.serialize_keras_object(
+                    self.conv.kernel_regularizer
+                ),
+            }
+        )
         return config
+
 
 @keras.saving.register_keras_serializable()
 class StackedNormedConvBlocks(layers.Layer):
@@ -95,7 +105,7 @@ class StackedNormedConvBlocks(layers.Layer):
         self.regularizer = regularizer
         self.uses_channels_in = channels_in
         self.uses_channels_out = channels_out
-        
+
         self.blocks = []
         filters = base_filters
         dilation = base_dilation
@@ -107,7 +117,7 @@ class StackedNormedConvBlocks(layers.Layer):
                 regularizer=regularizer,
                 name=f"{name}_block_{i}",
                 channels_in=channels_in,
-                channels_out=channels_out
+                channels_out=channels_out,
             )
             self.blocks.append(block)
             filters *= filters_multiplier
@@ -121,18 +131,21 @@ class StackedNormedConvBlocks(layers.Layer):
 
     def get_config(self):
         config = super(StackedNormedConvBlocks, self).get_config()
-        config.update({
-            "n_layers": self.n_layers,
-            "base_filters": self.base_filters,
-            "filters_multiplier": self.filters_multiplier,
-            "kernel_size": self.kernel_size,
-            "base_dilation": self.base_dilation,
-            "dilation_multiplier": self.dilation_multiplier,
-            "regularizer": keras.utils.serialize_keras_object(self.regularizer),
-            "channels_in": self.uses_channels_in,
-            "channels_out": self.uses_channels_out
-        })
+        config.update(
+            {
+                "n_layers": self.n_layers,
+                "base_filters": self.base_filters,
+                "filters_multiplier": self.filters_multiplier,
+                "kernel_size": self.kernel_size,
+                "base_dilation": self.base_dilation,
+                "dilation_multiplier": self.dilation_multiplier,
+                "regularizer": keras.utils.serialize_keras_object(self.regularizer),
+                "channels_in": self.uses_channels_in,
+                "channels_out": self.uses_channels_out,
+            }
+        )
         return config
+
 
 @keras.saving.register_keras_serializable()
 class TwoPathSleepModel(keras.Model):
@@ -145,7 +158,7 @@ class TwoPathSleepModel(keras.Model):
         base_dilation: int = 2,
         dilation_multiplier: int = 3,
         regularization: float = 1e-5,
-        regularizer: str | None = "l1", # "l1" or "l1l2" or None
+        regularizer: str | None = "l1",  # "l1" or "l1l2" or None
         softmax_output: bool = False,
         channels: int | None = None,
         wide_layers: int = 3,
@@ -168,33 +181,45 @@ class TwoPathSleepModel(keras.Model):
         self._regularizer = self._get_regularizer()
 
         # Main branch - existing architecture
-        self.main_branch = StackedNormedConvBlocks(
-            n_layers=narrow_layers,
-            base_filters=self.base_filters,
-            filters_multiplier=self.filters_multiplier,
-            kernel_size=self.kernel_width,
-            regularizer=self._regularizer,
-            name="main_branch",
-            channels_in=bool(channels),
-            channels_out=True,
-        ) if narrow_layers > 0 else None
+        self.main_branch = (
+            StackedNormedConvBlocks(
+                n_layers=narrow_layers,
+                base_filters=self.base_filters,
+                filters_multiplier=self.filters_multiplier,
+                kernel_size=self.kernel_width,
+                regularizer=self._regularizer,
+                name="main_branch",
+                channels_in=bool(channels),
+                channels_out=True,
+            )
+            if narrow_layers > 0
+            else None
+        )
 
         # Wide/dilated branch for long-term temporal context
-        self.wide_branch = StackedNormedConvBlocks(
-            n_layers=wide_layers,
-            base_filters=self.base_filters,
-            filters_multiplier=self.filters_multiplier,
-            kernel_size=self.kernel_width,
-            base_dilation=self.base_dilation,
-            dilation_multiplier=self.dilation_multiplier,
-            regularizer=self._regularizer,
-            name="wide_branch",
-            channels_in=bool(channels),
-            channels_out=True
-        ) if wide_layers > 0 else None
+        self.wide_branch = (
+            StackedNormedConvBlocks(
+                n_layers=wide_layers,
+                base_filters=self.base_filters,
+                filters_multiplier=self.filters_multiplier,
+                kernel_size=self.kernel_width,
+                base_dilation=self.base_dilation,
+                dilation_multiplier=self.dilation_multiplier,
+                regularizer=self._regularizer,
+                name="wide_branch",
+                channels_in=bool(channels),
+                channels_out=True,
+            )
+            if wide_layers > 0
+            else None
+        )
 
-        self.has_branches = (self.main_branch is not None) or (self.wide_branch is not None)
-        self.has_both_branches = (self.main_branch is not None) and (self.wide_branch is not None)
+        self.has_branches = (self.main_branch is not None) or (
+            self.wide_branch is not None
+        )
+        self.has_both_branches = (self.main_branch is not None) and (
+            self.wide_branch is not None
+        )
 
         need_2d_final_kernel = self.has_branches or bool(channels)
         final_kernel = (5, 1) if need_2d_final_kernel else (5,)
@@ -204,11 +229,12 @@ class TwoPathSleepModel(keras.Model):
             regularizer=self._regularizer,
             name="final_block",
             channels_in=self.has_branches or bool(channels),
-            channels_out=False
+            channels_out=False,
         )
-        self.output_layer = layers.Softmax(name="softmax") \
-            if self.softmax_output else layers.Identity()
-        
+        self.output_layer = (
+            layers.Softmax(name="softmax") if self.softmax_output else layers.Identity()
+        )
+
         if not self.has_branches:
             self.call = self._call_with_final_only
         else:
@@ -218,20 +244,23 @@ class TwoPathSleepModel(keras.Model):
                 self.call = self._call_with_main_only
             else:
                 self.call = self._call_with_wide_only
-    
+
     @property
     def has_wide_branch(self):
         return self.wide_branch is not None
+
     @property
     def has_main_branch(self):
         return self.main_branch is not None
 
     def _get_regularizer(self) -> keras.regularizers.Regularizer | None:
         """Return a regularizer for Conv1D layers."""
-        return self._l1reg() if self.regularizer == "l1" else (
-            self._l1l2reg() if self.regularizer == "l1l2" else None
+        return (
+            self._l1reg()
+            if self.regularizer == "l1"
+            else (self._l1l2reg() if self.regularizer == "l1l2" else None)
         )
-    
+
     def _call_with_2_branches(self, inputs, training=False):
         main_out = self.main_branch(inputs, training=training)
         wide_out = self.wide_branch(inputs, training=training)
@@ -239,24 +268,24 @@ class TwoPathSleepModel(keras.Model):
         final_out = self.final_block(combined, training=training)
         output = self.output_layer(final_out)
         return output
-    
+
     def _call_with_main_only(self, inputs, training=False):
         main_out = self.main_branch(inputs, training=training)
         final_out = self.final_block(main_out, training=training)
         output = self.output_layer(final_out)
         return output
-    
+
     def _call_with_wide_only(self, inputs, training=False):
         wide_out = self.wide_branch(inputs, training=training)
         final_out = self.final_block(wide_out, training=training)
         output = self.output_layer(final_out)
         return output
-    
+
     def _call_with_final_only(self, inputs, training=False):
         final_out = self.final_block(inputs, training=training)
         output = self.output_layer(final_out)
         return output
-    
+
     def call(self, inputs, training=False):
         raise ValueError("Not initialized?! `.call` is overwritten on init.")
 
@@ -271,15 +300,15 @@ class TwoPathSleepModel(keras.Model):
     def masked_metrics_compile(self, initial_lr=0.001, weight_decay=1e-5):
         self.compile(
             optimizer=keras.optimizers.AdamW(
-                learning_rate=initial_lr,
-                weight_decay=weight_decay),
+                learning_rate=initial_lr, weight_decay=weight_decay
+            ),
             loss=plearn.MaskedMetrics.masked_focal_loss,
             metrics=[
                 plearn.MaskedMetrics.get_class_accuracy(0, class_name="wake"),
                 plearn.MaskedMetrics.get_class_accuracy(1, class_name="sleep"),
-            ]
+            ],
         )
-    
+
     def train_with_early_stopping(
         self,
         train_x,
@@ -297,10 +326,7 @@ class TwoPathSleepModel(keras.Model):
             print(f"Setting fit seed to {fit_seed} for reproducibility")
             tf.config.experimental.enable_op_determinism()
             keras.utils.set_random_seed(fit_seed)
-        self.masked_metrics_compile(
-            initial_lr=4.5e-3,
-            weight_decay=3e-3
-        )
+        self.masked_metrics_compile(initial_lr=4.5e-3, weight_decay=3e-3)
         monitor_metric = "loss"
         metric_mode = "min"
         callbacks = [
@@ -328,48 +354,52 @@ class TwoPathSleepModel(keras.Model):
             ),
         ]
         metrics_history = self.fit(
-            train_x, train_y,
+            train_x,
+            train_y,
             epochs=epochs,
             batch_size=batch_size,
             validation_split=0.0,
             verbose=verbose,
-            callbacks=callbacks
+            callbacks=callbacks,
         )
         # reload best weights
         self.load_weights(checkpoint_path)
-        
+
         # Optionally save to TFLite after training
         if tflite_path is not None:
             self.save_to_tflite(tflite_path)
-         
+
         return metrics_history
-    
+
     def save_to_tflite(self, tflite_path: str | Path) -> None:
         """Convert and save the model to TFLite format."""
         import tensorflow as tf
+
         converter = tf.lite.TFLiteConverter.from_keras_model(self)
         converter.optimizations = [tf.lite.Optimize.DEFAULT]
         converter.target_spec.supported_types = [tf.float32]
         tflite_model = converter.convert()
-        
+
         tflite_path = Path(tflite_path)
         with open(tflite_path, "wb") as f:
             f.write(tflite_model)
         print(f"Converted model to TFLite and saved to {tflite_path}")
-    
+
     def get_config(self):
         config = super(TwoPathSleepModel, self).get_config()
-        config.update({
-            "num_classes": self.num_classes,
-            "base_filters": self.base_filters,
-            "filters_multiplier": self.filters_multiplier,
-            "kernel_width": self.kernel_width,
-            "base_dilation": self.base_dilation,
-            "dilation_multiplier": self.dilation_multiplier,
-            "regularization": self.layer_regularization,
-            "regularizer": self.regularizer,
-            "softmax_output": self.softmax_output,
-        })
+        config.update(
+            {
+                "num_classes": self.num_classes,
+                "base_filters": self.base_filters,
+                "filters_multiplier": self.filters_multiplier,
+                "kernel_width": self.kernel_width,
+                "base_dilation": self.base_dilation,
+                "dilation_multiplier": self.dilation_multiplier,
+                "regularization": self.layer_regularization,
+                "regularizer": self.regularizer,
+                "softmax_output": self.softmax_output,
+            }
+        )
         return config
 
 
@@ -377,22 +407,25 @@ class EasyToClassifyWakeClassifier(keras.Model):
     """For spectrogram inputs.
     Sums along the frequency axis and then applies a Gaussian smoother across `kernel_width` time axis inputs.
     """
+
     def __init__(
         self,
         kernel_width: int = 5,
+        mean_cutoff_scalar=1.0,
         **kwargs,
     ):
         super(EasyToClassifyWakeClassifier, self).__init__(**kwargs)
         self.kernel_width = kernel_width
         self.smoother = self._generate_gaussian_kernel()
-    
+        self.mean_cutoff_scalar = mean_cutoff_scalar
+
     def _generate_gaussian_kernel(self):
         """Compute the gaussian coefficients, then store in Conv1D weights.
         this conv1d is untrainable unless changed.
         """
         # Generate Gaussian kernel
         sigma = self.kernel_width / 6  # Approx 99.7% data within ±3σ
-        x = np.linspace(-3*sigma, 3*sigma, self.kernel_width)
+        x = np.linspace(-3 * sigma, 3 * sigma, self.kernel_width)
         gaussian_kernel = np.exp(-0.5 * (x / sigma) ** 2)
         gaussian_kernel /= np.sum(gaussian_kernel)  # Normalize
 
@@ -405,16 +438,18 @@ class EasyToClassifyWakeClassifier(keras.Model):
             padding="same",
             use_bias=False,
             trainable=False,
-            name="gaussian_smoother"
+            name="gaussian_smoother",
         )
-        smoother.build((None, None, 1))  # Input shape: (batch_size, time_steps, channels)
+        smoother.build(
+            (None, None, 1)
+        )  # Input shape: (batch_size, time_steps, channels)
         smoother.set_weights([gaussian_kernel.astype(np.float32)])
 
         return smoother
-    
+
     def call(self, inputs, training=False):
         # if inputs has channels dimension, take max along it
-        if inputs.shape.ndims == 4:
+        if len(inputs.shape) == 4:
             inputs = keras.ops.max(inputs, axis=-1)  # Shape: (B, T, F)
         # Sum along frequency axis
         freq_sum = keras.ops.sum(inputs, axis=-1, keepdims=True)  # Shape: (B, T, 1)
@@ -422,18 +457,22 @@ class EasyToClassifyWakeClassifier(keras.Model):
         freq_sum = self.smoother(freq_sum)
         # Subtract time-averaged signal to center
         time_avg = keras.layers.AveragePooling1D(
-            pool_size=self.kernel_width,
-            strides=1,
-            padding="same")(freq_sum)
-        freq_sum -= 1.03 * time_avg  # Centering
+            pool_size=self.kernel_width, strides=1, padding="same"
+        )(freq_sum)
+        freq_sum -= self.mean_cutoff_scalar * time_avg  # Centering
         freq_sum = keras.activations.relu(freq_sum)  # ReLU activation
         return freq_sum
 
+    def make_keras_functional_model(self, input_shape):
+        inputs = keras.Input(shape=input_shape)
+        outputs = self.call(inputs)
+        return keras.Model(inputs=inputs, outputs=outputs)
+
     def get_config(self):
         config = super(EasyToClassifyWakeClassifier, self).get_config()
-        config.update({
-            "kernel_width": self.kernel_width,
-            # (i think?) this is implied by super().get_config()
-            # "smoother": self.smoother.get_config(),
-        })
+        config.update(
+            {
+                "kernel_width": self.kernel_width,
+            }
+        )
         return config
