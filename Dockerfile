@@ -1,22 +1,22 @@
+# syntax=docker/dockerfile:1
+
 # Use NVIDIA TensorFlow container as base
 FROM nvcr.io/nvidia/tensorflow:25.02-tf2-py3
 
-# Define build argument for username with default value
+# Define build arguments
 ARG USERNAME=pisces2
 ARG GROUP=pisces
 ARG USER_UID=1234
 ARG USER_GID=1001
 
-
 # Set ulimits for memlock and stack (equivalent to --ulimit flags)
-# Note: These will be defaults but can still be overridden at runtime
 RUN echo "* soft memlock unlimited" >> /etc/security/limits.conf && \
     echo "* hard memlock unlimited" >> /etc/security/limits.conf && \
     echo "* soft stack 65536" >> /etc/security/limits.conf && \
     echo "* hard stack 65536" >> /etc/security/limits.conf
 
-# Install nvtop for GPU monitoring
-RUN apt-get update && apt-get install -y nvtop && rm -rf /var/lib/apt/lists/*
+# Install nvtop for GPU monitoring and git
+RUN apt-get update && apt-get install -y nvtop git && rm -rf /var/lib/apt/lists/*
 
 # Create a group with GID 1001 (matching host's pisces group)
 RUN groupadd -g ${USER_GID} ${GROUP}
@@ -37,8 +37,12 @@ COPY src/ src/
 # Copy the warning grep script
 COPY warning_grep.sh .
 
-# Install the package in development mode
-RUN pip install .
+# Configure git to use the token for GitHub authentication using secrets
+RUN --mount=type=secret,id=github_token \
+    GITHUB_TOKEN=$(cat /run/secrets/github_token) && \
+    git config --global url."https://oauth2:${GITHUB_TOKEN}@github.com/".insteadOf "ssh://git@github.com/" && \
+    pip install . && \
+    git config --global --unset url."https://oauth2:${GITHUB_TOKEN}@github.com/".insteadOf || true
 
 # Change ownership of the app directory to the non-root user
 RUN chown -R $USERNAME:$GROUP /app
