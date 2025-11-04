@@ -33,6 +33,7 @@ dependencies = [
   "seaborn",
   "tqdm",
   "psutil",
+  "senpy @ git+ssh://git@github.com/Arcascope/sensor_preprocessing_cpp.git@main#subdirectory=senpy",
 ]
 
 [project.urls]
@@ -47,6 +48,8 @@ path = "src/pisces2/__about__.py"
 extra-dependencies = ["mypy>=1.0.0"]
 [tool.hatch.envs.types.scripts]
 check = "mypy --install-types --non-interactive {args:src/pisces2 tests}"
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.coverage.run]
 source_pkgs = ["pisces2", "tests"]
