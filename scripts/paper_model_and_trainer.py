@@ -32,6 +32,7 @@ import pisces2.plotting as plotting
 import pisces2.utils as putils
 import pisces2.models as pmodels
 from pisces2.constants import END_HZ, TIMESTAMP_COL
+from pisces2.masked_metrics import MaskedMetrics
 
 # Global configuration
 WAKE_CLASS = 0
@@ -786,12 +787,12 @@ class SleepClassifier(plearn.LOOClassifier):
         bland_atlman_dir = self.output_dir / "bland_altman"
         os.makedirs(hypno_dir, exist_ok=True)
         os.makedirs(bland_atlman_dir, exist_ok=True)
-        training_metrics = [plearn.MaskedMetrics.masked_accuracy]
+        training_metrics = [MaskedMetrics.masked_accuracy]
         if self.config.num_classes > 1:
             # Add per-class accuracy metrics for multi-class
             for idx in range(self.config.num_classes):
                 training_metrics.append(
-                    plearn.MaskedMetrics.get_class_accuracy(
+                    MaskedMetrics.get_class_accuracy(
                         idx, class_name=get_class_name(idx, self.config.num_classes)
                     )
                 )
@@ -873,7 +874,7 @@ class SleepClassifier(plearn.LOOClassifier):
                                 X_val=X_val,
                                 y_val=y_val,
                                 training_metrics=training_metrics,
-                                loss=plearn.MaskedMetrics.masked_focal_loss,
+                                loss=MaskedMetrics.masked_focal_loss,
                                 ids_test=np.array([test_subject]),
                                 ids_train=train_ids,
                                 sets_train=sets_train,
@@ -926,7 +927,7 @@ class SleepClassifier(plearn.LOOClassifier):
                             X_val=X_val,
                             y_val=y_val,
                             training_metrics=training_metrics,
-                            loss=plearn.MaskedMetrics.masked_focal_loss,
+                            loss=MaskedMetrics.masked_focal_loss,
                             ids_test=np.array([test_subject]),
                             ids_train=train_ids,
                             sets_train=sets_train,
@@ -1147,12 +1148,12 @@ class SleepClassifier(plearn.LOOClassifier):
             """Create a unique test key for the current iteration."""
             return f"{self.config.tag}_{k}_lo_{k_mc_i+1}_of_{self.config.leave_k_out_mc_iter}_add_{added}_mc_{add_mc_i+1}_of_{self.config.mc_iter}"
 
-        training_metrics = [plearn.MaskedMetrics.masked_accuracy]
+        training_metrics = [MaskedMetrics.masked_accuracy]
         if self.config.num_classes > 1:
             # Add per-class accuracy metrics for multi-class
             for idx in range(self.config.num_classes):
                 training_metrics.append(
-                    plearn.MaskedMetrics.get_class_accuracy(
+                    MaskedMetrics.get_class_accuracy(
                         idx, class_name=get_class_name(idx, self.config.num_classes)
                     )
                 )
@@ -1225,7 +1226,7 @@ class SleepClassifier(plearn.LOOClassifier):
                             X_val=None,
                             y_val=None,
                             training_metrics=training_metrics,
-                            loss=plearn.MaskedMetrics.masked_focal_loss,
+                            loss=MaskedMetrics.masked_focal_loss,
                             ids_test=test_subject,
                             ids_train=ids_train,
                             sets_train=sets_train,
@@ -1263,7 +1264,7 @@ class SleepClassifier(plearn.LOOClassifier):
         return self.results
 
     def prepare_data_arrays(self, all_features, unique_keys):
-        plearn.MaskedMetrics.num_classes = self.config.num_classes
+        MaskedMetrics.num_classes = self.config.num_classes
         # First, prepare all sequences and find max length
         all_sequences_with_source = []
         subject_ids = []

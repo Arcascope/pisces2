@@ -5,7 +5,7 @@ import numpy as np
 import tensorflow as tf
 from keras.models import load_model
 from tqdm import tqdm
-import pisces2.learning as plearn
+from pisces2.masked_metrics import MaskedMetrics
 
 CLASS_WEIGHTS = {
     4: [10.0, 0.2, 1.0, 1.0],
@@ -94,13 +94,13 @@ class AggregateModelEvaluator:
         train_dataset = tf.data.Dataset.from_tensor_slices((input_X, true_y))
         train_dataset = train_dataset.shuffle(buffer_size=1024).batch(batch)
 
-        plearn.MaskedMetrics.num_classes = self.num_classes
-        plearn.MaskedMetrics.focal_alpha = self.focal_alpha or [10.0] + [1.0] * self.num_classes
+        MaskedMetrics.num_classes = self.num_classes
+        MaskedMetrics.focal_alpha = self.focal_alpha or [10.0] + [1.0] * self.num_classes
 
         for model_name, model in tqdm(self.load_cached_models().items(), desc="Training models",
                                       total=len(self._models_cache)):
             model.compile(optimizer=keras.optimizers.AdamW(learning_rate=initial_lr),
-                          loss=plearn.MaskedMetrics.masked_focal_loss,
+                          loss=MaskedMetrics.masked_focal_loss,
                           metrics=[])
             model.fit(train_dataset, epochs=epochs, batch_size=batch, validation_split=0.0,)
             model.save(self.output_dir / f"{model_name}_trained.keras")
