@@ -151,7 +151,63 @@ class MaskedMetrics:
         )
 
         return mean_loss
+    @staticmethod
+    def masked_cross_entropy(y_true, y_pred_logits):
+        """Cross-entropy loss ignoring -1 labels."""
+        if MaskedMetrics.num_classes == 1:
+            raise NotImplementedError("Not implemented, use num_classes=2 for binary.")
+        # Multi-class
+        # Flatten inputs
+        y_true_flat = tf.reshape(y_true, [-1])
+        y_pred_logits_flat = tf.reshape(
+            y_pred_logits, [-1, MaskedMetrics.num_classes]
+        )
 
+        # Create mask for valid labels (not -1)
+        mask = tf.cast(tf.greater_equal(y_true_flat, 0), tf.float32)
+
+        # Replace -1 labels with 0 (will be masked out anyway)
+        y_true_safe = tf.cast(y_true_flat, tf.int32)
+
+        # Clip to valid class range
+        y_true_safe = tf.clip_by_value(
+            y_true_safe, 0, MaskedMetrics.num_classes - 1
+        )
+
+        # Compute cross entropy loss for all samples
+        ce_loss = tf.nn.sparse_softmax_cross_entropy_with_logits(
+            labels=y_true_safe, logits=y_pred_logits_flat
+        )
+
+        # Apply mask to zero out invalid samples
+        masked_ce_loss = ce_loss * mask
+
+        # Calculate mean loss only over valid samples
+        num_valid = tf.reduce_sum(mask)
+        mean_loss = tf.cond(
+            num_valid > 0,
+            lambda: tf.reduce_sum(masked_ce_loss) / num_valid,
+            lambda: tf.constant(0.0),
+        )
+
+        return mean_loss
+
+def pad_or_truncate(
+    array: np.ndarray, target_length: int, pad_value: float = 0.0, axis: int = 0
+) -> np.ndarray:
+    current_length = array.shape[axis]
+    if current_length > target_length:
+        # Truncate the array
+        slices = [slice(None)] * array.ndim
+        slices[axis] = slice(0, target_length)
+        return array[tuple(slices)]
+    elif current_length < target_length:
+        # Pad the array
+        pad_width = [(0, 0)] * array.ndim
+        pad_width[axis] = (0, target_length - current_length)
+        return np.pad(array, pad_width, mode="constant", constant_values=pad_value)
+    else:
+        return array
 
 def print_metrics(metrics: Dict[str, float | np.ndarray]):
     """Pretty print metrics, handle confusion matrix nicely."""
@@ -512,6 +568,7 @@ class LOOClassifierConfig:
     feature_cache_dir: Path  # Preprocessed features are saved in here.
     focal_alpha: List[float]  # Focal loss alpha values
     sleep_class_label: int  # Label for sleep class
+    run_seed: int | None = None  # Random seed for reproducibility, None to not set a seed
     epochs: int = 50
     batch: int = 8
     force_retrain: bool = (

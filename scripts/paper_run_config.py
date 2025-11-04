@@ -72,6 +72,8 @@ dataset_configs = [
     ("hf_raw", PISCES_DIR / "data/hf_raw"),
     ("hf_cleaned", PISCES_DIR / "data/hf_cleaned"),
     ("dreamt", PISCES_DIR / "data/dreamt"),
+    ("hybrid_motion", PISCES_DIR / "data/hybrid_motion"),
+    ("chop", PISCES_DIR / "data/chop"),
 ]
 # If None, all subjects will be used
 walch_ignored = ["7749105", "8258170", "5383425"]
@@ -101,9 +103,9 @@ hf_disordered_ignored = [
 dataset_ignore_ids = {
     "walch_et_al": walch_ignored,
     "dreamt": dreamt_ignored,
-    "hf_disordered": hf_disordered_ignored,
-    "hf_raw": hf_disordered_ignored,
     "hf_cleaned": hf_disordered_ignored,
+    "hybrid_motion": walch_ignored,
+    "chop": ["332"]
 }
 
 def run_with_config(config: plearn.LOOClassifierConfig,
@@ -120,28 +122,30 @@ def run_with_config(config: plearn.LOOClassifierConfig,
 
 set_names_pretty = {
     "walch_et_al": "Healthy",
-    "hf_raw": "Clinical",
+    "hf_cleaned": "Clinical",
     "dreamt": "DREAMT",
+    "hybrid_motion": "Hybrid",
 }
 def run_from_json(json_dict: dict):
     run_time = json_dict.get("run_time")
     if run_time is None:
         run_time = int(time.time())
-        np.random.seed(run_time)
-        random.seed(run_time)
-        tf.random.set_seed(run_time)
-    else:
-        # default to 48109 if run_time is used. This ensures reproducibility.
-        default_seed = 48109
-        np.random.seed(default_seed)
-        random.seed(default_seed)
-        tf.random.set_seed(default_seed)
+    #     np.random.seed(run_time)
+    #     random.seed(run_time)
+    #     tf.random.set_seed(run_time)
+    # else:
+    #     # default to 48109 if run_time is used. This ensures reproducibility.
+    #     default_seed = 48109
+    #     np.random.seed(default_seed)
+    #     random.seed(default_seed)
+    #     tf.random.set_seed(default_seed)
     run_time = f"{run_time}"
     training_sets = json_dict['training_sets']
     testing_sets = json_dict['testing_sets']
 
     num_classes = json_dict.get('num_classes', 4)
     classifier_config = plearn.LOOClassifierConfig(
+        run_seed=json_dict.get('run_seed', None),
         num_classes=num_classes,
         epochs=50,
         focal_alpha=p2s.get_class_weights(num_classes),
