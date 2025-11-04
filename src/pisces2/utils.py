@@ -2,6 +2,10 @@ import subprocess
 from pathlib import Path
 import sys
 
+import numpy as np
+import tensorflow as tf
+import keras
+
 
 def get_git_commit_hash():
     try:
@@ -39,3 +43,37 @@ def get_memory_size(obj, units="MB"):
     else: # fallback
         nbytes = sys.getsizeof(obj)
     return convert_bytes(nbytes, units)
+
+#MARK: Pad Or Truncate
+# Pads or truncates numpy arrays, ensuring they are all the same length on some axis.
+def pad_or_truncate(
+    array: np.ndarray, target_length: int, pad_value: float = 0.0, axis: int = 0
+) -> np.ndarray:
+    current_length = array.shape[axis]
+    if current_length > target_length:
+        # Truncate the array
+        slices = [slice(None)] * array.ndim
+        slices[axis] = slice(0, target_length)
+        return array[tuple(slices)]
+    elif current_length < target_length:
+        # Pad the array
+        pad_width = [(0, 0)] * array.ndim
+        pad_width[axis] = (0, target_length - current_length)
+        return np.pad(array, pad_width, mode="constant", constant_values=pad_value)
+    else:
+        return array
+
+#MARK: Keras to TFLite conversion
+def keras_to_tflite(
+    model_path: Path,
+    save_path: Path,
+) -> None:
+    model = keras.models.load_model(model_path, compile=False)
+    converter = tf.lite.TFLiteConverter.from_keras_model(model)
+    converter.optimizations = [tf.lite.Optimize.DEFAULT]
+    # Supported types are important for matching .keras and .tflite model outputs
+    converter.target_spec.supported_types = [tf.float32]
+    tflite_model = converter.convert()
+    with open(save_path, "wb") as f:
+        f.write(tflite_model)
+    print(f"Converted Keras model to TFLite and saved to {save_path}")

@@ -34,23 +34,6 @@ TRUE_SLEEP_COL = "true_sleep_minutes"
 
 
 
-def pad_or_truncate(
-    array: np.ndarray, target_length: int, pad_value: float = 0.0, axis: int = 0
-) -> np.ndarray:
-    current_length = array.shape[axis]
-    if current_length > target_length:
-        # Truncate the array
-        slices = [slice(None)] * array.ndim
-        slices[axis] = slice(0, target_length)
-        return array[tuple(slices)]
-    elif current_length < target_length:
-        # Pad the array
-        pad_width = [(0, 0)] * array.ndim
-        pad_width[axis] = (0, target_length - current_length)
-        return np.pad(array, pad_width, mode="constant", constant_values=pad_value)
-    else:
-        return array
-
 def print_metrics(metrics: Dict[str, float | np.ndarray]):
     """Pretty print metrics, handle confusion matrix nicely."""
     metrics_to_print = {}
@@ -62,50 +45,6 @@ def print_metrics(metrics: Dict[str, float | np.ndarray]):
             metrics_to_print[k] = v
     print(json.dumps(metrics_to_print, indent=2))
 
-
-def evaluate_model_with_scorer(
-    model: keras.Model,
-    X_test: np.ndarray,
-    y_test: np.ndarray,
-    threshold_finder: ThresholdFinder,
-    class_info: Dict[int, str],  # {class_index: class_name}
-):
-    """Evaluate model performance using a threshold finder."""
-    # Get predictions (logits)
-    y_pred_logits = model.predict(X_test, verbose=0)
-
-    # Set probabilities
-    if y_pred_logits.shape[-1] < 2:
-        # Binary classification, assume giving single probability of class 1
-        sigmoid = tf.sigmoid(y_pred_logits[..., 0])
-        y_pred_prob = tf.stack([1 - sigmoid, sigmoid], axis=-1)
-    else:
-        # Multi-class classification
-        y_pred_prob = tf.nn.softmax(y_pred_logits, axis=-1)
-    y_test_expanded = False
-    if y_pred_logits.shape[0] == 1 and y_test.shape[0] > 1:
-        y_test = np.expand_dims(y_test, axis=0)
-        y_test_expanded = True
-
-    print(">>>> y_pred_prob shape:", y_pred_prob.shape)
-    print(">>>> y_test shape:", y_test.shape)
-    acc, class_acc = threshold_finder.evaluate(y_pred=y_pred_prob, y_true=y_test)
-    metrics = {
-        "overall_accuracy": acc.numpy().item() if isinstance(acc, tf.Tensor) else acc,
-        **{
-            f"{class_info.get(i, f'class_{i}').lower()}_accuracy": (
-                class_acc[i].numpy().item()
-                if isinstance(class_acc[i], tf.Tensor)
-                else class_acc[i]
-            )
-            for i in range(len(class_acc))
-        },
-    }
-    metrics["thresholds"] = threshold_finder.thresholds.numpy().tolist()
-    return_prob = y_pred_prob[..., 1] if y_pred_logits.shape[-1] < 2 else y_pred_prob
-    if y_test_expanded:
-        return_prob = return_prob[0]
-    return metrics, return_prob
 
 
 def evaluate_predictions(
@@ -674,17 +613,3 @@ def run_multi_dataset_analysis(
         print(f"Error during analysis: {e}")
         raise e
 
-
-def keras_to_tflite(
-    model_path: Path,
-    save_path: Path,
-) -> None:
-    model = keras.models.load_model(model_path, compile=False)
-    converter = tf.lite.TFLiteConverter.from_keras_model(model)
-    converter.optimizations = [tf.lite.Optimize.DEFAULT]
-    # Supported types are important for matching .keras and .tflite model outputs
-    converter.target_spec.supported_types = [tf.float32]
-    tflite_model = converter.convert()
-    with open(save_path, "wb") as f:
-        f.write(tflite_model)
-    print(f"Converted Keras model to TFLite and saved to {save_path}")
