@@ -5,6 +5,7 @@ import numpy as np
 import tensorflow as tf
 
 import pisces2.learning as plearn
+from pisces2.masked_metrics import MaskedMetrics
 
 
 @keras.saving.register_keras_serializable()
@@ -316,10 +317,10 @@ class TwoPathSleepModel(keras.Model):
             optimizer=keras.optimizers.AdamW(
                 learning_rate=initial_lr, weight_decay=weight_decay
             ),
-            loss=plearn.MaskedMetrics.masked_focal_loss,
+            loss=MaskedMetrics.masked_focal_loss,
             metrics=[
-                plearn.MaskedMetrics.get_class_accuracy(0, class_name="wake"),
-                plearn.MaskedMetrics.get_class_accuracy(1, class_name="sleep"),
+                MaskedMetrics.get_class_accuracy(0, class_name="wake"),
+                MaskedMetrics.get_class_accuracy(1, class_name="sleep"),
             ],
         )
 
