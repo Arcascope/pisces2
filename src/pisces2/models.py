@@ -1,11 +1,33 @@
+from typing import List
 from pathlib import Path
 import keras
 from keras import layers
 import numpy as np
 import tensorflow as tf
 
-import pisces2.learning as plearn
+from pisces2.model_io import ModelIOBundle
+from pisces2.data_sets import DataSetObject
 from pisces2.masked_metrics import MaskedMetrics
+
+
+class CVModel(keras.Model):
+    def prepare_io(self, data_sets: List[DataSetObject]) -> ModelIOBundle:
+        raise NotImplementedError("Models must override this method.")
+
+    def train_with_callbacks(
+        self,
+        train_x: np.ndarray,
+        train_y: np.ndarray,
+        initial_lr: float,
+        weight_decay: float,
+        epochs: int,
+        batch_size: int,
+        callbacks: List[keras.callbacks.Callback],
+        train_verbose: int = 1,
+    ):
+        raise NotImplementedError(
+            "Models should define their own training loop that compiles appropriate metrics."
+        )
 
 
 @keras.saving.register_keras_serializable()
@@ -159,7 +181,7 @@ class StackedNormedConvBlocks(layers.Layer):
 
 
 @keras.saving.register_keras_serializable()
-class TwoPathSleepModel(keras.Model):
+class TwoPathSleepModel(keras.Model, CVModel):
     def __init__(
         self,
         num_classes: int = 2,
@@ -311,6 +333,24 @@ class TwoPathSleepModel(keras.Model):
     def _l1l2reg(self):
         """Return a L1L2 regularizer for Conv1D layers."""
         return keras.regularizers.L1L2(l1=self.layer_regularization, l2=1e-4)
+
+    def prepare_io(self, data_sets: List[DataSetObject]) -> ModelIOBundle:
+        raise NotImplementedError("Models must override this method.")
+
+    def train_with_callbacks(
+        self,
+        train_x: np.ndarray,
+        train_y: np.ndarray,
+        initial_lr: float,
+        weight_decay: float,
+        epochs: int,
+        batch_size: int,
+        callbacks: List[keras.callbacks.Callback],
+        train_verbose: int = 1,
+    ):
+        raise NotImplementedError(
+            "Models should define their own training loop that compiles appropriate metrics."
+        )
 
     def masked_metrics_compile(self, initial_lr=0.001, weight_decay=1e-5):
         self.compile(

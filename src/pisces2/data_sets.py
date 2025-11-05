@@ -299,7 +299,10 @@ def check_duplicate_timestamps(
     """
     return df[df[timestamp_col].duplicated()]
 
-def load_weaver(accel_df: pd.DataFrame, psg_df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
+
+def load_weaver(
+    accel_df: pd.DataFrame, psg_df: pd.DataFrame
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """
     Load accelerometer and PSG data Weaver et al's CSV files.
 
@@ -308,7 +311,7 @@ def load_weaver(accel_df: pd.DataFrame, psg_df: pd.DataFrame) -> Tuple[pd.DataFr
             appleTime,applex,appley,applez,applemagnitude,appleenmo,timestamp
         PSG:
             psgtime,psgstg,labels,timestamp,Time
-    
+
     We will return accelerometer data with columns:
         timestamp->TIMESTAMP_COL,
         x->X_COL,
@@ -319,14 +322,15 @@ def load_weaver(accel_df: pd.DataFrame, psg_df: pd.DataFrame) -> Tuple[pd.DataFr
         psg->PSG_COL
     """
 
-    accel_cols_keep = ['timestamp', 'applex', 'appley', 'applez']
-    psg_cols_keep = ['timestamp', 'psgstg']
+    accel_cols_keep = ["timestamp", "applex", "appley", "applez"]
+    psg_cols_keep = ["timestamp", "psgstg"]
 
     accel_df = accel_df[accel_cols_keep]
     psg_df = psg_df[psg_cols_keep]
     accel_df.columns = [TIMESTAMP_COL, X_COL, Y_COL, Z_COL]
     psg_df.columns = [TIMESTAMP_COL, PSG_COL]
-    return accel_df,psg_df 
+    return accel_df, psg_df
+
 
 def get_subject_data(data: DataSetObject, subject_id: str):
     accelerometer_data = data.get_feature_data("accelerometer", subject_id)
@@ -720,7 +724,6 @@ def compute_motion_rates(
         # print("Error computing motion features with senpy:", e)
         raise e
 
-
     # without the use of senpy:
     jerk = calculate_jerk(
         accelerometer_data,
@@ -728,7 +731,6 @@ def compute_motion_rates(
         y_col=y_col,
         z_col=z_col,
     )
-
 
     f_full, t_spec, Sxx_full = calculate_spectrogram(
         jerk,
@@ -789,7 +791,7 @@ def compute_motion_rates(
         feature_time=t_spec,
         heart_rate=HR_smooth,
         breathing_rate=BR_smooth,
-        spectrogram=spa.SpectrogramResult
+        spectrogram=spa.SpectrogramResult,
     )
 
 
@@ -1004,46 +1006,3 @@ def extract_motion(
             "jerk_spectrogram": results["p_full"] if return_specgram else None,
         }
     )
-
-
-@dataclass
-class ModelIOBundle:
-    X: np.ndarray
-    y: np.ndarray
-    time: np.ndarray
-    datasets: np.ndarray
-    subject_ids: np.ndarray
-
-    @classmethod
-    def from_npz(cls, npz_path: Path) -> "ModelIOBundle":
-        input_bundle = np.load(npz_path, allow_pickle=True)
-        X, y, time, datasets, subids = (
-            input_bundle["X"],
-            input_bundle["y"],
-            input_bundle["time"],
-            input_bundle["datasets"],
-            input_bundle["subject_ids"],
-        )
-        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subids)
-
-    def save_npz(self, npz_path: Path):
-        np.savez_compressed(
-            npz_path,
-            X=self.X,
-            y=self.y,
-            time=self.time,
-            datasets=self.datasets,
-            subject_ids=self.subject_ids,
-        )
-
-    @classmethod
-    def combine(cls, bundles: List["ModelIOBundle"]) -> "ModelIOBundle":
-        if len(bundles) == 0:
-            raise ValueError("No bundles to combine")
-        # concatenate each array along axis 0, except time which should be the same for all
-        X = np.concatenate([b.X for b in bundles], axis=0)
-        y = np.concatenate([b.y for b in bundles], axis=0)
-        time = bundles[0].time
-        datasets = np.concatenate([b.datasets for b in bundles], axis=0)
-        subject_ids = np.concatenate([b.subject_ids for b in bundles], axis=0)
-        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subject_ids)
