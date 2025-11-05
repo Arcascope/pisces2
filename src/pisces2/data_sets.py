@@ -13,6 +13,7 @@ from typing import DefaultDict, Dict, Iterable, List, Optional, Tuple
 
 import pandas as pd
 import numpy as np
+from senpy import api as spa
 
 
 def determine_header_rows_and_delimiter(
@@ -674,13 +675,7 @@ def compute_motion_rates(
     x_col=X_COL,
     y_col=Y_COL,
     z_col=Z_COL,
-):
-    jerk = calculate_jerk(
-        accelerometer_data,
-        x_col=x_col,
-        y_col=y_col,
-        z_col=z_col,
-    )
+) -> spa.MotionFeatures:
 
     samples_per_segment = (
         nfft
@@ -696,6 +691,44 @@ def compute_motion_rates(
     time_resolution = (
         nfft / data_sampling_frequency if nfft is not None else seconds_per_fft_window
     )
+    try:
+        jerk_times, jerk = spa.compute_jerk(
+            timestamps=accelerometer_data[TIMESTAMP_COL].to_numpy(),
+            x=accelerometer_data[x_col].to_numpy(),
+            y=accelerometer_data[y_col].to_numpy(),
+            z=accelerometer_data[z_col].to_numpy(),
+        )
+        features = spa.compute_motion_features(
+            jerk_signal=jerk,
+            fs=data_sampling_frequency,
+            window_size=samples_per_segment,
+            overlap=samples_overlap,
+            breathing_rate_min_hz=breathing_range[0],
+            breathing_rate_max_hz=breathing_range[1],
+            heart_rate_min_hz=hr_range[0],
+            heart_rate_max_hz=hr_range[1],
+            smooth_br_spectrogram=smooth_BR_spectrogram,
+            smooth_hr_spectrogram=smooth_HR_spectrogram,
+            spectrogram_smoothing_freq=spectrogram_smoothing[0],
+            spectrogram_smoothing_time=spectrogram_smoothing[1],
+            hr_max_change_per_sec=hr_max_change_per_second_smoothing,
+            br_max_change_per_sec=br_max_change_per_second_smoothing,
+            time_resolution=time_resolution,
+        )
+        return features_dict
+    except Exception as e:
+        # print("Error computing motion features with senpy:", e)
+        raise e
+
+
+    # without the use of senpy:
+    jerk = calculate_jerk(
+        accelerometer_data,
+        x_col=x_col,
+        y_col=y_col,
+        z_col=z_col,
+    )
+
 
     f_full, t_spec, Sxx_full = calculate_spectrogram(
         jerk,
@@ -752,21 +785,12 @@ def compute_motion_rates(
         sampling_rate=1 / time_resolution,
     )
 
-    return {
-        "t_spec": t_spec,
-        "f_full": f_full,
-        "p_full": p_full,
-        "f_hr": f_hr,
-        "p_hr": p_hr,
-        "f_breathing": f_breathing,
-        "p_breathing": p_breathing,
-        "freq_sum": freq_sum,
-        "BR_smooth": BR_smooth,
-        "HR_smooth": HR_smooth,
-        "breathing_range": breathing_range,
-        "hr_range": hr_range,
-        "fs": data_sampling_frequency,
-    }
+    return spa.MotionFeatures(
+        feature_time=t_spec,
+        heart_rate=HR_smooth,
+        breathing_rate=BR_smooth,
+        spectrogram=spa.SpectrogramResult
+    )
 
 
 def calculate_motion_std(
@@ -945,7 +969,7 @@ def extract_motion(
         (
             results["freq_sum"],
             results["BR_smooth"],
-            results["BR_smooth"],
+            std_dict["BR_std"],
             results["HR_smooth"],
             std_dict["HR_std"],
         )
