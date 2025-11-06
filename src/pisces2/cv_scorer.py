@@ -12,6 +12,7 @@ from typing import Callable, Dict, List, NamedTuple, Tuple
 import numpy as np
 import tensorflow as tf
 from sklearn.metrics import cohen_kappa_score
+import pandas as pd
 
 from pisces2.scoring import (
     CSVLogger,
@@ -139,6 +140,8 @@ class CrossValidationScorer(CSVLogger):
             self.batch_logger = CSVLogger(
                 filepath=batch_filepath, fieldnames=batch_fieldnames
             )
+        
+        self.results: pd.DataFrame = pd.DataFrame(columns=self.fieldnames)
 
     def _get_class_info(self) -> Dict[int, str]:
         """Get class index to name mapping based on num_classes."""
@@ -438,37 +441,10 @@ class CrossValidationScorer(CSVLogger):
         if verbose:
             print("Getting predictions on training data for threshold finding...")
 
-        # Determine if we need to flatten train data
-        if train_x.ndim == test_x.ndim and train_x.ndim > 2:
-            # Multiple training subjects - we need to flatten y for threshold finding
-            train_y_for_threshold = train_y.flatten()
-        else:
-            train_y_for_threshold = train_y.flatten() if train_y.ndim > 1 else train_y
 
         # Get predictions
         train_pred_logits = model(train_x, training=False)
         train_pred_proba = tf.nn.softmax(train_pred_logits, axis=-1).numpy()
-
-        # Flatten predictions for threshold finding
-        if train_pred_proba.ndim > 2:
-            # Shape: [n_subjects, time, n_classes] -> [n_subjects * time, n_classes]
-            train_pred_proba_flat = train_pred_proba.reshape(
-                -1, train_pred_proba.shape[-1]
-            )
-        elif train_pred_proba.ndim == 2:
-            # Already flat
-            train_pred_proba_flat = train_pred_proba
-        else:
-            raise ValueError(
-                f"Unexpected train_pred_proba shape: {train_pred_proba.shape}"
-            )
-
-        # Sanity check: predictions and labels should have same length after flattening
-        if len(train_pred_proba_flat) != len(train_y_for_threshold):
-            raise ValueError(
-                f"Mismatch between flattened predictions ({len(train_pred_proba_flat)}) "
-                f"and labels ({len(train_y_for_threshold)})"
-            )
 
         # Find threshold on training data
         if verbose:
@@ -476,8 +452,8 @@ class CrossValidationScorer(CSVLogger):
                 f"Finding threshold for {self.config.target_sleep_accuracy:.1%} sleep accuracy on training data..."
             )
         train_threshold = self.find_threshold_for_sleep_accuracy(
-            y_true=train_y_for_threshold,
-            y_pred_proba=train_pred_proba_flat,
+            y_true=train_y,
+            y_pred_proba=train_pred_proba,
             verbose=verbose,
         )
 
@@ -492,16 +468,14 @@ class CrossValidationScorer(CSVLogger):
 
         # Find threshold on test data
         # Flatten test data for threshold finding
-        test_y_flat = test_y.flatten()
-        test_pred_proba_flat = test_pred_proba.reshape(-1, test_pred_proba.shape[-1])
 
         if verbose:
             print(
                 f"Finding threshold for {self.config.target_sleep_accuracy:.1%} sleep accuracy on test data..."
             )
         test_threshold = self.find_threshold_for_sleep_accuracy(
-            y_true=test_y_flat,
-            y_pred_proba=test_pred_proba_flat,
+            y_true=test_y,
+            y_pred_proba=test_pred_proba,
             verbose=verbose,
         )
 
@@ -561,19 +535,21 @@ class CrossValidationScorer(CSVLogger):
                 print(f"Logged results for {subject_id} from {dataset_name}")
 
         # Log batch results if configured
-        if self.config.log_batch and n_test_subjects > 1:
-            self._log_batch_results(
-                test_y_flat=test_y_flat,
-                test_pred_proba_flat=test_pred_proba_flat,
-                train_threshold=train_threshold,
-                test_threshold=test_threshold,
-                test_ids=test_ids,
-                test_set_names=test_set_names,
-                train_dataset_name=train_dataset_name,
-                unique_key_suffix=unique_key_suffix,
-                verbose=verbose,
-            )
-
+        # if self.config.log_batch and n_test_subjects > 1:
+        #     self._log_batch_results(
+        #         test_y_flat=test_y_flat,
+        #         test_pred_proba_flat=test_pred_proba_flat,
+        #         train_threshold=train_threshold,
+        #         test_threshold=test_threshold,
+        #         test_ids=test_ids,
+        #         test_set_names=test_set_names,
+        #         train_dataset_name=train_dataset_name,
+        #         unique_key_suffix=unique_key_suffix,
+        #         verbose=verbose,
+        #     )
+        # Add results to DataFrame
+        for row in results:
+            self.results.loc[len(self.results)] = row
         return results
 
     def _log_batch_results(

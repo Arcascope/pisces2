@@ -153,15 +153,6 @@ class CVOrchestrator:
         print(f"Training sets: {self.cv_config.training_sets}")
         print(f"Testing sets: {self.cv_config.testing_sets}")
 
-        # 3. Set random seed if specified
-        if self.cv_config.run_seed is not None:
-            print(f"\nSetting random seed: {self.cv_config.run_seed}")
-            np.random.seed(self.cv_config.run_seed)
-            import random
-
-            random.seed(self.cv_config.run_seed)
-            keras.utils.set_random_seed(self.cv_config.run_seed)
-
         # 4. Run appropriate CV strategy
         print("\n" + "=" * 80)
         print(f"RUNNING {self.cv_config.cv_type} CROSS-VALIDATION")
@@ -183,7 +174,7 @@ class CVOrchestrator:
         if self.plotter:
             self._update_visualizations()
 
-        return results
+        return results.results
 
     def _prepare_data(self) -> ModelIOBundle:
         """Prepare features using model's preprocessing pipeline."""
@@ -215,51 +206,52 @@ class CVOrchestrator:
         return io_bundle
 
     def _filter_subjects(self, io_bundle: ModelIOBundle):
-        """Filter subjects based on training/testing sets and ignore lists.
-
-        Returns:
-            Tuple of (X, y, subject_ids, dataset_names) arrays
-        """
+        """Filter subjects based on training/testing sets and ignore lists."""
         # Start with all subjects
-        keep_mask = np.ones(len(io_bundle.subject_ids), dtype=bool)
-
-        # Filter by training/testing sets if specified
+        n_subjects = len(io_bundle.subject_ids)
+        
+        # Filter by dataset membership
         if self.cv_config.training_sets or self.cv_config.testing_sets:
-            all_sets = set(self.cv_config.training_sets or []) | set(
-                self.cv_config.testing_sets or []
-            )
-            set_mask = np.zeros(len(io_bundle.datasets), dtype=bool)
-            for dataset_name in all_sets:
-                set_mask |= io_bundle.datasets == dataset_name
-            keep_mask &= set_mask
-
+            relevant_sets = set(self.cv_config.training_sets + self.cv_config.testing_sets)
+            # Use np.isin or create mask correctly
+            set_mask = np.zeros(n_subjects, dtype=bool)
+            for dataset_name in relevant_sets:
+                # Create a temporary mask and combine with OR
+                temp_mask = io_bundle.datasets == dataset_name
+                print("temp maks shape: ", temp_mask.shape)
+                set_mask = set_mask | temp_mask  # Use regular OR, not in-place
+        else:
+            set_mask = np.ones(n_subjects, dtype=bool)
+        
         # Filter by ignore lists
-        for dataset_name, ignore_list in self.ignore_ids.items():
-            for subject_id in ignore_list:
-                ignore_mask = ~(
-                    (io_bundle.datasets == dataset_name)
-                    & (io_bundle.subject_ids == subject_id)
-                )
-                keep_mask &= ignore_mask
+        ignore_mask = np.ones(n_subjects, dtype=bool)
+        for sub_idx in range(n_subjects):
+            dataset_name = io_bundle.datasets[sub_idx][0]
+            subject_id = io_bundle.subject_ids[sub_idx][0]
+            if dataset_name in self.ignore_ids:
+                if subject_id in self.ignore_ids[dataset_name]:
+                    ignore_mask[sub_idx] = False
 
-        # Apply filter
-        X = io_bundle.X[keep_mask]
-        y = io_bundle.y[keep_mask]
-        subject_ids = io_bundle.subject_ids[keep_mask]
-        dataset_names = io_bundle.datasets[keep_mask]
+        # Combine masks
+        final_mask = set_mask & ignore_mask
 
-        print(f"Filtered {np.sum(~keep_mask)} subjects")
-        print(f"Remaining subjects: {len(subject_ids)}")
-        for dataset_name in np.unique(dataset_names):
-            count = np.sum(dataset_names == dataset_name)
-            print(f"  {dataset_name}: {count} subjects")
-
-        return X, y, subject_ids, dataset_names
+        print(f"io bundle X shape: {io_bundle.X.shape}")
+        print(f"io bundle y shape: {io_bundle.y.shape}")
+        print(f"set mask shape: {set_mask.shape}, num kept: {np.sum(set_mask)}")
+        print(f"ignore mask shape: {ignore_mask.shape}, num kept: {np.sum(ignore_mask)}")
+        print(f"mask shape: {final_mask.shape}, num kept: {np.sum(final_mask)}")
+        
+        return (
+            io_bundle.X[final_mask],
+            io_bundle.y[final_mask],
+            io_bundle.subject_ids[final_mask],
+            io_bundle.datasets[final_mask]
+        )
 
     def _run_loo(self, X, y, subject_ids, dataset_names):
         """Run leave-one-out cross-validation."""
         return leave_one_out_with_scorer(
-            model_factory=self._create_compiled_model,
+            model_factory=self.model_factory,
             X_data=X,
             y_data=y,
             subject_ids=subject_ids,
@@ -279,7 +271,7 @@ class CVOrchestrator:
             raise ValueError("leave_k_out must be specified for LKO cross-validation")
 
         return leave_k_out_with_scorer(
-            model_factory=self._create_compiled_model,
+            model_factory=self.model_factory,
             X_data=X,
             y_data=y,
             subject_ids=subject_ids,
@@ -300,7 +292,7 @@ class CVOrchestrator:
         """Run Monte Carlo leave-one-out cross-validation."""
         # MC_LOO is essentially LKO with k=1 and multiple iterations
         return leave_k_out_with_scorer(
-            model_factory=self._create_compiled_model,
+            model_factory=self.model_factory,
             X_data=X,
             y_data=y,
             subject_ids=subject_ids,
@@ -317,21 +309,6 @@ class CVOrchestrator:
             random_seed=self.cv_config.run_seed,
         )
 
-    def _create_compiled_model(self) -> keras.Model:
-        """Factory function that creates and compiles a model instance."""
-        model = self.model_factory()
-
-        # Compile with masked metrics
-        model.compile(
-            optimizer=keras.optimizers.AdamW(
-                learning_rate=self.cv_config.lr,
-                weight_decay=self.cv_config.weight_decay,
-            ),
-            loss=MaskedMetrics.masked_focal_loss,
-            metrics=[MaskedMetrics.masked_accuracy],
-        )
-
-        return model
 
     def _get_callbacks(self) -> List[keras.callbacks.Callback]:
         """Get Keras callbacks for training."""

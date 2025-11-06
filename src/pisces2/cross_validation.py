@@ -4,7 +4,9 @@ import numpy as np
 import keras
 
 
+from pisces2.cv_scorer import CrossValidationScorer
 from pisces2.model_io import ModelIOBundle
+from pisces2.models import CVModel
 
 
 def lr_adjust_and_early_stopping_callbacks(
@@ -41,18 +43,21 @@ def lr_adjust_and_early_stopping_callbacks(
 
 
 def leave_one_out_with_scorer(
-    model_factory: Callable[[], keras.Model],
+    model_factory: Callable[[], CVModel],
     X_data: np.ndarray,
     y_data: np.ndarray,
     subject_ids: List[str],
     dataset_names: List[str],
-    scorer,  # CrossValidationScorer
+    scorer: CrossValidationScorer,
     training_sets: List[str] | None = None,
     testing_sets: List[str] | None = None,
+    initial_lr: float = 1e-3,
+    weight_decay: float = 1e-5,
     epochs: int = 100,
     batch_size: int = 32,
     callbacks: List[keras.callbacks.Callback] | None = None,
     verbose: int = 0,
+    fit_seed: int | None = None,
 ):
     """Leave-one-out cross-validation with CrossValidationScorer integration.
 
@@ -76,26 +81,6 @@ def leave_one_out_with_scorer(
     Returns:
         List of all evaluation results
 
-    Example:
-        >>> from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig
-        >>> from pisces2.cross_validation import leave_one_out_with_scorer
-        >>>
-        >>> config = ScorerConfig(num_classes=4, target_sleep_accuracy=0.95)
-        >>> scorer = CrossValidationScorer("results.csv", config)
-        >>>
-        >>> def make_model():
-        ...     model = keras.Sequential([...])
-        ...     model.compile(...)
-        ...     return model
-        >>>
-        >>> results = leave_one_out_with_scorer(
-        ...     model_factory=make_model,
-        ...     X_data=X,
-        ...     y_data=y,
-        ...     subject_ids=ids,
-        ...     dataset_names=datasets,
-        ...     scorer=scorer,
-        ... )
     """
     n_subjects = len(X_data)
     all_results = []
@@ -131,18 +116,16 @@ def leave_one_out_with_scorer(
         # Create and train model
         print(f"Training on {len(train_idx)} subjects...")
         model = model_factory()
-
-        # Flatten training data for fit
-        X_train_flat = X_train.reshape(-1, *X_train.shape[2:])
-        y_train_flat = y_train.reshape(-1)
-
-        model.fit(
-            X_train_flat,
-            y_train_flat,
+        model.train_with_callbacks(
+            train_x=X_train,
+            train_y=y_train,
+            initial_lr=initial_lr,
+            weight_decay=weight_decay,
             epochs=epochs,
             batch_size=batch_size,
             callbacks=callbacks,
-            verbose=verbose,
+            train_verbose=verbose,
+            fit_seed=fit_seed,
         )
 
         # Determine training dataset name(s)
@@ -169,16 +152,18 @@ def leave_one_out_with_scorer(
         print(f"Sleep accuracy: {results[0]['sleep_accuracy_train_threshold']:.3f}")
 
     print(f"\nCompleted {len(all_results)} leave-one-out iterations")
-    return all_results
+    return scorer
 
 
 def leave_k_out_with_scorer(
-    model_factory: Callable[[], keras.Model],
+    model_factory: Callable[[], CVModel],
     X_data: np.ndarray,
     y_data: np.ndarray,
     subject_ids: List[str],
     dataset_names: List[str],
-    scorer,  # CrossValidationScorer
+    initial_lr: float,
+    weight_decay: float,
+    scorer: CrossValidationScorer,
     k: int = 5,
     n_iterations: int = 10,
     training_sets: List[str] | None = None,
@@ -187,7 +172,7 @@ def leave_k_out_with_scorer(
     batch_size: int = 32,
     callbacks: List[keras.callbacks.Callback] | None = None,
     verbose: int = 0,
-    random_seed: int | None = None,
+    fit_seed: int | None = None,
 ):
     """Leave-k-out cross-validation with CrossValidationScorer integration.
 
@@ -214,24 +199,7 @@ def leave_k_out_with_scorer(
     Returns:
         List of all evaluation results (includes both individual and batch)
 
-    Example:
-        >>> config = ScorerConfig(num_classes=3, log_batch=True)
-        >>> scorer = CrossValidationScorer("lko_results.csv", config)
-        >>>
-        >>> results = leave_k_out_with_scorer(
-        ...     model_factory=make_model,
-        ...     X_data=X,
-        ...     y_data=y,
-        ...     subject_ids=ids,
-        ...     dataset_names=datasets,
-        ...     scorer=scorer,
-        ...     k=5,
-        ...     n_iterations=10,
-        ... )
     """
-    if random_seed is not None:
-        np.random.seed(random_seed)
-
     n_subjects = len(X_data)
     all_results = []
 
@@ -277,17 +245,16 @@ def leave_k_out_with_scorer(
         print(f"Training on {len(train_idx)} subjects...")
         model = model_factory()
 
-        # Flatten training data for fit
-        X_train_flat = X_train.reshape(-1, *X_train.shape[2:])
-        y_train_flat = y_train.reshape(-1)
-
-        model.fit(
-            X_train_flat,
-            y_train_flat,
+        model.train_with_callbacks(
+            train_x=X_train,
+            train_y=y_train,
+            initial_lr=initial_lr,
+            weight_decay=weight_decay,                      
             epochs=epochs,
             batch_size=batch_size,
+            fit_seed=fit_seed,
             callbacks=callbacks,
-            verbose=verbose,
+            train_verbose=verbose
         )
 
         # Determine training dataset name(s)
