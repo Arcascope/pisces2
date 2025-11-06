@@ -1,4 +1,5 @@
 import logging
+from typing import List
 
 LOG_LEVEL = logging.INFO
 TIMESTAMP_COL = "TIMESTAMP"  # The name of the timestamp column in the data files
@@ -91,3 +92,17 @@ SLEEP_CLASS_LABEL = 1  # The class label for sleep in the dataset
 WAKE_CLASS_LABEL = 0  # The class label for wake in the dataset
 
 MINUTES_TO_SECONDS = 60
+
+WAKE_TO_SLEEP_PENALTY = 5.0  # Penalty for misclassifying wake as sleep
+
+
+def get_class_names(n_classes: int) -> List[str]:
+    """Get class names based on number of classes."""
+    if n_classes == 2:
+        return ["Wake", "Sleep"]
+    elif n_classes == 3:
+        return ["Wake", "Non-REM", "REM"]
+    elif n_classes == 4:
+        return ["Wake", "Light", "Deep", "REM"]
+    else:
+        raise ValueError(f"Unsupported number of classes: {n_classes}")

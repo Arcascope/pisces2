@@ -6,8 +6,11 @@ import numpy as np
 import tensorflow as tf
 from sklearn.pipeline import Pipeline
 
+import senpy
+
+from pisces2.constants import get_class_names, WAKE_TO_SLEEP_PENALTY
+import pisces2.data_sets as pds
 from pisces2.model_io import ModelIOBundle
-from pisces2.data_sets import DataSetObject
 from pisces2.masked_metrics import MaskedMetrics
 
 
@@ -21,7 +24,9 @@ class CVModel:
     """
 
     def prepare_io(
-        self, data_sets: List[DataSetObject], feature_cache_dir: Optional[Path] = None
+        self,
+        data_sets: List[pds.DataSetObject],
+        feature_cache_dir: Optional[Path] = None,
     ) -> ModelIOBundle:
         """Extract and preprocess features from raw datasets.
 
@@ -369,7 +374,9 @@ class TwoPathSleepModel(keras.Model, CVModel):
         return keras.regularizers.L1L2(l1=self.layer_regularization, l2=1e-4)
 
     def prepare_io(
-        self, data_sets: List[DataSetObject], feature_cache_dir: Optional[Path] = None
+        self,
+        data_sets: List[pds.DataSetObject],
+        feature_cache_dir: Optional[Path] = None,
     ) -> ModelIOBundle:
         """Prepare spectrograms from raw accelerometer data.
 
@@ -377,16 +384,38 @@ class TwoPathSleepModel(keras.Model, CVModel):
         as the input representation for sleep staging.
 
         Args:
-            data_sets: List of DataSetObject instances to process
+            data_sets: List[DataSetObject] instances to process
             feature_cache_dir: Optional directory for caching preprocessed features
 
         Returns:
             ModelIOBundle containing spectrogram features and labels
         """
-        raise NotImplementedError(
-            "TwoPathSleepModel.prepare_io() needs to be implemented. "
-            "This should extract spectrograms from raw accelerometer data."
-        )
+        model_ios = []
+        for data_set in data_sets:
+            for subject_id in data_set.ids:
+                accel_df, psg_df = pds.get_subject_data(data_set, subject_id)
+                accel_df_aligned, psg_df_aligned = pds.align_trim(accel_df, psg_df)
+
+                accel_np = accel_df_aligned.to_numpy()
+
+                accel_resampled = senpy.resample_accelerometer(
+                    timestamps=accel_np[:, 0],
+                    x=accel_np[:, 1],
+                    y=accel_np[:, 2],
+                    z=accel_np[:, 3],
+                    target_fs=32.0,
+                    ts_unit="s",
+                )
+
+                jerk_result = senpy.compute_jerk(
+                    timestamps=accel_resampled.timestamps_us,
+                    x=accel_resampled.x,
+                    y=accel_resampled.y,
+                    z=accel_resampled.z,
+                )
+
+                motion_result = senpy.compute_motion_features(
+                    jerk_signal=jerk_result.
 
     def get_preprocessing_pipeline(self) -> Pipeline:
         """Return preprocessing pipeline for this model.
@@ -416,6 +445,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
         batch_size: int,
         callbacks: List[keras.callbacks.Callback],
         train_verbose: int = 1,
+        fit_seed: int | None = None,
     ):
         """Train model with custom callbacks and metrics.
 
@@ -428,10 +458,51 @@ class TwoPathSleepModel(keras.Model, CVModel):
             batch_size: Batch size
             callbacks: List of Keras callbacks
             train_verbose: Verbosity level for training
+
+        Returns:
+            Training history from model.fit()
         """
-        raise NotImplementedError(
-            "TwoPathSleepModel.train_with_callbacks() needs to be implemented."
+        if fit_seed is not None:
+            print(f"Setting fit seed to {fit_seed} for reproducibility")
+            tf.config.experimental.enable_op_determinism()
+            keras.utils.set_random_seed(fit_seed)
+        MaskedMetrics.num_classes = self.num_classes
+
+        # compute balanced class weights for focal loss alpha
+        class_totals = np.sum(train_y, axis=0)
+        total_samples = np.sum(class_totals)
+        class_weights = total_samples / (self.num_classes * class_totals)
+        MaskedMetrics.focal_alpha = class_weights.tolist()
+        MaskedMetrics.focal_alpha[
+            0
+        ] *= WAKE_TO_SLEEP_PENALTY  # Increase weight for wake class
+
+        # Compile model with masked metrics
+        self.compile(
+            optimizer=keras.optimizers.AdamW(
+                learning_rate=initial_lr, weight_decay=weight_decay
+            ),
+            loss=MaskedMetrics.masked_focal_loss,
+            metrics=[
+                MaskedMetrics.get_class_accuracy(
+                    i, class_name=get_class_names(self.num_classes)[i]
+                )
+                for i in range(self.num_classes)
+            ],
         )
+
+        # Train the model
+        history = self.fit(
+            train_x,
+            train_y,
+            epochs=epochs,
+            batch_size=batch_size,
+            validation_split=0.0,  # Validation handled by CV splits
+            verbose=train_verbose,
+            callbacks=callbacks,
+        )
+
+        return history
 
     def masked_metrics_compile(self, initial_lr=0.001, weight_decay=1e-5):
         self.compile(
@@ -458,10 +529,6 @@ class TwoPathSleepModel(keras.Model, CVModel):
         fit_seed: int | None = None,
         tflite_path: str | Path | None = None,
     ):
-        if fit_seed is not None:
-            print(f"Setting fit seed to {fit_seed} for reproducibility")
-            tf.config.experimental.enable_op_determinism()
-            keras.utils.set_random_seed(fit_seed)
         self.masked_metrics_compile(initial_lr=4.5e-3, weight_decay=3e-3)
         monitor_metric = "loss"
         metric_mode = "min"

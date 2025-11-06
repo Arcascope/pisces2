@@ -1,0 +1,15 @@
+{
+  "training_sets": [
+    "walch_et_al"
+  ],
+  "testing_sets": [
+    "hf_cleaned"
+  ],
+  "num_classes": 2,
+  "cv_type": "LOO",
+  "enable_plotting": true,
+  "params": {
+    "epochs": 50,
+    "batch": 8
+  }
+}
