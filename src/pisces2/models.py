@@ -10,7 +10,7 @@ from pisces2.data_sets import DataSetObject
 from pisces2.masked_metrics import MaskedMetrics
 
 
-class CVModel(keras.Model):
+class CVModel:
     def prepare_io(self, data_sets: List[DataSetObject]) -> ModelIOBundle:
         raise NotImplementedError("Models must override this method.")
 
