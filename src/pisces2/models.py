@@ -1,9 +1,10 @@
-from typing import List
+from typing import List, Optional
 from pathlib import Path
 import keras
 from keras import layers
 import numpy as np
 import tensorflow as tf
+from sklearn.pipeline import Pipeline
 
 from pisces2.model_io import ModelIOBundle
 from pisces2.data_sets import DataSetObject
@@ -11,7 +12,40 @@ from pisces2.masked_metrics import MaskedMetrics
 
 
 class CVModel:
-    def prepare_io(self, data_sets: List[DataSetObject]) -> ModelIOBundle:
+    """Protocol for cross-validation compatible models.
+
+    Models implementing this protocol can:
+    - Define their own preprocessing from raw data
+    - Prepare input/output bundles with caching
+    - Train with custom callbacks and metrics
+    """
+
+    def prepare_io(
+        self, data_sets: List[DataSetObject], feature_cache_dir: Optional[Path] = None
+    ) -> ModelIOBundle:
+        """Extract and preprocess features from raw datasets.
+
+        This method should:
+        1. Check feature_cache_dir for cached features
+        2. Extract raw features if not cached
+        3. Apply model-specific preprocessing
+        4. Return ModelIOBundle with X, y, metadata
+
+        Args:
+            data_sets: List of DataSetObject instances to process
+            feature_cache_dir: Optional directory for caching preprocessed features
+
+        Returns:
+            ModelIOBundle containing preprocessed features and labels
+        """
+        raise NotImplementedError("Models must override this method.")
+
+    def get_preprocessing_pipeline(self) -> Pipeline:
+        """Return sklearn Pipeline for this model's preprocessing.
+
+        Returns:
+            Pipeline object with model-specific preprocessing steps
+        """
         raise NotImplementedError("Models must override this method.")
 
     def train_with_callbacks(
@@ -334,8 +368,43 @@ class TwoPathSleepModel(keras.Model, CVModel):
         """Return a L1L2 regularizer for Conv1D layers."""
         return keras.regularizers.L1L2(l1=self.layer_regularization, l2=1e-4)
 
-    def prepare_io(self, data_sets: List[DataSetObject]) -> ModelIOBundle:
-        raise NotImplementedError("Models must override this method.")
+    def prepare_io(
+        self, data_sets: List[DataSetObject], feature_cache_dir: Optional[Path] = None
+    ) -> ModelIOBundle:
+        """Prepare spectrograms from raw accelerometer data.
+
+        This implementation extracts motion features using spectrograms
+        as the input representation for sleep staging.
+
+        Args:
+            data_sets: List of DataSetObject instances to process
+            feature_cache_dir: Optional directory for caching preprocessed features
+
+        Returns:
+            ModelIOBundle containing spectrogram features and labels
+        """
+        raise NotImplementedError(
+            "TwoPathSleepModel.prepare_io() needs to be implemented. "
+            "This should extract spectrograms from raw accelerometer data."
+        )
+
+    def get_preprocessing_pipeline(self) -> Pipeline:
+        """Return preprocessing pipeline for this model.
+
+        Returns:
+            Pipeline with resampling and spectrogram computation
+        """
+        from pisces2.processing import Resampling, ComputeSpectrogram
+
+        return Pipeline(
+            [
+                ("resample", Resampling(target_hz=50.0)),
+                (
+                    "spectrogram",
+                    ComputeSpectrogram(sample_rate_hz=50.0, n_fft=256, hop_length=128),
+                ),
+            ]
+        )
 
     def train_with_callbacks(
         self,
@@ -348,8 +417,20 @@ class TwoPathSleepModel(keras.Model, CVModel):
         callbacks: List[keras.callbacks.Callback],
         train_verbose: int = 1,
     ):
+        """Train model with custom callbacks and metrics.
+
+        Args:
+            train_x: Training input data
+            train_y: Training labels
+            initial_lr: Initial learning rate
+            weight_decay: Weight decay for AdamW
+            epochs: Number of training epochs
+            batch_size: Batch size
+            callbacks: List of Keras callbacks
+            train_verbose: Verbosity level for training
+        """
         raise NotImplementedError(
-            "Models should define their own training loop that compiles appropriate metrics."
+            "TwoPathSleepModel.train_with_callbacks() needs to be implemented."
         )
 
     def masked_metrics_compile(self, initial_lr=0.001, weight_decay=1e-5):

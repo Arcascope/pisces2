@@ -1,0 +1,183 @@
+"""Configuration classes for cross-validation experiments.
+
+This module provides JSON-serializable configuration classes that replace
+the monolithic LOOClassifierConfig from pisces2.learning.
+"""
+
+import json
+from dataclasses import dataclass, asdict, field
+from pathlib import Path
+from typing import List, Optional
+
+
+@dataclass
+class ModelConfig:
+    """Configuration for model architecture and hyperparameters.
+
+    This class defines the model structure and training hyperparameters
+    that are specific to the model architecture itself.
+
+    Attributes:
+        num_classes: Number of output classes (2 for sleep/wake, 4 for full stages)
+        kernel_width: Width of convolutional kernels
+        base_filters: Initial number of filters in convolutional layers
+        base_dilation: Initial dilation rate for convolutions
+        dilation_multiplier: Factor to multiply dilation by in each layer
+        filters_multiplier: Factor to multiply filters by in each layer
+        l1reg: L1 regularization strength
+    """
+
+    num_classes: int
+    kernel_width: int = 61
+    base_filters: int = 4
+    base_dilation: int = 2
+    dilation_multiplier: int = 2
+    filters_multiplier: int = 2
+    l1reg: float = 9.35e-05
+
+    def to_dict(self) -> dict:
+        """Convert to dictionary."""
+        return asdict(self)
+
+    def to_json(self, filepath: str | Path):
+        """Serialize to JSON file.
+
+        Args:
+            filepath: Path to save JSON file
+        """
+        filepath = Path(filepath)
+        with open(filepath, "w") as f:
+            json.dump(self.to_dict(), f, indent=2)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ModelConfig":
+        """Create ModelConfig from dictionary."""
+        return cls(**data)
+
+    @classmethod
+    def from_json(cls, filepath: str | Path) -> "ModelConfig":
+        """Deserialize from JSON file.
+
+        Args:
+            filepath: Path to JSON file
+
+        Returns:
+            ModelConfig instance
+        """
+        filepath = Path(filepath)
+        with open(filepath, "r") as f:
+            data = json.load(f)
+        return cls.from_dict(data)
+
+
+@dataclass
+class CrossValidationConfig:
+    """Configuration for cross-validation strategy and training.
+
+    This class defines how cross-validation is performed, which datasets
+    to use, and training parameters.
+
+    Attributes:
+        cv_type: Type of cross-validation ("LOO", "LKO", "MC_LOO")
+        training_sets: List of dataset names to use for training
+        testing_sets: List of dataset names to use for testing
+        epochs: Number of training epochs
+        batch_size: Batch size for training
+        lr: Learning rate
+        weight_decay: Weight decay for AdamW optimizer
+        validation_split: Fraction or number of samples for validation
+        results_base_dir: Base directory for saving results
+        feature_cache_dir: Directory for caching preprocessed features
+        leave_k_out: Number of subjects to leave out (for LKO)
+        mc_iterations: Number of Monte Carlo iterations
+        run_seed: Random seed for reproducibility
+        run_extn: Optional extension for run directory name
+        force_retrain: Whether to force retraining even if results exist
+        target_sleep_accuracy: Target sleep accuracy for threshold finding
+        focal_alpha: Focal loss alpha values (None to compute from data)
+    """
+
+    # CV Strategy
+    cv_type: str = "LOO"
+    training_sets: Optional[List[str]] = None
+    testing_sets: Optional[List[str]] = None
+
+    # Training Parameters
+    epochs: int = 50
+    batch_size: int = 8
+    lr: float = 0.0056
+    weight_decay: float = 0.008377
+    validation_split: float = 0.1
+
+    # Paths
+    results_base_dir: Optional[Path] = None
+    feature_cache_dir: Optional[Path] = None
+
+    # CV-specific parameters
+    leave_k_out: Optional[int] = None
+    mc_iterations: int = 1
+
+    # Reproducibility and control
+    run_seed: Optional[int] = None
+    run_extn: Optional[str] = None
+    force_retrain: bool = False
+
+    # Scoring parameters
+    target_sleep_accuracy: float = 0.95
+    focal_alpha: Optional[List[float]] = None
+
+    def __post_init__(self):
+        """Convert Path fields after initialization."""
+        if self.results_base_dir is not None and not isinstance(
+            self.results_base_dir, Path
+        ):
+            self.results_base_dir = Path(self.results_base_dir)
+        if self.feature_cache_dir is not None and not isinstance(
+            self.feature_cache_dir, Path
+        ):
+            self.feature_cache_dir = Path(self.feature_cache_dir)
+
+    def to_dict(self) -> dict:
+        """Convert to dictionary with Path objects as strings."""
+        data = asdict(self)
+        # Convert Path objects to strings for JSON serialization
+        if data["results_base_dir"] is not None:
+            data["results_base_dir"] = str(data["results_base_dir"])
+        if data["feature_cache_dir"] is not None:
+            data["feature_cache_dir"] = str(data["feature_cache_dir"])
+        return data
+
+    def to_json(self, filepath: str | Path):
+        """Serialize to JSON file.
+
+        Args:
+            filepath: Path to save JSON file
+        """
+        filepath = Path(filepath)
+        with open(filepath, "w") as f:
+            json.dump(self.to_dict(), f, indent=2)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "CrossValidationConfig":
+        """Create CrossValidationConfig from dictionary."""
+        # Convert string paths back to Path objects
+        if "results_base_dir" in data and data["results_base_dir"] is not None:
+            data["results_base_dir"] = Path(data["results_base_dir"])
+        if "feature_cache_dir" in data and data["feature_cache_dir"] is not None:
+            data["feature_cache_dir"] = Path(data["feature_cache_dir"])
+        return cls(**data)
+
+    @classmethod
+    def from_json(cls, filepath: str | Path) -> "CrossValidationConfig":
+        """Deserialize from JSON file.
+
+        Args:
+            filepath: Path to JSON file
+
+        Returns:
+            CrossValidationConfig instance
+        """
+        filepath = Path(filepath)
+        with open(filepath, "r") as f:
+            data = json.load(f)
+        return cls.from_dict(data)
