@@ -1,7 +1,9 @@
+import csv
 from typing import List, Tuple, Dict
 import numpy as np
 import tensorflow as tf
 
+from sklearn.metrics import balanced_accuracy_score, cohen_kappa_score
 
 
 TST_ERROR_COL = "tst_error"
@@ -14,7 +16,6 @@ TST_ERROR_COL = "tst_error"
 TRUE_SLEEP_COL = "true_sleep_minutes"
 
 
-
 class ThresholdFinder:
     @staticmethod
     def find_optimal_threshold_brute_force(
@@ -24,10 +25,10 @@ class ThresholdFinder:
         target_accuracy: float = 0.95,
         n_thresholds: int = 2999,
         from_logits: bool = True,
-        verbose: bool = False
+        verbose: bool = False,
     ) -> float | None:
         """Find threshold that achieves target performance on specified metric (binary only).
-        
+
         y_pred_logits: logits for the target class, not probabilities
         y_true: true labels, -1 for masked values
         target_class: class to optimize
@@ -37,8 +38,11 @@ class ThresholdFinder:
         if from_logits:
             y_pred_prob = tf.sigmoid(y_pred).numpy().flatten()
         else:
-            y_pred_prob = y_pred.flatten() if isinstance(y_pred, np.ndarray) \
+            y_pred_prob = (
+                y_pred.flatten()
+                if isinstance(y_pred, np.ndarray)
                 else y_pred.numpy().flatten()
+            )
 
         # Filter out masked values
         mask = y_true != -1
@@ -46,7 +50,9 @@ class ThresholdFinder:
         target_mask = y_true_filtered == target_class
         if np.sum(target_mask) == 0:
             if verbose:
-                print(f"find_optimal_threshold_brute_force: No instances of target class found out of {len(y_true_filtered)}, returning threshold 1.0")
+                print(
+                    f"find_optimal_threshold_brute_force: No instances of target class found out of {len(y_true_filtered)}, returning threshold 1.0"
+                )
                 print("np.unique(y_true_filtered):", np.unique(y_true_filtered))
             return 1.0
         y_pred_filtered = y_pred_prob[mask]
@@ -80,26 +86,35 @@ class ThresholdFinder:
         target_class: int,
         target_accuracy: float = 0.95,
         from_logits: bool = False,
-        verbose: bool = False
+        verbose: bool = False,
     ) -> float | None:
         """Find threshold that achieves target performance on specified metric (binary only)."""
 
         # Convert logits to probabilities
         # elements here represent the probability of the target class
-        y_pred_prob = tf.softmax(y_pred, axis=-1).numpy().flatten() if from_logits \
-            else y_pred.flatten() if isinstance(y_pred, np.ndarray) \
-            else y_pred.numpy().flatten()
+        y_pred_prob = (
+            tf.softmax(y_pred, axis=-1).numpy().flatten()
+            if from_logits
+            else (
+                y_pred.flatten()
+                if isinstance(y_pred, np.ndarray)
+                else y_pred.numpy().flatten()
+            )
+        )
 
         # Filter out masked values
-        y_true = y_true.flatten() if isinstance(y_true, np.ndarray) \
+        y_true = (
+            y_true.flatten()
+            if isinstance(y_true, np.ndarray)
             else y_true.numpy().flatten()
+        )
         mask = y_true >= 0  # unmasked values
         # apply the mask to both y_true and y_pred_prob, so target_mask and y_pred_filtered have the same length
         y_true_filtered = y_true[mask]
         y_pred_filtered = y_pred_prob[mask]
         target_mask = y_true_filtered == target_class
         if np.sum(target_mask) == 0:
-            return 1.0 # want no instances returned, ever
+            return 1.0  # want no instances returned, ever
 
         # Binary search for optimal threshold
         eps = np.finfo(np.float32).eps
@@ -116,24 +131,24 @@ class ThresholdFinder:
             # Calculate accuracy for target class
             # This is just the sum of correct predictions divided by the number of target class instances
             # Since the length is the number of target class instances, this is the accuracy
-            threshold_accuracy = np.mean(
-                y_pred_correct
-            )
+            threshold_accuracy = np.mean(y_pred_correct)
             if verbose:
                 print(f"Threshold: {mid:.3f}, Accuracy: {threshold_accuracy:.3f}")
             # Guessing too many positives
             # Need to raise the threshold
-            if best_threshold is None or np.abs(threshold_accuracy - target_accuracy) < np.abs(best_accuracy - target_accuracy):
+            if best_threshold is None or np.abs(
+                threshold_accuracy - target_accuracy
+            ) < np.abs(best_accuracy - target_accuracy):
                 best_accuracy = threshold_accuracy
                 best_threshold = mid
             if threshold_accuracy > target_accuracy:
                 low = mid + eps
             else:
                 high = mid - eps
-            
+
             # Thinking through this:
             # If we guess all positives (e.g. threshold = 0.0), we will have 100% accuracy on the target class
-            # As we exclude more positives (e.g. raise the threshold), the accuracy will drop. 
+            # As we exclude more positives (e.g. raise the threshold), the accuracy will drop.
             # At threshold 1.0, there are no positives predicted, so accuracy is 0.
             # So we move from too high accuracy (increasing threshold) to too low accuracy (decreasing threshold).
 
@@ -163,8 +178,6 @@ def argmax_with_wake_preference(
     return y_pred_classes
 
 
-
-
 def evaluate_predictions(
     y_test: np.ndarray,
     y_pred: np.ndarray,
@@ -180,11 +193,8 @@ def evaluate_predictions(
     y_pred = y_pred[0] if y_pred.shape[0] == 1 else y_pred
 
     # Multi-class classification
-    y_pred_prob = tf.nn.softmax(y_pred, axis=-1).numpy() \
-        if from_logits else y_pred
-    sleep_prob = stage_probabilities_to_sleep(
-        y_pred_prob, wake_class=wake_class_label
-    )
+    y_pred_prob = tf.nn.softmax(y_pred, axis=-1).numpy() if from_logits else y_pred
+    sleep_prob = stage_probabilities_to_sleep(y_pred_prob, wake_class=wake_class_label)
     if sleep_threshold is None:
         print("WARNING: No sleep threshold provided, defaulting to argmax")
     # Use a threshold to pick out the wake, then go with most likely
@@ -231,9 +241,7 @@ def evaluate_predictions(
     sleep_mask = y_true_filtered != wake_class_label
     sleep_pred_filtered = y_pred_filtered != wake_class_label
     metrics["threshold"] = float(sleep_threshold)
-    metrics["sleep_accuracy"] = (
-        np.mean(sleep_pred_filtered[sleep_mask])
-    )
+    metrics["sleep_accuracy"] = np.mean(sleep_pred_filtered[sleep_mask])
     true_sleep_time = np.sum(sleep_mask) * psg_dt_minutes
     pred_sleep_time = np.sum(sleep_pred_filtered) * psg_dt_minutes
     tst_error = true_sleep_time - pred_sleep_time
@@ -258,9 +266,7 @@ def evaluate_predictions(
         sleep_indices = np.where(sleep_mask)[0]
         first_sleep_idx = sleep_indices[0]
         last_sleep_idx = sleep_indices[-1]
-        waso_count = np.sum(
-            wake_mask[first_sleep_idx : last_sleep_idx + 1]
-        )
+        waso_count = np.sum(wake_mask[first_sleep_idx : last_sleep_idx + 1])
         waso = waso_count * psg_dt_minutes
     else:
         waso = 0.0
@@ -283,7 +289,6 @@ def evaluate_predictions(
     metrics["pred_waso_count"] = int(waso_pred_count)
     metrics["pred_waso_minutes"] = float(waso_pred)
 
-
     metrics["kappa"] = (
         cohen_kappa_score(sleep_mask, sleep_pred_filtered)
         if len(sleep_mask) > 0
@@ -291,3 +296,17 @@ def evaluate_predictions(
     )
 
     return y_pred_class, y_pred_prob, metrics
+
+
+class CSVLogger:
+    def __init__(self, filepath: str, fieldnames: List[str]):
+        self.filepath = filepath
+        self.fieldnames = fieldnames
+        with open(self.filepath, mode="w") as csvfile:
+            writer = csv.DictWriter(csvfile, fieldnames=self.fieldnames)
+            writer.writeheader()
+
+    def log(self, data: Dict[str, float | int | str]):
+        with open(self.filepath, mode="a") as csvfile:
+            writer = csv.DictWriter(csvfile, fieldnames=self.fieldnames)
+            writer.writerow(data)
