@@ -1,6 +1,4 @@
 """Provides a set of preprocessing functions for use with models defined here. Users can combine these to form (pre)processing pipelines of their own design.
-
-To avoid re-inventing the wheel, we use sklearn's Pipeline class to chain together preprocessing steps.  This class requires only a .fit and a .transform method for each step in the pipeline.
 """
 
 from typing import Callable
@@ -10,6 +8,7 @@ from sklearn.pipeline import Pipeline
 
 
 from pisces2.model_io import ModelIOBundle
+import pisces2.features as pf
 import senpy
 
 
