@@ -10,6 +10,8 @@ import senpy
 
 from pisces2.constants import get_class_names, WAKE_TO_SLEEP_PENALTY
 import pisces2.data_sets as pds
+import pisces2.utils as utils
+import pisces2.constants as constants
 from pisces2.model_io import ModelIOBundle
 from pisces2.masked_metrics import MaskedMetrics
 
@@ -63,6 +65,7 @@ class CVModel:
         batch_size: int,
         callbacks: List[keras.callbacks.Callback],
         train_verbose: int = 1,
+        fit_seed: int | None = None,
     ):
         raise NotImplementedError(
             "Models should define their own training loop that compiles appropriate metrics."
@@ -232,6 +235,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
         regularization: float = 1e-5,
         regularizer: str | None = "l1",  # "l1" or "l1l2" or None
         softmax_output: bool = False,
+        max_pool_size: int = 2,
         channels: int | None = None,
         wide_layers: int = 3,
         narrow_layers: int = 3,
@@ -303,6 +307,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
             use_batchnorm=False,
             activation=None,
         )
+        self.max_pool = layers.MaxPool1D(pool_size=max_pool_size, strides=max_pool_size, name="final_maxpool")
         self.output_layer = (
             layers.Softmax(name="softmax") if self.softmax_output else layers.Identity()
         )
@@ -339,6 +344,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
         combined = layers.Concatenate()([main_out, wide_out])
         combined = keras.ops.max(combined, axis=-1)
         final_out = self.final_block(combined, training=training)
+        final_out = self.max_pool(final_out)
         output = self.output_layer(final_out)
         return output
 
@@ -346,6 +352,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
         main_out = self.main_branch(inputs, training=training)
         main_out = keras.ops.max(main_out, axis=-1)
         final_out = self.final_block(main_out, training=training)
+        final_out = self.max_pool(final_out)
         output = self.output_layer(final_out)
         return output
 
@@ -353,12 +360,14 @@ class TwoPathSleepModel(keras.Model, CVModel):
         wide_out = self.wide_branch(inputs, training=training)
         wide_out = keras.ops.max(wide_out, axis=-1)
         final_out = self.final_block(wide_out, training=training)
+        final_out = self.max_pool(final_out)
         output = self.output_layer(final_out)
         return output
 
     def _call_with_final_only(self, inputs, training=False):
         inputs = keras.ops.max(inputs, axis=-1)
         final_out = self.final_block(inputs, training=training)
+        final_out = self.max_pool(final_out)
         output = self.output_layer(final_out)
         return output
 
@@ -372,6 +381,16 @@ class TwoPathSleepModel(keras.Model, CVModel):
     def _l1l2reg(self):
         """Return a L1L2 regularizer for Conv1D layers."""
         return keras.regularizers.L1L2(l1=self.layer_regularization, l2=1e-4)
+
+    def get_features_cache_name(self, data_set_name: str, subject_id: str | None) -> str:
+        base_name = f"{self.__class__.__name__}_{data_set_name}"
+        if subject_id is not None:
+            base_name += f"_subject_{subject_id}"
+
+        return f"{base_name}_features.npz"
+
+    def get_resampled_cache_name(self, data_set_name: str, subject_id: str) -> str:
+        return f"{self.__class__.__name__}_{data_set_name}_subject_{subject_id}_resampled.npz"
 
     def prepare_io(
         self,
@@ -390,11 +409,49 @@ class TwoPathSleepModel(keras.Model, CVModel):
         Returns:
             ModelIOBundle containing spectrogram features and labels
         """
+        fs = 32.0  # Target resampling frequency
+        window_seconds = 32
+        window_step_seconds = 15
+        overlap_seconds = window_seconds - window_step_seconds
+        window_length = int(fs * window_seconds)
+        overlap = int(fs * overlap_seconds)
+        use_caching = feature_cache_dir is not None
+        if use_caching:
+            feature_cache_dir.mkdir(parents=True, exist_ok=True)
         model_ios = []
         for data_set in data_sets:
             for subject_id in data_set.ids:
+                single_subject_io_path = (
+                    feature_cache_dir
+                    / self.get_features_cache_name(data_set.name, subject_id)
+                    if use_caching
+                    else None
+                )
+                if (use_caching and single_subject_io_path.exists()):
+                    print(
+                        f"Loading cached features for {data_set.name} subject {subject_id} from {single_subject_io_path}"
+                    )
+                    this_io = ModelIOBundle.from_npz(single_subject_io_path)
+                    model_ios.append(this_io)
+                    continue
                 accel_df, psg_df = pds.get_subject_data(data_set, subject_id)
+                if accel_df is None or psg_df is None:
+                    print(
+                        f"Skipping {data_set.name} subject {subject_id} due to missing data."
+                    )
+                    continue
+                # Handle dataset-specific preprocessing
+                # TODO: there should be a data set config for this
+                if "dreamt" in data_set.name:
+                    psg_df = pds.psg_map(
+                        psg_df, mapping_dict=pds.PSG_MAPPING_DREAMT
+                    )
+                if "hf" in data_set.name:
+                    psg_df = pds.psg_map(
+                        psg_df, mapping_dict=pds.PSG_MAPPING_NO_N4
+                    )
                 accel_df_aligned, psg_df_aligned = pds.align_trim(accel_df, psg_df)
+                psg_df = pds.mask_data(accel_df_aligned, psg_df_aligned)
 
                 accel_np = accel_df_aligned.to_numpy()
 
@@ -403,7 +460,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
                     x=accel_np[:, 1],
                     y=accel_np[:, 2],
                     z=accel_np[:, 3],
-                    target_fs=32.0,
+                    target_fs=fs,
                     ts_unit="s",
                 )
 
@@ -415,7 +472,49 @@ class TwoPathSleepModel(keras.Model, CVModel):
                 )
 
                 motion_result = senpy.compute_motion_features(
-                    jerk_signal=jerk_result.
+                    jerk_signal=jerk_result.jerk,
+                    fs=fs,
+                    window_size=window_length,
+                    overlap=overlap,
+                )
+                # (time, features)
+                features = np.stack(
+                    [motion_result.frequency_sum,
+                     motion_result.heart_rate,
+                     motion_result.heart_rate_std,
+                     motion_result.breathing_rate,
+                     motion_result.breathing_rate_std
+                    ], axis=1)
+                
+                # pad to fixed length
+                features = utils.pad_or_truncate(features, target_length=constants.MAX_INPUT_LEN, pad_value=4.0)
+                labels = psg_df_aligned[pds.PSG_COL].to_numpy()
+                labels = utils.pad_or_truncate(labels, target_length=constants.MAX_INPUT_LEN // 2, pad_value=-2)
+
+                # cache
+                this_io = ModelIOBundle(
+                    X=features[None, ...],
+                    y=labels[None, ...],
+                    time=motion_result.spectrogram.times,
+                    datasets=np.array([data_set.name]),
+                    subject_ids=np.array([subject_id]),
+                )
+                if use_caching:
+                    this_io.save_npz(single_subject_io_path)
+                    print(
+                        f"Saved cached features for {data_set.name} subject {subject_id} to {single_subject_io_path}"
+                    )
+                
+
+                model_ios.append(this_io)
+        combined_ios = ModelIOBundle.combine(model_ios)
+        if feature_cache_dir is not None:
+            feature_cache_dir.mkdir(parents=True, exist_ok=True)
+            cache_path = feature_cache_dir / f"{self.__class__.__name__}_features.npz"
+            combined_ios.save_npz(cache_path)
+
+            print(f"Saved cached features to {cache_path}")
+        return combined_ios
 
     def get_preprocessing_pipeline(self) -> Pipeline:
         """Return preprocessing pipeline for this model.
@@ -468,14 +567,11 @@ class TwoPathSleepModel(keras.Model, CVModel):
             keras.utils.set_random_seed(fit_seed)
         MaskedMetrics.num_classes = self.num_classes
 
-        # compute balanced class weights for focal loss alpha
-        class_totals = np.sum(train_y, axis=0)
-        total_samples = np.sum(class_totals)
-        class_weights = total_samples / (self.num_classes * class_totals)
-        MaskedMetrics.focal_alpha = class_weights.tolist()
-        MaskedMetrics.focal_alpha[
-            0
-        ] *= WAKE_TO_SLEEP_PENALTY  # Increase weight for wake class
+        # set alpha parameter, which controls class importance.
+        # high and low prevalence classes area already accounted for by focal loss.
+        class_weights = [1.0] * self.num_classes
+        class_weights[0] *= WAKE_TO_SLEEP_PENALTY  # Increase weight for wake class
+        MaskedMetrics.focal_alpha = class_weights
 
         # Compile model with masked metrics
         self.compile(
@@ -529,7 +625,6 @@ class TwoPathSleepModel(keras.Model, CVModel):
         fit_seed: int | None = None,
         tflite_path: str | Path | None = None,
     ):
-        self.masked_metrics_compile(initial_lr=4.5e-3, weight_decay=3e-3)
         monitor_metric = "loss"
         metric_mode = "min"
         callbacks = [
@@ -556,23 +651,18 @@ class TwoPathSleepModel(keras.Model, CVModel):
                 mode=metric_mode,
             ),
         ]
-        metrics_history = self.fit(
-            train_x,
-            train_y,
+
+        history = self.train_with_callbacks(
+            train_x=train_x,
+            train_y=train_y,
+            initial_lr=0.001,
+            weight_decay=1e-5,
             epochs=epochs,
             batch_size=batch_size,
-            validation_split=0.0,
-            verbose=verbose,
             callbacks=callbacks,
+            train_verbose=verbose,
+            fit_seed=fit_seed,
         )
-        # reload best weights
-        self.load_weights(checkpoint_path)
-
-        # Optionally save to TFLite after training
-        if tflite_path is not None:
-            self.save_to_tflite(tflite_path)
-
-        return metrics_history
 
     def save_to_tflite(self, tflite_path: str | Path) -> None:
         """Convert and save the model to TFLite format."""

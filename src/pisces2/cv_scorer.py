@@ -7,11 +7,13 @@ of a cross-validation loop with comprehensive metrics tracking.
 import csv
 import json
 from dataclasses import dataclass
+import matplotlib.pyplot as plt
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Tuple
 import numpy as np
 import tensorflow as tf
 from sklearn.metrics import cohen_kappa_score
+import pandas as pd
 
 from pisces2.scoring import (
     CSVLogger,
@@ -23,7 +25,6 @@ from pisces2.scoring import (
     TRUE_WAKE_COL,
     PRED_WAKE_COL,
 )
-
 
 class MetricSpec(NamedTuple):
     """Specification for a custom metric.
@@ -139,6 +140,8 @@ class CrossValidationScorer(CSVLogger):
             self.batch_logger = CSVLogger(
                 filepath=batch_filepath, fieldnames=batch_fieldnames
             )
+        
+        self.results: pd.DataFrame = pd.DataFrame(columns=self.fieldnames)
 
     def _get_class_info(self) -> Dict[int, str]:
         """Get class index to name mapping based on num_classes."""
@@ -321,6 +324,7 @@ class CrossValidationScorer(CSVLogger):
         y_pred_proba: np.ndarray,
         train_threshold: float,
         test_threshold: float,
+        make_debug_plots: bool = False,
     ) -> Dict[str, float]:
         """Evaluate a single subject with both train and test thresholds.
 
@@ -390,6 +394,7 @@ class CrossValidationScorer(CSVLogger):
         train_dataset_name: str = "mixed",
         unique_key_suffix: str = "",
         verbose: bool = False,
+        make_debug_plots: bool = True,
     ) -> List[Dict[str, float]]:
         """Evaluate model on test set and log results.
 
@@ -438,37 +443,10 @@ class CrossValidationScorer(CSVLogger):
         if verbose:
             print("Getting predictions on training data for threshold finding...")
 
-        # Determine if we need to flatten train data
-        if train_x.ndim == test_x.ndim and train_x.ndim > 2:
-            # Multiple training subjects - we need to flatten y for threshold finding
-            train_y_for_threshold = train_y.flatten()
-        else:
-            train_y_for_threshold = train_y.flatten() if train_y.ndim > 1 else train_y
 
         # Get predictions
         train_pred_logits = model(train_x, training=False)
         train_pred_proba = tf.nn.softmax(train_pred_logits, axis=-1).numpy()
-
-        # Flatten predictions for threshold finding
-        if train_pred_proba.ndim > 2:
-            # Shape: [n_subjects, time, n_classes] -> [n_subjects * time, n_classes]
-            train_pred_proba_flat = train_pred_proba.reshape(
-                -1, train_pred_proba.shape[-1]
-            )
-        elif train_pred_proba.ndim == 2:
-            # Already flat
-            train_pred_proba_flat = train_pred_proba
-        else:
-            raise ValueError(
-                f"Unexpected train_pred_proba shape: {train_pred_proba.shape}"
-            )
-
-        # Sanity check: predictions and labels should have same length after flattening
-        if len(train_pred_proba_flat) != len(train_y_for_threshold):
-            raise ValueError(
-                f"Mismatch between flattened predictions ({len(train_pred_proba_flat)}) "
-                f"and labels ({len(train_y_for_threshold)})"
-            )
 
         # Find threshold on training data
         if verbose:
@@ -476,8 +454,8 @@ class CrossValidationScorer(CSVLogger):
                 f"Finding threshold for {self.config.target_sleep_accuracy:.1%} sleep accuracy on training data..."
             )
         train_threshold = self.find_threshold_for_sleep_accuracy(
-            y_true=train_y_for_threshold,
-            y_pred_proba=train_pred_proba_flat,
+            y_true=train_y,
+            y_pred_proba=train_pred_proba,
             verbose=verbose,
         )
 
@@ -492,16 +470,14 @@ class CrossValidationScorer(CSVLogger):
 
         # Find threshold on test data
         # Flatten test data for threshold finding
-        test_y_flat = test_y.flatten()
-        test_pred_proba_flat = test_pred_proba.reshape(-1, test_pred_proba.shape[-1])
 
         if verbose:
             print(
                 f"Finding threshold for {self.config.target_sleep_accuracy:.1%} sleep accuracy on test data..."
             )
         test_threshold = self.find_threshold_for_sleep_accuracy(
-            y_true=test_y_flat,
-            y_pred_proba=test_pred_proba_flat,
+            y_true=test_y,
+            y_pred_proba=test_pred_proba,
             verbose=verbose,
         )
 
@@ -559,21 +535,197 @@ class CrossValidationScorer(CSVLogger):
 
             if verbose:
                 print(f"Logged results for {subject_id} from {dataset_name}")
+            if make_debug_plots:
+                # ax 0 : predicted sleep probability
+                # ax 1 : predicted sleep wake using test threshold, plotted as boxes of different heights and colors
+                #    - sleep is blue box height 1, spanning x-axis indices where predicted label is sleep
+                #    - wake is orange box height 1.2, spanning x-axis indices where predicted label is wake
+                # ax 2 : true sleep/wake, plotted as boxes of different heights and colors
+                #    - sleep is blue box height 1, spanning x-axis indices where true label is sleep
+                #    - wake is orange box height 1.2, spanning x-axis indices where true label is wake
+                # ax 3: stack plot of predicted class probabilities over time, plotted using .fill_between.
+                #    - each class has a different color
+                #    - wake on top, REM, then NREM/light, then deep on bottom (if applicable)
+                #    - if 2 classes, only wake and sleep, but still use .fill_between.
+                # ax 4: true class labels, plotted as boxes of different heights as above.
+                #    - if 2 classes, this ends up being a duplicate of ax 2, but that's okay.
+                #    - consistent coloring with the stack plot above.
+                #    - if 4 classes:
+                #    --- REM is a box of height 0.33, NREM light is 0.66, deep is 1.0, wake is 1.2
+                #    - if 3 classes:
+                #    --- REM is a box of height 0.5, NREM is 1.0, wake is 1.2
+                # ax 5 and onward: individual feature line plots, indexing test_x[i, :, f]
+                time_indices = np.arange(len(y_true_subj))
+                sleep_proba = 1 - y_pred_proba_subj[..., self.config.wake_class]
+                pred_labels = (sleep_proba >= test_threshold).astype(int)
+                true_labels = np.where(
+                    y_true_subj == self.config.wake_class, 0, 1
+                )  # binary for plotting
+                n_features = test_x.shape[-1]
+                n_rows = 5 + n_features
+                fig, axes = plt.subplots(n_rows, 1, figsize=(15, 3 * n_rows), sharex=True)
+                # Ax 0: predicted sleep probability
+                axes[0].plot(time_indices, sleep_proba, label="Predicted Sleep Probability")
+                axes[0].axhline(
+                    y=test_threshold, color="r", linestyle="--", label=f"Test {100 * row_data['wake_accuracy_test_threshold']:.2f} \%"
+                )
+                axes[0].set_ylabel("Sleep Probability")
+                axes[0].legend()
 
+                # Ax 1: predicted sleep/wake boxes
+                for label_value, color, height, label_text in [
+                    (1, "blue", 1.0, "Sleep"), 
+                    (0, "orange", 1.2, "Wake")
+                ]:
+                    indices = np.where(pred_labels == label_value)[0]
+                    if len(indices) > 0:
+                        # Find gaps to split into contiguous blocks
+                        gaps = np.where(np.diff(indices) > 1)[0]
+                        blocks = np.split(indices, gaps + 1)
+                        
+                        # Plot each contiguous block
+                        for block_idx, block in enumerate(blocks):
+                            # Only add label for first block to avoid duplicates
+                            label = label_text if block_idx == 0 else None
+                            axes[1].axvspan(
+                                xmin=time_indices[block[0]],
+                                xmax=time_indices[block[-1]],
+                                ymin=0,
+                                ymax=height / 1.5,  # Normalize to ~0.8 for wake, ~0.67 for sleep
+                                color=color,
+                                label=label,
+                                alpha=0.7,
+                            )
+                axes[1].set_ylim(0, 1.5)
+                axes[1].set_ylabel("Predicted Sleep/Wake")
+                axes[1].legend()
+
+                # Ax 2: true sleep/wake boxes
+                for label_value, color, height, label_text in [
+                    (1, "blue", 1.0, "Sleep"),
+                    (0, "orange", 1.2, "Wake")
+                ]:
+                    indices = np.where(true_labels == label_value)[0]
+                    if len(indices) > 0:
+                        gaps = np.where(np.diff(indices) > 1)[0]
+                        blocks = np.split(indices, gaps + 1)
+                        
+                        for block_idx, block in enumerate(blocks):
+                            label = label_text if block_idx == 0 else None
+                            axes[2].axvspan(
+                                xmin=time_indices[block[0]],
+                                xmax=time_indices[block[-1]],
+                                ymin=0,
+                                ymax=height / 1.5,
+                                color=color,
+                                label=label,
+                                alpha=0.7,
+                            )
+                axes[2].set_ylim(0, 1.5)
+                axes[2].set_ylabel("True Sleep/Wake")
+                axes[2].legend()
+
+                # Ax 3: stack plot of predicted class probabilities
+                class_probs = []
+                class_labels = []
+                for class_idx, class_name in self.class_info.items():
+                    class_probs.append(y_pred_proba_subj[..., class_idx])
+                    class_labels.append(class_name)
+                class_probs = np.array(class_probs)
+                cumul_proba = np.zeros_like(class_probs[0])
+                for j in range(len(class_labels)):
+                    color = plt.cm.viridis((self.config.num_classes - j - 1) / (self.config.num_classes - 1))
+                    axes[3].fill_between(
+                        time_indices,
+                        cumul_proba,
+                        cumul_proba + class_probs[j],
+                        label=class_labels[j],
+                        color=color,
+                        alpha=0.7,
+                    )
+                    cumul_proba += class_probs[j]
+                axes[3].set_ylabel("Predicted Class Probabilities")
+                axes[3].legend(loc="upper left")
+
+                # Ax 4: true class labels boxes
+                # Track which classes we've added to legend
+                legend_added = set()
+                
+                for class_idx, class_name in self.class_info.items():
+                    indices = np.where(y_true_subj == class_idx)[0]
+                    
+                    # Determine height based on class and num_classes
+                    if self.config.num_classes == 4:
+                        height_map = {"REM": 0.33, "Light": 0.66, "Deep": 1.0, "Wake": 1.2}
+                    elif self.config.num_classes == 3:
+                        height_map = {"REM": 0.5, "NREM": 1.0, "Wake": 1.2}
+                    else:
+                        height_map = {"Wake": 1.2, "Sleep": 1.0}
+                    
+                    height = height_map.get(class_name, 1.0)
+                    color = plt.cm.viridis(class_idx / (self.config.num_classes - 1))
+                    
+                    if len(indices) > 0:
+                        gaps = np.where(np.diff(indices) > 1)[0]
+                        blocks = np.split(indices, gaps + 1)
+                        
+                        for block in blocks:
+                            # Only add label once per class
+                            label = class_name if class_name not in legend_added else None
+                            if label:
+                                legend_added.add(class_name)
+                            
+                            axes[4].axvspan(
+                                xmin=time_indices[block[0]],
+                                xmax=time_indices[block[-1]],
+                                ymin=0,
+                                ymax=height / 1.5,  # Normalize heights
+                                color=color,
+                                label=label,
+                                alpha=0.7,
+                            )
+                
+                axes[4].set_ylim(0, 1.5)
+                axes[4].set_ylabel("True Class Labels")
+                axes[4].legend(loc="upper left")
+
+                # Ax 5 and onward: individual feature line plots
+                # could have different time scale for inputs and outputs (15 second inputs, 30 second outputs)
+                features_times = np.linspace(0, time_indices[-1], test_x.shape[1])
+                for f in range(n_features):
+                    axes[5 + f].plot(
+                        features_times, test_x[i, :, f], label=f"Feature {f}"
+                    )
+                    axes[5 + f].set_ylabel(f"Feature {f}")
+                    axes[5 + f].legend(loc="upper left")
+
+                axes[-1].set_xlim(0, features_times[-1])
+                axes[-1].set_xlabel("Time Index")
+                plt.suptitle(f"Debug Plots for Subject {subject_id} from {dataset_name}")
+                plt.tight_layout(rect=[0, 0.03, 1, 0.95])
+                debug_plot_path = self.output_dir / "live_figures" / f"{unique_key_suffix}_debug_plot_{subject_id}.png"
+                fig.savefig(debug_plot_path, dpi=250)
+                print(f"Saved debug plot to {debug_plot_path}")
+                plt.close(fig)
+
+
+            
         # Log batch results if configured
-        if self.config.log_batch and n_test_subjects > 1:
-            self._log_batch_results(
-                test_y_flat=test_y_flat,
-                test_pred_proba_flat=test_pred_proba_flat,
-                train_threshold=train_threshold,
-                test_threshold=test_threshold,
-                test_ids=test_ids,
-                test_set_names=test_set_names,
-                train_dataset_name=train_dataset_name,
-                unique_key_suffix=unique_key_suffix,
-                verbose=verbose,
-            )
-
+        # if self.config.log_batch and n_test_subjects > 1:
+        #     self._log_batch_results(
+        #         test_y_flat=test_y_flat,
+        #         test_pred_proba_flat=test_pred_proba_flat,
+        #         train_threshold=train_threshold,
+        #         test_threshold=test_threshold,
+        #         test_ids=test_ids,
+        #         test_set_names=test_set_names,
+        #         train_dataset_name=train_dataset_name,
+        #         unique_key_suffix=unique_key_suffix,
+        #         verbose=verbose,
+        #     )
+        # Add results to DataFrame
+        for row in results:
+            self.results.loc[len(self.results)] = row
         return results
 
     def _log_batch_results(

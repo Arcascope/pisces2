@@ -1,4 +1,5 @@
 import csv
+from pathlib import Path
 from typing import List, Tuple, Dict
 import numpy as np
 import tensorflow as tf
@@ -302,6 +303,7 @@ class CSVLogger:
     def __init__(self, filepath: str, fieldnames: List[str]):
         self.filepath = filepath
         self.fieldnames = fieldnames
+        self.output_dir = Path(filepath).parent
         with open(self.filepath, mode="w") as csvfile:
             writer = csv.DictWriter(csvfile, fieldnames=self.fieldnames)
             writer.writeheader()
