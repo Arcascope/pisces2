@@ -1,3 +1,4 @@
+from typing import Callable
 from enum import Enum, auto
 
 import numpy as np

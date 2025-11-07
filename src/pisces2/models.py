@@ -381,16 +381,6 @@ class TwoPathSleepModel(keras.Model, CVModel):
         """Return a L1L2 regularizer for Conv1D layers."""
         return keras.regularizers.L1L2(l1=self.layer_regularization, l2=1e-4)
 
-    def get_features_cache_name(self, data_set_name: str, subject_id: str | None) -> str:
-        base_name = f"{self.__class__.__name__}_{data_set_name}"
-        if subject_id is not None:
-            base_name += f"_subject_{subject_id}"
-
-        return f"{base_name}_features.npz"
-
-    def get_resampled_cache_name(self, data_set_name: str, subject_id: str) -> str:
-        return f"{self.__class__.__name__}_{data_set_name}_subject_{subject_id}_resampled.npz"
-
 
     def get_preprocessing_pipeline(self) -> Pipeline:
         """Return preprocessing pipeline for this model.

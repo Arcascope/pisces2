@@ -1,7 +1,8 @@
 """Provides a set of preprocessing functions for use with models defined here. Users can combine these to form (pre)processing pipelines of their own design.
 """
 
-from typing import Callable
+from typing import Callable, List, Optional
+from pathlib import Path
 import numpy as np
 from keras import layers, Model
 from sklearn.pipeline import Pipeline
@@ -47,8 +48,8 @@ class ComputeJerk(ProcessingStep):
         return self
 
     def transform(self, accel: senpy.AccelerometerData) -> senpy.JerkData:
-        times, jerk = senpy.compute_jerk(
-            timestamps=accel.timestamps,
+        jerk = senpy.compute_jerk(
+            timestamps=accel.timestamps_us,
             x=accel.x,
             y=accel.y,
             z=accel.z,
@@ -105,6 +106,16 @@ class GetFeatures(ProcessingStep):
         features_stacked = np.stack(features, axis=-1)
         return features_stacked
 
+def get_features_cache_name(data_set_name: str, subject_id: str | None) -> str:
+    base_name = f"{data_set_name}"
+    if subject_id is not None:
+        base_name += f"_subject_{subject_id}"
+
+    return f"{base_name}_features.npz"
+
+def get_resampled_cache_name(data_set_name: str, subject_id: str) -> str:
+    return f"{data_set_name}_subject_{subject_id}_resampled.npz"
+
 def prepare_io_standard(
     data_sets: List[pds.DataSetObject],
     feature_cache_dir: Optional[Path] = None,
@@ -135,7 +146,7 @@ def prepare_io_standard(
         for subject_id in data_set.ids:
             single_subject_io_path = (
                 feature_cache_dir
-                / self.get_features_cache_name(data_set.name, subject_id)
+                / get_features_cache_name(data_set.name, subject_id)
                 if use_caching
                 else None
             )
@@ -207,7 +218,7 @@ def prepare_io_standard(
     combined_ios = ModelIOBundle.combine(model_ios)
     if feature_cache_dir is not None:
         feature_cache_dir.mkdir(parents=True, exist_ok=True)
-        cache_path = feature_cache_dir / f"{self.__class__.__name__}_features.npz"
+        cache_path = feature_cache_dir / get_features_cache_name(data_set.name, subject_id)
         combined_ios.save_npz(cache_path)
 
         print(f"Saved cached features to {cache_path}")
