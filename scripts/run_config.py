@@ -174,7 +174,7 @@ def run_from_json(json_dict: dict):
         batch_size=params.get("batch", 8),
         lr=params.get("lr", 0.0056),
         weight_decay=params.get("weight_decay", 0.008377),
-        validation_split=params.get("validation_split", 0.1),
+        validation_split=params.get("validation_split", 0.0),
         results_base_dir=RESULTS_BASE_DIR,
         feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
         run_extn=json_dict.get("run_extn", f"CV-{run_time_str}"),
@@ -183,7 +183,7 @@ def run_from_json(json_dict: dict):
         target_sleep_accuracy=params.get("target_sleep_accuracy", 0.95),
         focal_alpha=params.get(
             "focal_alpha"
-        ),  # Will be computed from class weights if None
+        ),  # Will be generated algorithmically if None
     )
 
     # Load datasets
