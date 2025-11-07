@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import keras
 
+import pisces2.processing as proc
 from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig
 from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
 from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig, MetricSpec
@@ -200,7 +201,7 @@ class CVOrchestrator:
             print("Extracting features from raw data...")
             print(f"This may take a while. Results will be cached at: {cache_path}")
 
-            io_bundle = model_instance.prepare_io(
+            io_bundle = proc.prepare_io(
                 self.data_sets, feature_cache_dir=self.cv_config.feature_cache_dir
             )
 
