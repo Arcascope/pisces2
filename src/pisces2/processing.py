@@ -30,7 +30,7 @@ class Resampling(ProcessingStep):
     def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> "Resampling":
         return self
 
-    def transform(self, X: np.ndarray) -> np.ndarray:
+    def transform(self, X: np.ndarray) -> senpy.AccelerometerData:
         accel_resampled = senpy.resample_accelerometer(
             timestamps=X[..., 0],
             x=X[..., 1],
@@ -38,25 +38,22 @@ class Resampling(ProcessingStep):
             z=X[..., 3],
             target_fs=self.target_hz,
         )
-
-        # return in shape (n_samples, 3)
-        return np.vstack([accel_resampled.x, accel_resampled.y, accel_resampled.z]).T
+        return accel_resampled
 
 
 class ComputeJerk(ProcessingStep):
     def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> "ComputeJerk":
         return self
 
-    def transform(self, X: np.ndarray) -> np.ndarray:
+    def transform(self, accel: senpy.AccelerometerData) -> senpy.JerkData:
         times, jerk = senpy.compute_jerk(
-            timestamps=X[..., 0],
-            x=X[..., 1],
-            y=X[..., 2],
-            z=X[..., 3],
+            timestamps=accel.timestamps,
+            x=accel.x,
+            y=accel.y,
+            z=accel.z,
         )
 
-        # return in shape (n_samples, 3)
-        return np.vstack([jerk.jerk_x, jerk.jerk_y, jerk.jerk_z]).T
+        return jerk
 
 
 class ComputeSpectrogram(ProcessingStep):
@@ -73,14 +70,36 @@ class ComputeSpectrogram(ProcessingStep):
     def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> "ComputeSpectrogram":
         return self
 
-    def transform(self, X: np.ndarray) -> np.ndarray:
-        spectrograms = []
-        for i in range(X.shape[0]):
-            spec = senpy.compute_spectrogram(
-                signal=X[i],
-                sample_rate_hz=self.sample_rate_hz,
-                n_fft=self.n_fft,
-                hop_length=self.hop_length,
-            )
-            spectrograms.append(spec.Sxx)
-        return np.stack(spectrograms, axis=0)
+    def transform(self, jerk: senpy.JerkData) -> senpy.SpectrogramResult:
+        spectrogram = senpy.compute_spectrogram(
+            signal=jerk.jerk,
+            fs=self.sample_rate_hz,
+            nperseg=self.n_fft,
+            noverlap=self.n_fft - self.hop_length,
+        )
+        return spectrogram
+
+
+class GetFeatures(ProcessingStep):
+    def __init__(
+        self,
+        features: list[str | pf.SPECTROGRAM_CALLABLE],
+    ):
+        feature_fns: list[pf.FrequencyFeature] = []
+        for feat in features:
+            fn: pf.FrequencyFeature
+            if isinstance(feat, str):
+                fn = pf.get_feature_by_name(name=feat)
+            else:
+                fn = feat
+            feature_fns.append(fn)
+            
+        self.feature_fns = feature_fns
+
+    def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> "FeatureExtraction":
+        return self
+
+    def transform(self, spectrogram: senpy.SpectrogramResult) -> np.ndarray:
+        features = [fn.compute(spectrogram) for fn in self.feature_fns]
+        features_stacked = np.stack(features, axis=-1)
+        return features_stacked

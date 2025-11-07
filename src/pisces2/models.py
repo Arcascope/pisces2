@@ -365,7 +365,6 @@ class TwoPathSleepModel(keras.Model, CVModel):
         return output
 
     def _call_with_final_only(self, inputs, training=False):
-        inputs = keras.ops.max(inputs, axis=-1)
         final_out = self.final_block(inputs, training=training)
         final_out = self.max_pool(final_out)
         output = self.output_layer(final_out)

@@ -1,0 +1,32 @@
+{
+  "num_classes": 2,
+  "enable_plotting": true,
+  "model_config": {
+    "base_dilation": 2,
+    "base_filters": 4,
+    "dilation_multiplier": 3,
+    "filters_multiplier": 3,
+    "kernel_width": 31,
+    "n_main_layers": 0,
+    "n_dilated_layers": 0
+  },
+  "cv_config": {
+    "training_sets": [
+      "walch_et_al"
+    ],
+    "testing_sets": [
+      "walch_et_al"
+    ],
+    "cv_type": "LOO",
+    "leave_k_out": null,
+    "mc_iterations": 1
+  },
+  "training_config": {
+    "l1reg": 3.02e-06,
+    "run_seed": 123,
+    "epochs": 100,
+    "batch_size": 16,
+    "lr": 0.00445,
+    "weight_decay": 0.003
+  }
+}

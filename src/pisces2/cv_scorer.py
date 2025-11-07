@@ -456,7 +456,7 @@ class CrossValidationScorer(CSVLogger):
         train_threshold = self.find_threshold_for_sleep_accuracy(
             y_true=train_y,
             y_pred_proba=train_pred_proba,
-            verbose=verbose,
+            verbose=False,
         )
 
         if verbose:
@@ -478,7 +478,7 @@ class CrossValidationScorer(CSVLogger):
         test_threshold = self.find_threshold_for_sleep_accuracy(
             y_true=test_y,
             y_pred_proba=test_pred_proba,
-            verbose=verbose,
+            verbose=False,
         )
 
         if verbose:
@@ -555,6 +555,8 @@ class CrossValidationScorer(CSVLogger):
                 #    - if 3 classes:
                 #    --- REM is a box of height 0.5, NREM is 1.0, wake is 1.2
                 # ax 5 and onward: individual feature line plots, indexing test_x[i, :, f]
+                def class_color(idx):
+                    return plt.cm.viridis((self.config.num_classes - idx - 1) / (self.config.num_classes - 1))
                 time_indices = np.arange(len(y_true_subj))
                 sleep_proba = 1 - y_pred_proba_subj[..., self.config.wake_class]
                 pred_labels = (sleep_proba >= test_threshold).astype(int)
@@ -574,8 +576,8 @@ class CrossValidationScorer(CSVLogger):
 
                 # Ax 1: predicted sleep/wake boxes
                 for label_value, color, height, label_text in [
-                    (1, "blue", 1.0, "Sleep"), 
-                    (0, "orange", 1.2, "Wake")
+                    (1, class_color(1), 1.0, "Sleep"),
+                    (0, class_color(0), 1.2, "Wake")
                 ]:
                     indices = np.where(pred_labels == label_value)[0]
                     if len(indices) > 0:
@@ -602,8 +604,8 @@ class CrossValidationScorer(CSVLogger):
 
                 # Ax 2: true sleep/wake boxes
                 for label_value, color, height, label_text in [
-                    (1, "blue", 1.0, "Sleep"),
-                    (0, "orange", 1.2, "Wake")
+                    (1, class_color(1), 1.0, "Sleep"),
+                    (0, class_color(0), 1.2, "Wake")
                 ]:
                     indices = np.where(true_labels == label_value)[0]
                     if len(indices) > 0:
@@ -634,13 +636,12 @@ class CrossValidationScorer(CSVLogger):
                 class_probs = np.array(class_probs)
                 cumul_proba = np.zeros_like(class_probs[0])
                 for j in range(len(class_labels)):
-                    color = plt.cm.viridis((self.config.num_classes - j - 1) / (self.config.num_classes - 1))
                     axes[3].fill_between(
                         time_indices,
                         cumul_proba,
                         cumul_proba + class_probs[j],
                         label=class_labels[j],
-                        color=color,
+                        color=class_color(j),
                         alpha=0.7,
                     )
                     cumul_proba += class_probs[j]
@@ -663,7 +664,7 @@ class CrossValidationScorer(CSVLogger):
                         height_map = {"Wake": 1.2, "Sleep": 1.0}
                     
                     height = height_map.get(class_name, 1.0)
-                    color = plt.cm.viridis(class_idx / (self.config.num_classes - 1))
+                    color = class_color(class_idx)
                     
                     if len(indices) > 0:
                         gaps = np.where(np.diff(indices) > 1)[0]
@@ -692,11 +693,13 @@ class CrossValidationScorer(CSVLogger):
                 # Ax 5 and onward: individual feature line plots
                 # could have different time scale for inputs and outputs (15 second inputs, 30 second outputs)
                 features_times = np.linspace(0, time_indices[-1], test_x.shape[1])
+                feature_names = ["Frequency Sum", "Heart Rate", "HR STD", "Breathing Rate", "BR STD"]
                 for f in range(n_features):
+                    feature_name = feature_names[f] if f < len(feature_names) else f"Feature {f}"
                     axes[5 + f].plot(
-                        features_times, test_x[i, :, f], label=f"Feature {f}"
+                        features_times, test_x[i, :, f], label=feature_name
                     )
-                    axes[5 + f].set_ylabel(f"Feature {f}")
+                    axes[5 + f].set_ylabel(feature_name)
                     axes[5 + f].legend(loc="upper left")
 
                 axes[-1].set_xlim(0, features_times[-1])

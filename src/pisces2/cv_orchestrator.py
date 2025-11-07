@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import keras
 
-from pisces2.configuration import ModelConfig, CrossValidationConfig
+from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig
 from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
 from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig, MetricSpec
 from pisces2.cross_validation import (
@@ -44,6 +44,7 @@ class CVOrchestrator:
         model_factory: Callable[[], CVModel],
         model_config: ModelConfig,
         cv_config: CrossValidationConfig,
+        training_config: TrainingConfig,
         data_sets: List[DataSetObject],
         ignore_ids: Optional[Dict[str, List[str]]] = None,
     ):
@@ -59,13 +60,14 @@ class CVOrchestrator:
         self.model_factory = model_factory
         self.model_config = model_config
         self.cv_config = cv_config
+        self.training_config = training_config
         self.data_sets = data_sets
         self.ignore_ids = ignore_ids or {}
 
         # Set up MaskedMetrics global configuration
         MaskedMetrics.num_classes = model_config.num_classes
-        if cv_config.focal_alpha is not None:
-            MaskedMetrics.focal_alpha = cv_config.focal_alpha
+        if training_config.focal_alpha is not None:
+            MaskedMetrics.focal_alpha = training_config.focal_alpha
 
         # Set up directories
         self._setup_directories()
@@ -191,9 +193,9 @@ class CVOrchestrator:
         cache_path = self.cv_config.feature_cache_dir / cache_name
 
         # Check for cached features
-        if cache_path.exists() and not self.cv_config.force_retrain:
+        if cache_path.exists() and not self.training_config.force_retrain:
             print(f"Loading cached features from: {cache_path}")
-            io_bundle =ModelIOBundle.from_npz(cache_path)
+            io_bundle = ModelIOBundle.from_npz(cache_path)
         else:
             print("Extracting features from raw data...")
             print(f"This may take a while. Results will be cached at: {cache_path}")
@@ -277,8 +279,10 @@ class CVOrchestrator:
             scorer=self.scorer,
             training_sets=self.cv_config.training_sets,
             testing_sets=self.cv_config.testing_sets,
-            epochs=self.cv_config.epochs,
-            batch_size=self.cv_config.batch_size,
+            initial_lr=self.training_config.lr,
+            weight_decay=self.training_config.weight_decay,
+            epochs=self.training_config.epochs,
+            batch_size=self.training_config.batch_size,
             callbacks=self._get_callbacks(),
             verbose=1,
         )

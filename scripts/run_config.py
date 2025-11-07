@@ -12,6 +12,7 @@ Usage:
     python run_config.py --create-examples  # Create example configs
 """
 
+from copy import deepcopy
 import os
 from pathlib import Path
 import json
@@ -26,7 +27,7 @@ os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 import numpy as np
 import tensorflow as tf
 
-from pisces2.configuration import ModelConfig, CrossValidationConfig
+from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig
 from pisces2.models import TwoPathSleepModel
 from pisces2.cv_orchestrator import CVOrchestrator
 from pisces2.data_sets import DataSetObject
@@ -97,7 +98,8 @@ def load_datasets(dataset_names: List[str]) -> List[DataSetObject]:
     return datasets
 
 
-def create_model_factory(model_config: ModelConfig) -> Callable[[], TwoPathSleepModel]:
+def create_model_factory(model_config: ModelConfig,
+                         training_config: TrainingConfig) -> Callable[[], TwoPathSleepModel]:
     """Create a factory function that builds fresh model instances."""
 
     def factory():
@@ -108,8 +110,10 @@ def create_model_factory(model_config: ModelConfig) -> Callable[[], TwoPathSleep
             kernel_width=model_config.kernel_width,
             base_dilation=model_config.base_dilation,
             dilation_multiplier=model_config.dilation_multiplier,
-            regularization=model_config.l1reg,
-            regularizer="l1",
+            regularization=training_config.l1reg,
+            narrow_layers=model_config.n_main_layers,
+            wide_layers=model_config.n_dilated_layers,
+            regularizer="l1l2",
             softmax_output=False,
         )
 
@@ -137,12 +141,23 @@ def run_from_json(json_dict: dict):
     if run_time is None:
         run_time = int(time.time())
     run_time_str = str(run_time)
-
-    training_sets = json_dict["training_sets"]
-    testing_sets = json_dict["testing_sets"]
     num_classes = json_dict.get("num_classes", 4)
-    params = json_dict.get("params", {})
     enable_plotting = json_dict.get("enable_plotting", True)
+
+    if (cfg_json := json_dict.get("model_config")) is not None:
+        model_config = ModelConfig(num_classes=num_classes, **cfg_json)
+    if (cfg_json := json_dict.get("cv_config")) is not None:
+        cv_config = CrossValidationConfig(**cfg_json)
+    if (cfg_json := json_dict.get("training_config")) is not None:
+        training_config = TrainingConfig(**cfg_json)
+    
+    if cv_config.run_extn is None:
+        cv_config.run_extn = f"CV_{num_classes}_classes_{run_time_str}"
+    cv_config.results_base_dir = RESULTS_BASE_DIR
+    cv_config.feature_cache_dir = PISCES_DIR / "feature_cache"
+
+    training_sets = cv_config.training_sets
+    testing_sets = cv_config.testing_sets
 
     print("=" * 80)
     print(f"STARTING CV EXPERIMENT - Run ID: {run_time_str}")
@@ -151,40 +166,6 @@ def run_from_json(json_dict: dict):
     print(f"Testing datasets: {testing_sets}")
     print(f"Number of classes: {num_classes}")
     print()
-
-    # Create model configuration
-    model_config = ModelConfig(
-        num_classes=num_classes,
-        kernel_width=params.get("kernel_width", 61),
-        base_filters=params.get("base_filters", 4),
-        base_dilation=params.get("base_dilation", 2),
-        dilation_multiplier=params.get("dilation_multiplier", 3),
-        filters_multiplier=params.get("filters_multiplier", 3),
-        l1reg=params.get("l1reg", 9.35e-05),
-    )
-
-    # Create cross-validation configuration
-    cv_config = CrossValidationConfig(
-        cv_type=json_dict.get("cv_type", "LOO"),
-        leave_k_out=json_dict.get("leave_k_out"),
-        mc_iterations=json_dict.get("mc_iterations", 1),
-        training_sets=training_sets,
-        testing_sets=testing_sets,
-        epochs=params.get("epochs", 50),
-        batch_size=params.get("batch", 8),
-        lr=params.get("lr", 0.0056),
-        weight_decay=params.get("weight_decay", 0.008377),
-        validation_split=params.get("validation_split", 0.0),
-        results_base_dir=RESULTS_BASE_DIR,
-        feature_cache_dir=RESULTS_BASE_DIR / "feature_cache",
-        run_extn=json_dict.get("run_extn", f"CV-{run_time_str}"),
-        run_seed=json_dict.get("run_seed"),
-        force_retrain=json_dict.get("force_retrain", False),
-        target_sleep_accuracy=params.get("target_sleep_accuracy", 0.95),
-        focal_alpha=params.get(
-            "focal_alpha"
-        ),  # Will be generated algorithmically if None
-    )
 
     # Load datasets
     print("Loading datasets...")
@@ -198,13 +179,15 @@ def run_from_json(json_dict: dict):
     print()
 
     # Create model factory
-    model_factory = create_model_factory(model_config)
+    model_factory = create_model_factory(model_config,
+                                         training_config)
 
     # Create orchestrator
     print("Initializing cross-validation orchestrator...")
     orchestrator = CVOrchestrator(
         model_factory=model_factory,
         model_config=model_config,
+        training_config=training_config,
         cv_config=cv_config,
         data_sets=datasets,
         ignore_ids=dataset_ignore_ids,
@@ -248,8 +231,9 @@ def run_from_json(json_dict: dict):
         metrics_to_show = [
             "wake_accuracy_train_threshold",
             "sleep_accuracy_train_threshold",
+            "wake_accuracy_test_threshold",
+            "sleep_accuracy_test_threshold",
             "overall_accuracy",
-            "kappa",
         ]
         for metric in metrics_to_show:
             try:
@@ -289,77 +273,57 @@ def create_example_configs():
     examples_dir = PISCES_DIR / "example_configs"
     examples_dir.mkdir(exist_ok=True)
 
-    # Example 1: Simple LOO on healthy + clinical (2-class)
-    config_1 = {
-        "training_sets": ["walch_et_al", "hf_cleaned"],
-        "testing_sets": ["walch_et_al", "hf_cleaned"],
+    # Logistic Regression
+    config_base = {
         "num_classes": 2,
-        "cv_type": "LOO",
         "enable_plotting": True,
-        "params": {
-            "epochs": 50,
-            "batch": 8,
-            "lr": 0.0056,
-            "weight_decay": 0.008377,
-            "kernel_width": 61,
+        "model_config": {
+            "base_dilation": 2,
             "base_filters": 4,
-            "target_sleep_accuracy": 0.95,
+            "dilation_multiplier": 3,
+            "filters_multiplier": 3,
+            "kernel_width": 31,
         },
+        "cv_config": {
+            "training_sets": [],
+            "testing_sets": [],
+            "cv_type": "LOO",
+            "leave_k_out": None,
+            "mc_iterations": 1,
+        },
+        "training_config": {
+            "l1reg": 3.02e-6,
+            "run_seed": 123,
+            "epochs": 100,
+            "batch_size": 16,
+            "lr": 4.45e-3,
+            "weight_decay": 3e-3,
+        }
+
     }
 
-    # Example 2: Leave-3-out with multiple iterations (4-class)
-    config_2 = {
-        "training_sets": ["walch_et_al", "hf_cleaned"],
-        "testing_sets": ["hf_cleaned"],
-        "num_classes": 4,
-        "cv_type": "LKO",
-        "leave_k_out": 3,
-        "mc_iterations": 10,
-        "run_seed": 42,
-        "enable_plotting": True,
-        "params": {
-            "epochs": 50,
-            "batch": 8,
-            "lr": 0.0056,
-            "weight_decay": 0.008377,
-        },
-    }
+    # Example 0: LOO on healthy only
+    config_0 = deepcopy(config_base)
+    config_0["cv_config"]["training_sets"] = ["walch_et_al"]
+    config_0["cv_config"]["testing_sets"] = ["walch_et_al"]
+    # Example: Log Reg on healthy
+    # set these layers to 0, to only use final Conv1D
+    config_lr = deepcopy(config_0)
+    config_lr["model_config"]["n_main_layers"] = 0
+    config_lr["model_config"]["n_dilated_layers"] = 0
 
-    # Example 3: Train on healthy, test on clinical (2-class)
-    config_3 = {
-        "training_sets": ["walch_et_al"],
-        "testing_sets": ["hf_cleaned"],
-        "num_classes": 2,
-        "cv_type": "LOO",
-        "enable_plotting": True,
-        "params": {
-            "epochs": 50,
-            "batch": 8,
-        },
-    }
 
-    # Example 4: Monte Carlo LOO (3-class, Wake-NREM-REM)
-    config_4 = {
-        "training_sets": ["walch_et_al", "hf_cleaned"],
-        "testing_sets": ["walch_et_al", "hf_cleaned"],
-        "num_classes": 3,
-        "cv_type": "MC_LOO",
-        "mc_iterations": 5,
-        "run_seed": 123,
-        "enable_plotting": True,
-        "params": {
-            "epochs": 50,
-            "batch": 8,
-            "validation_split": 0.15,
-        },
-    }
+    # Example 1: Simple LOO on healthy + clinical (2-class)
+    config_1 = deepcopy(config_base)
+    config_1["cv_config"]["training_sets"] = ["walch_et_al", "hf_cleaned"]
+    config_1["cv_config"]["testing_sets"] = ["walch_et_al", "hf_cleaned"]
+
 
     # Save examples
     configs = [
+        ("loo_2class_healthy.json", config_0),
+        ("loo_2class_LogReg_healthy.json", config_lr),
         ("loo_2class_healthy_clinical.json", config_1),
-        ("lko_4class_with_mc.json", config_2),
-        ("loo_train_healthy_test_clinical.json", config_3),
-        ("mc_loo_3class.json", config_4),
     ]
 
     for filename, config in configs:
@@ -411,7 +375,7 @@ Examples:
         print("\nExample configurations created in example_configs/")
         print("\nRun with:")
         print(
-            "  python run_config.py --json example_configs/loo_2class_healthy_clinical.json"
+            "  python run_config.py --json example_configs/....json"
         )
         exit(0)
 

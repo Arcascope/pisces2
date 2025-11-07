@@ -4,6 +4,7 @@ import numpy as np
 
 import senpy
 
+SPECTROGRAM_CALLABLE = Callable[[senpy.SpectrogramResult], np.ndarray]
 
 class FrequencyFeature:
     """Each case specifies an operation to be performed on a spectrogram. They assume the spectrogram is in shape (n_epochs, n_frequencies). This is the format returned by senpy.compute_spectrogram.
@@ -11,6 +12,17 @@ class FrequencyFeature:
     def compute(self,
                 spectrogram_result: senpy.SpectrogramResult) -> np.ndarray:
         raise NotImplementedError()
+    
+class FrequencyCallable(FrequencyFeature):
+    """Apply a custom callable to the spectrogram."""
+    def __init__(self, func: SPECTROGRAM_CALLABLE):
+        self.func = func
+
+    def compute(self,
+                spectrogram_result: senpy.SpectrogramResult) -> np.ndarray:
+        return self.func(spectrogram_result)
+
+
 
 class SpectrogramFeature(FrequencyFeature):
     """Return the full spectrogram as is. Optionally apply frequency band filtering."""
@@ -91,3 +103,18 @@ class HeartRateFeature(FrequencyBandPeaks):
     def __init__(self):
         # Typical heart rate band: 30 BPM to 120 BPM
         super().__init__(fmin=30/60, fmax=120/60)
+
+
+def get_feature_by_name(name: str, **kwargs) -> FrequencyFeature | None:
+    """Factory function to get feature extractor by name."""
+    feature_classes = {
+        "SpectrogramFeature": SpectrogramFeature,
+        "FrequencySum": FrequencySum,
+        "FrequencyBandAverage": FrequencyBandAverage,
+        "FrequencyIndex": FrequencyIndex,
+        "FrequencyBandPeaks": FrequencyBandPeaks,
+        "HeartRateFeature": HeartRateFeature,
+    }
+    if name not in feature_classes:
+        return None
+    return feature_classes[name](**kwargs)

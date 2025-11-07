@@ -33,7 +33,8 @@ class ModelConfig:
     base_dilation: int = 2
     dilation_multiplier: int = 2
     filters_multiplier: int = 2
-    l1reg: float = 9.35e-05
+    n_main_layers: int = 2
+    n_dilated_layers: int = 2
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -102,29 +103,17 @@ class CrossValidationConfig:
     training_sets: Optional[List[str]] = None
     testing_sets: Optional[List[str]] = None
 
-    # Training Parameters
-    epochs: int = 50
-    batch_size: int = 8
-    lr: float = 0.0056
-    weight_decay: float = 0.008377
-    validation_split: float = 0.1
-
     # Paths
     results_base_dir: Optional[Path] = None
     feature_cache_dir: Optional[Path] = None
+    run_extn: Optional[str] = None
 
     # CV-specific parameters
     leave_k_out: Optional[int] = None
     mc_iterations: int = 1
 
-    # Reproducibility and control
-    run_seed: Optional[int] = None
-    run_extn: Optional[str] = None
-    force_retrain: bool = False
-
     # Scoring parameters
     target_sleep_accuracy: float = 0.95
-    focal_alpha: Optional[List[float]] = None
 
     def __post_init__(self):
         """Convert Path fields after initialization."""
@@ -181,3 +170,21 @@ class CrossValidationConfig:
         with open(filepath, "r") as f:
             data = json.load(f)
         return cls.from_dict(data)
+
+
+@dataclass
+class TrainingConfig:
+
+    # Training Parameters
+    epochs: int = 50
+    batch_size: int = 8
+    lr: float = 4.45e-3
+    l1reg: float = 3e-6
+    weight_decay: float = 3e-3
+
+    # Reproducibility and control
+    run_seed: Optional[int] = None
+    force_retrain: bool = False
+
+    focal_alpha: Optional[List[float]] = None
+
