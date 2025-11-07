@@ -201,7 +201,7 @@ class CVOrchestrator:
             print("Extracting features from raw data...")
             print(f"This may take a while. Results will be cached at: {cache_path}")
 
-            io_bundle = proc.prepare_io(
+            io_bundle = proc.prepare_io_standard(
                 self.data_sets, feature_cache_dir=self.cv_config.feature_cache_dir
             )
 

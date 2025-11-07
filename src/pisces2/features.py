@@ -109,11 +109,17 @@ def get_feature_by_name(name: str, **kwargs) -> FrequencyFeature | None:
     """Factory function to get feature extractor by name."""
     feature_classes = {
         "SpectrogramFeature": SpectrogramFeature,
+        "spectrogram": SpectrogramFeature,
         "FrequencySum": FrequencySum,
+        "frequency_sum": FrequencySum,
         "FrequencyBandAverage": FrequencyBandAverage,
+        "frequency_band_average": FrequencyBandAverage,
         "FrequencyIndex": FrequencyIndex,
+        "frequency_index": FrequencyIndex,
         "FrequencyBandPeaks": FrequencyBandPeaks,
+        "frequency_band_peaks": FrequencyBandPeaks,
         "HeartRateFeature": HeartRateFeature,
+        "heart_rate": HeartRateFeature,
     }
     if name not in feature_classes:
         return None
