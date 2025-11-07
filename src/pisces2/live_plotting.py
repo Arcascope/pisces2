@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Dict, List, Optional
 from scipy import stats
 
+import senpy
+
 
 def set_colorblind_friendly_colors():
     """Return colorblind-friendly palette matching paper figures."""
@@ -466,3 +468,83 @@ class LiveCVPlotter:
             fontsize=9,
             verticalalignment="top",
         )
+
+    def _plot_spectrogram_and_predictions(
+            self,
+            test_x,
+            test_y,
+            out_bin,
+            sleep_proba,
+            threshold,
+            out_proba,
+            test_set,
+            test_sub_ids,
+            test_id,
+            output_dir,
+            num_classes,):
+        # make debug plot
+        nrows = 3 if num_classes == 2 else 4
+        fig, ax = plt.subplots(nrows=nrows, figsize=(20, 5), sharex=True)
+        test_x_plot = np.max(test_x, axis=-1)
+        ax[0].imshow(
+            test_x_plot.T,
+            aspect="auto",
+            origin="lower",
+            interpolation="none",
+            resample=False,
+        )
+        ax[0].set_title(f"Spectrogram for {test_set[0]} {test_sub_ids[0]}")
+        ax[1].plot(test_y)
+        ax[1].plot(out_bin)
+        ax[2].plot(sleep_proba, color="blue")
+        # ax[2].set_ylim(0, 1)
+        ax[2].fill_between(
+            np.arange(len(sleep_proba)),
+            sleep_proba,
+            1,
+            where=(sleep_proba >= threshold),
+            color="blue",
+            alpha=0.3,
+            label="predicted sleep",
+            ec="black",
+        )
+        ax[2].fill_between(
+            np.arange(len(sleep_proba)),
+            0,
+            sleep_proba,
+            where=(sleep_proba < threshold),
+            color="yellow",
+            label="predicted wake",
+            ec="orange",
+        )
+        ax[1].set_title(f"PSG for {test_set[0]} {test_sub_ids[0]}")
+        ax[2].set_title(
+            f"Probabilities predicted by LSTM for {test_set[0]} {test_sub_ids[0]}"
+        )
+        if nrows == 4:
+            # plot class probabilities
+            classes = (
+                ["wake", "nrem", "rem"]
+                if num_classes == 3
+                else ["wake", "nrem_light", "nrem_deep", "rem"]
+            )
+            for cls in range(num_classes):
+                fill_low = 0 if cls == 0 else np.sum(out_proba[0][:, :cls], axis=-1)
+                fill_high = fill_low + out_proba[0][:, cls]
+                ax[3].fill_between(
+                    np.arange(len(sleep_proba)),
+                    fill_low,
+                    fill_high,
+                    color=plt.cm.viridis(cls / num_classes),
+                    alpha=0.3,
+                    label=f"predicted {classes[cls]}",
+                    ec="black",
+                )
+            ax[3].legend(loc="upper right")
+            ax[3].set_title(
+                f"Class probabilities predicted by LSTM for {test_set[0]} {test_sub_ids[0]}"
+            )
+        save_path = output_dir / f"{test_id}_predictions.png"
+        fig.tight_layout()
+        fig.savefig(save_path, dpi=300)
+        plt.close(fig)

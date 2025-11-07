@@ -158,8 +158,8 @@ def run_from_json(json_dict: dict):
         kernel_width=params.get("kernel_width", 61),
         base_filters=params.get("base_filters", 4),
         base_dilation=params.get("base_dilation", 2),
-        dilation_multiplier=params.get("dilation_multiplier", 2),
-        filters_multiplier=params.get("filters_multiplier", 2),
+        dilation_multiplier=params.get("dilation_multiplier", 3),
+        filters_multiplier=params.get("filters_multiplier", 3),
         l1reg=params.get("l1reg", 9.35e-05),
     )
 
@@ -252,10 +252,13 @@ def run_from_json(json_dict: dict):
             "kappa",
         ]
         for metric in metrics_to_show:
-            if metric in results_df.columns:
-                mean_val = results_df[metric].mean()
-                std_val = results_df[metric].std()
-                print(f"  {metric}: {mean_val:.4f} ± {std_val:.4f}")
+            try:
+                if metric in results_df.columns:
+                    mean_val = float(results_df[metric].mean())
+                    std_val = float(results_df[metric].std())
+                    print(f"  {metric}: {mean_val:.4f} ± {std_val:.4f}")
+            except Exception as e:
+                print(f"Error with {metric}: {e}")
         print()
 
     return results_df

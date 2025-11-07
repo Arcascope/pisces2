@@ -13,6 +13,7 @@ import pandas as pd
 import keras
 
 from pisces2.configuration import ModelConfig, CrossValidationConfig
+from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
 from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig, MetricSpec
 from pisces2.cross_validation import (
     leave_one_out_with_scorer,
@@ -21,7 +22,7 @@ from pisces2.cross_validation import (
 )
 from pisces2.models import CVModel
 from pisces2.model_io import ModelIOBundle
-from pisces2.data_sets import DataSetObject
+from pisces2.data_sets import DataSetObject, psg_map, psg_to_sleep_wake
 from pisces2.masked_metrics import MaskedMetrics
 from pisces2.utils import get_git_commit_hash
 from sklearn.metrics import cohen_kappa_score
@@ -124,7 +125,7 @@ class CVOrchestrator:
 
         # Define custom metrics
         custom_metrics = [
-            MetricSpec("kappa", cohen_kappa_score),
+            MetricSpec("kappa", MaskedMetrics.masked_kappa),
         ]
 
         self.scorer = CrossValidationScorer(
@@ -181,6 +182,8 @@ class CVOrchestrator:
         print("Creating model instance for preprocessing...")
         model_instance = self.model_factory()
 
+        io_bundle: ModelIOBundle
+
         # Create cache key based on dataset names and model type
         dataset_str = "+".join(sorted([ds.name for ds in self.data_sets]))
         model_name = model_instance.__class__.__name__
@@ -190,20 +193,35 @@ class CVOrchestrator:
         # Check for cached features
         if cache_path.exists() and not self.cv_config.force_retrain:
             print(f"Loading cached features from: {cache_path}")
-            return ModelIOBundle.from_npz(cache_path)
+            io_bundle =ModelIOBundle.from_npz(cache_path)
+        else:
+            print("Extracting features from raw data...")
+            print(f"This may take a while. Results will be cached at: {cache_path}")
 
-        print("Extracting features from raw data...")
-        print(f"This may take a while. Results will be cached at: {cache_path}")
+            io_bundle = model_instance.prepare_io(
+                self.data_sets, feature_cache_dir=self.cv_config.feature_cache_dir
+            )
 
-        io_bundle = model_instance.prepare_io(
-            self.data_sets, feature_cache_dir=self.cv_config.feature_cache_dir
-        )
-
-        # Cache the bundle
-        print(f"Caching features to: {cache_path}")
-        io_bundle.save_npz(cache_path)
+            # Cache the bundle
+            print(f"Caching features to: {cache_path}")
+            io_bundle.save_npz(cache_path)
+        
+        # map y values to the appropriate ones for the CV config
+        io_bundle.y = self._prepare_y(io_bundle.y, self.model_config.num_classes)
 
         return io_bundle
+
+    def _prepare_y(self, psg: np.ndarray, num_classes: int) -> np.ndarray:
+        # create a numpy function to map psg values
+        psg_mapping = {}
+        if num_classes == 2:
+            psg_mapping = PSG_MAPPING_WS
+        elif num_classes == 3:
+            psg_mapping = PSG_MAPPING_WNR
+        elif num_classes == 4:
+            psg_mapping = PSG_MAPPING_WLDR
+        psg_map = np.vectorize(lambda x: psg_mapping.get(x, x))
+        return psg_map(psg)
 
     def _filter_subjects(self, io_bundle: ModelIOBundle):
         """Filter subjects based on training/testing sets and ignore lists."""

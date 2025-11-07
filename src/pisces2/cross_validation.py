@@ -133,6 +133,8 @@ def leave_one_out_with_scorer(
         train_dataset_name = "+".join(train_datasets)
 
         # Evaluate and log using scorer
+        fold_0_padded = str(i).zfill(3)
+        unique_key_suffix = f"LOO_fold_{fold_0_padded}"
         results = scorer.evaluate(
             model=model,
             train_x=X_train,
@@ -142,7 +144,7 @@ def leave_one_out_with_scorer(
             test_set_names=[dataset_name],
             test_ids=[subject_id],
             train_dataset_name=train_dataset_name,
-            unique_key_suffix=f"LOO_fold_{i}",
+            unique_key_suffix=unique_key_suffix,
             verbose=True,
         )
 

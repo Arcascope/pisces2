@@ -567,14 +567,11 @@ class TwoPathSleepModel(keras.Model, CVModel):
             keras.utils.set_random_seed(fit_seed)
         MaskedMetrics.num_classes = self.num_classes
 
-        # compute balanced class weights for focal loss alpha
-        class_totals = np.sum(train_y, axis=0)
-        total_samples = np.sum(class_totals)
-        class_weights = total_samples / (self.num_classes * class_totals)
-        MaskedMetrics.focal_alpha = class_weights.tolist()
-        MaskedMetrics.focal_alpha[
-            0
-        ] *= WAKE_TO_SLEEP_PENALTY  # Increase weight for wake class
+        # set alpha parameter, which controls class importance.
+        # high and low prevalence classes area already accounted for by focal loss.
+        class_weights = [1.0] * self.num_classes
+        class_weights[0] *= WAKE_TO_SLEEP_PENALTY  # Increase weight for wake class
+        MaskedMetrics.focal_alpha = class_weights
 
         # Compile model with masked metrics
         self.compile(
