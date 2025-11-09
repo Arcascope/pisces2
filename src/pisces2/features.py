@@ -90,11 +90,11 @@ class FrequencyBandPeaks(FrequencyFeature):
             (spectrogram_result.frequencies <= self.fmax)
         )[0]
         # Find peak frequency index within the band for each epoch
-        # peak_indices = np.argmax(
-        #     spectrogram_result.spectrogram[:, freq_indices], axis=1
-        # )
-        peak_indices = senpy.find_peaks(spectrogram_result.Sxx[:, freq_indices],
-                         prominence_threshold=0.1)
+        peak_indices = np.argmax(
+            spectrogram_result.Sxx[:, freq_indices], axis=1
+        )
+        # peak_indices = senpy.find_peaks(spectrogram_result.Sxx[:, freq_indices].T,
+        #                  prominence_threshold=0.1)
         # Map back to original frequency indices
         peak_freqs = spectrogram_result.frequencies[freq_indices][peak_indices]
         return peak_freqs

@@ -284,7 +284,7 @@ class CVOrchestrator:
             weight_decay=self.training_config.weight_decay,
             epochs=self.training_config.epochs,
             batch_size=self.training_config.batch_size,
-            callbacks=self._get_callbacks(),
+            callbacks_factory=self._get_callbacks,
             verbose=1,
         )
 

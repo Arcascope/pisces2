@@ -630,7 +630,17 @@ class CrossValidationScorer(CSVLogger):
                 # Ax 3: stack plot of predicted class probabilities
                 class_probs = []
                 class_labels = []
-                for class_idx, class_name in self.class_info.items():
+                def plot_sort_index(class_idx):
+                    num_classes = self.config.num_classes
+                    if class_idx == 0:
+                        return num_classes - 1  # Wake on top
+                    else:
+                        if class_idx == num_classes - 1:
+                            return 0  # REM at bottom
+                        else:
+                            return num_classes - class_idx
+                sorted_classes = sorted(self.class_info.items(), key=lambda x: plot_sort_index(x[0]))
+                for class_idx, class_name in sorted_classes:
                     class_probs.append(y_pred_proba_subj[..., class_idx])
                     class_labels.append(class_name)
                 class_probs = np.array(class_probs)

@@ -63,6 +63,21 @@ def pad_or_truncate(
     else:
         return array
 
+def pad_with_reflection(
+    array: np.ndarray, target_length: int, axis: int = 0
+) -> np.ndarray:
+    current_length = array.shape[axis]
+    if current_length >= target_length:
+        # Truncate the array
+        slices = [slice(None)] * array.ndim
+        slices[axis] = slice(0, target_length)
+        return array[tuple(slices)]
+    else:
+        # Pad the array with reflection
+        pad_width = [(0, 0)] * array.ndim
+        pad_width[axis] = (0, target_length - current_length)
+        return np.pad(array, pad_width, mode="reflect")
+
 #MARK: Keras to TFLite conversion
 def keras_to_tflite(
     model_path: Path,

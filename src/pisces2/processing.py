@@ -4,6 +4,7 @@
 from typing import Callable, List, Optional
 from pathlib import Path
 import numpy as np
+import pandas as pd
 from keras import layers, Model
 from sklearn.pipeline import Pipeline
 
@@ -11,6 +12,8 @@ from sklearn.pipeline import Pipeline
 from pisces2.model_io import ModelIOBundle
 import pisces2.features as pf
 import pisces2.data_sets as pds
+import pisces2.utils as utils
+import pisces2.constants as constants
 import senpy
 
 
@@ -119,6 +122,7 @@ def get_resampled_cache_name(data_set_name: str, subject_id: str) -> str:
 def prepare_io_standard(
     data_sets: List[pds.DataSetObject],
     feature_cache_dir: Optional[Path] = None,
+    plots: bool = True,
 ) -> ModelIOBundle:
     """Prepare spectrograms from raw accelerometer data.
 
@@ -194,24 +198,77 @@ def prepare_io_standard(
             jerk_result = jerk_computer.transform(accel_resampled)
             spectrogram_result = spectrogram_computer.transform(jerk_result)
             features = feature_extractor.transform(spectrogram_result)
+            # std normalize features
+            norm_select = (features[:, 0] < 5)
+            features_mean = np.mean(features[norm_select], axis=0)
+            features_std = np.std(features[norm_select], axis=0)
+            features = (features - features_mean) / (features_std + 1e-6)
             # pad to fixed length
-            features = utils.pad_or_truncate(features, target_length=constants.MAX_INPUT_LEN, pad_value=4.0)
+            features = utils.pad_with_reflection(features, target_length=constants.MAX_INPUT_LEN)
             labels = psg_df_aligned[pds.PSG_COL].to_numpy()
-            labels = utils.pad_or_truncate(labels, target_length=constants.MAX_INPUT_LEN // 2, pad_value=-2)
+            labels = utils.pad_with_reflection(labels, target_length=constants.MAX_INPUT_LEN // 2)
+            set_freq = 32
+            nfft = 1024
+            accel_resampled_df = accel_resampled.to_pandas()
+            accel_resampled_df[pds.TIMESTAMP_COL] = accel_resampled_df['timestamp_us'].astype(np.float64) / 1e6  # convert us to s
+
+            accel_df = pd.DataFrame({
+                pds.TIMESTAMP_COL: accel_resampled_df[pds.TIMESTAMP_COL],
+                pds.X_COL: accel_resampled_df['x'],
+                pds.Y_COL: accel_resampled_df['y'],
+                pds.Z_COL: accel_resampled_df['z'],
+            })
+
+            results: senpy.MotionFeatures = pds.compute_motion_rates(
+                accelerometer_data=accel_df,
+                data_sampling_frequency=fs,
+                nfft=nfft,
+                noverlap=overlap,
+            )
+            pds_features = np.column_stack(
+                (
+                    results.frequency_sum,
+                    results.heart_rate,
+                )
+            )
+            pds_features = utils.pad_with_reflection(pds_features, target_length=constants.MAX_INPUT_LEN)
+            # extraction = pds.extract_motion(
+            #     raw_accelerometer_data=accel_df,
+            #     raw_psg_data=psg_df,
+            #     resampling_frequency=set_freq,
+            #     mask_psg=True,
+            #     acc_g_factor=1.0,
+            #     sleep_class_label=1,
+            #     nfft=nfft,
+            #     # set up 15 second time step between FFT window
+            #     # to nicely align with 30 second PSG epochs
+            #     noverlap=(nfft - 15 * set_freq),
+            #     num_classes=2,
+            # )
 
             # cache
+            USE_PDS = False
             this_io = ModelIOBundle(
                 X=features[None, ...],
                 y=labels[None, ...],
-                time=motion_result.spectrogram.times,
+                time=spectrogram_result.times,
                 datasets=np.array([data_set.name]),
                 subject_ids=np.array([subject_id]),
-            )
+            ) if not USE_PDS else \
+                ModelIOBundle(
+                    X=pds_features[None, ...],
+                    y=labels[None, ...],
+                    time=spectrogram_result.times,
+                    datasets=np.array([data_set.name]),
+                    subject_ids=np.array([subject_id]),
+                )
             if use_caching:
                 this_io.save_npz(single_subject_io_path)
                 print(
                     f"Saved cached features for {data_set.name} subject {subject_id} to {single_subject_io_path}"
                 )
+            if plots:
+                this_io.plot(0, saveto=feature_cache_dir / f"{data_set.name}_subject_{subject_id}_features.png")
             
 
             model_ios.append(this_io)

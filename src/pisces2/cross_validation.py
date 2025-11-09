@@ -17,7 +17,7 @@ def lr_adjust_and_early_stopping_callbacks(
     callbacks = [
         keras.callbacks.EarlyStopping(
             monitor=monitor_metric,
-            patience=30,
+            patience=90,
             restore_best_weights=True,
             verbose=0,
             mode=metric_mode,
@@ -55,7 +55,7 @@ def leave_one_out_with_scorer(
     weight_decay: float = 1e-5,
     epochs: int = 100,
     batch_size: int = 32,
-    callbacks: List[keras.callbacks.Callback] | None = None,
+    callbacks_factory: Callable[[], List[keras.callbacks.Callback]] | None = None,
     verbose: int = 0,
     fit_seed: int | None = None,
 ):
@@ -108,14 +108,15 @@ def leave_one_out_with_scorer(
             print(f"Warning: No training data for {subject_id}, skipping")
             continue
 
-        X_train = X_data[train_idx]
-        y_train = y_data[train_idx]
-        X_test = X_data[test_idx : test_idx + 1]  # Keep batch dimension
-        y_test = y_data[test_idx : test_idx + 1]
+        X_train = X_data.copy()[train_idx]
+        y_train = y_data.copy()[train_idx]
+        X_test = X_data.copy()[test_idx : test_idx + 1]  # Keep batch dimension
+        y_test = y_data.copy()[test_idx : test_idx + 1]
 
         # Create and train model
         print(f"Training on {len(train_idx)} subjects...")
         model = model_factory()
+        callbacks = callbacks_factory() if callbacks_factory is not None else []
         model.train_with_callbacks(
             train_x=X_train,
             train_y=y_train,

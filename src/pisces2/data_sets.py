@@ -463,6 +463,203 @@ def psg_to_sleep_wake(
     )
     return psg_data_copy
 
+def resample_accelerometer_data(
+    acc_raw: pd.DataFrame,
+    every_ms: float,
+    start_timestamp: Optional[float] = None,
+    end_timestamp: Optional[float] = None,
+    timestamp_col: str = TIMESTAMP_COL,
+    x_col: str = X_COL,
+    y_col: str = Y_COL,
+    z_col: str = Z_COL,
+    acc_g_factor: float = 1.0,
+) -> pd.DataFrame:
+    """
+    Resample accelerometer data to a fixed frequency, interpolating missing values.
+    This function assumes the input DataFrame has columns for timestamps, x, y, and z accelerometer data.
+    Timestamps should be in seconds, and the output will also have timestamps in seconds.
+    """
+    x = np.nan_to_num(acc_raw[x_col].values)
+    y = np.nan_to_num(acc_raw[y_col].values)
+    z = np.nan_to_num(acc_raw[z_col].values)
+    t = acc_raw[timestamp_col].values
+
+    if start_timestamp is None:
+        start_timestamp = min(t)
+    if end_timestamp is None:
+        end_timestamp = max(t)
+
+    num_samples = int((end_timestamp - start_timestamp) * 1000 / every_ms)
+    t_new = np.linspace(start_timestamp, end_timestamp, num_samples)
+
+    x = np.interp(t_new, t, x)
+    y = np.interp(t_new, t, y)
+    z = np.interp(t_new, t, z)
+    t = t_new
+
+    return pd.DataFrame(
+        {
+            timestamp_col: t,
+            x_col: x * acc_g_factor,
+            y_col: y * acc_g_factor,
+            z_col: z * acc_g_factor,
+        }
+    )
+
+
+def resample_psg_data(
+    psg_raw: pd.DataFrame,
+    every_ms: int,
+    start_timestamp: Optional[float] = None,
+    end_timestamp: Optional[float] = None,
+    timestamp_col: str = TIMESTAMP_COL,
+) -> pd.DataFrame:
+    """
+    Resample PSG data to a fixed frequency, interpolating missing values.
+    This function assumes the input DataFrame has a column for timestamps and a column for PSG data.
+    Timestamps should be in seconds, and the output will also have timestamps in seconds.
+    """
+    psg = np.nan_to_num(psg_raw[PSG_COL].values)
+    t = psg_raw[timestamp_col].values
+
+    if start_timestamp is None:
+        start_timestamp = min(t)
+    if end_timestamp is None:
+        end_timestamp = max(t)
+
+    num_samples = int((end_timestamp - start_timestamp) * 1000 / every_ms)
+    t_new = np.linspace(start_timestamp, end_timestamp, num_samples)
+
+    psg = np.interp(t_new, t, psg)
+    t = t_new
+
+    return pd.DataFrame(
+        {
+            timestamp_col: t,
+            PSG_COL: psg,
+        }
+    )
+
+
+def calculate_norm(
+    accelerometer_data: pd.DataFrame,
+    x_col: str = X_COL,
+    y_col: str = Y_COL,
+    z_col: str = Z_COL,
+) -> pd.DataFrame:
+    """
+    Calculate the norm of the accelerometer data.
+    """
+    return np.sqrt(
+        accelerometer_data[x_col] ** 2
+        + accelerometer_data[y_col] ** 2
+        + accelerometer_data[z_col] ** 2
+    )
+
+
+def calculate_jerk(
+    accelerometer_data: pd.DataFrame,
+    x_col: str = X_COL,
+    y_col: str = Y_COL,
+    z_col: str = Z_COL,
+) -> pd.DataFrame:
+    """
+    Calculate the jerk of the accelerometer data.
+    Jerk is the derivative of acceleration.
+    """
+    diff_x = accelerometer_data[x_col].diff().fillna(0)
+    diff_y = accelerometer_data[y_col].diff().fillna(0)
+    diff_z = accelerometer_data[z_col].diff().fillna(0)
+    return np.sqrt(diff_x**2 + diff_y**2 + diff_z**2)
+
+
+def calculate_spectrogram(
+    data: np.ndarray,
+    data_sampling_frequency: float,
+    samples_per_segment: int,
+    samples_overlap: int,
+    window: str = "hann",
+    return_onesided: bool = True,
+    mode: str = "magnitude",
+    scaling: str = "density",
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Calculate the spectrogram of the accelerometer data.
+    """
+    f, t, Sxx = signal.spectrogram(
+        data,
+        fs=data_sampling_frequency,
+        nperseg=samples_per_segment,
+        noverlap=samples_overlap,
+        window=window,
+        return_onesided=return_onesided,
+        mode=mode,
+        scaling=scaling,
+    )
+    return f, t, Sxx
+
+
+def rescale_spectrogram(
+    Sxx: np.ndarray,
+    axis=0,
+    epsilon: float = 1e-12,
+) -> np.ndarray:
+    """
+    Rescale the spectrogram
+    """
+    return Sxx / np.maximum(Sxx.max(axis=axis, keepdims=True), epsilon)
+
+
+def find_spectrogram_peaks(
+    power_spectrum: np.ndarray,
+    n_timepoints: int,
+    prominence_threshold: float = 0.2,
+) -> np.ndarray:
+
+    peak_idx = np.zeros(n_timepoints, dtype=int)
+    for i in range(n_timepoints):
+        peaks, _ = signal.find_peaks(
+            power_spectrum[:, i], prominence=prominence_threshold
+        )
+        if len(peaks) > 0:
+            peak_idx[i] = peaks[np.argmax(power_spectrum[:, i][peaks])]
+        else:
+            peak_idx[i] = 0
+    return peak_idx
+
+
+def smooth_spectrogram_peaks(
+    spectrogram_peaks: np.ndarray,
+    sampling_rate: float,
+    max_change_per_sec: float = 10.0,
+    filter_sigma: float = 2.0,
+) -> np.ndarray:
+    """
+    Smooth the spectrogram peaks using a Gaussian filter,
+    then enforce a maximum allowable rate of change per second.
+
+    Parameters:
+        spectrogram_peaks: array of peak values (e.g., heart rate in BPM)
+        max_change_per_sec: maximum allowed delta in BPM per second
+        sampling_rate: frequency at which spectrogram peaks are sampled (Hz)
+        filter_sigma: standard deviation for Gaussian filter
+
+    Returns:
+        np.ndarray: smoothed peak signal
+    """
+    # Smooth using Gaussian filter
+    smoothed = ndimage.gaussian_filter1d(spectrogram_peaks, sigma=filter_sigma)
+
+    # Apply maximum change constraint (clamp derivative)
+    max_delta = max_change_per_sec / sampling_rate
+    constrained = smoothed.copy()
+    for i in range(1, len(smoothed)):
+        delta = constrained[i] - constrained[i - 1]
+        if np.abs(delta) > max_delta:
+            constrained[i] = constrained[i - 1] + np.sign(delta) * max_delta
+    return constrained
+
+
 
 def compute_motion_rates(
     accelerometer_data: pd.DataFrame,
@@ -498,34 +695,34 @@ def compute_motion_rates(
     time_resolution = (
         nfft / data_sampling_frequency if nfft is not None else seconds_per_fft_window
     )
-    try:
-        jerk_times, jerk = spa.compute_jerk(
-            timestamps=accelerometer_data[TIMESTAMP_COL].to_numpy(),
-            x=accelerometer_data[x_col].to_numpy(),
-            y=accelerometer_data[y_col].to_numpy(),
-            z=accelerometer_data[z_col].to_numpy(),
-        )
-        features = spa.compute_motion_features(
-            jerk_signal=jerk,
-            fs=data_sampling_frequency,
-            window_size=samples_per_segment,
-            overlap=samples_overlap,
-            breathing_rate_min_hz=breathing_range[0],
-            breathing_rate_max_hz=breathing_range[1],
-            heart_rate_min_hz=hr_range[0],
-            heart_rate_max_hz=hr_range[1],
-            smooth_br_spectrogram=smooth_BR_spectrogram,
-            smooth_hr_spectrogram=smooth_HR_spectrogram,
-            spectrogram_smoothing_freq=spectrogram_smoothing[0],
-            spectrogram_smoothing_time=spectrogram_smoothing[1],
-            hr_max_change_per_sec=hr_max_change_per_second_smoothing,
-            br_max_change_per_sec=br_max_change_per_second_smoothing,
-            time_resolution=time_resolution,
-        )
-        return features_dict
-    except Exception as e:
-        # print("Error computing motion features with senpy:", e)
-        raise e
+    # try:
+    #     jerk = spa.compute_jerk(
+    #         timestamps=accelerometer_data[TIMESTAMP_COL].to_numpy(),
+    #         x=accelerometer_data[x_col].to_numpy(),
+    #         y=accelerometer_data[y_col].to_numpy(),
+    #         z=accelerometer_data[z_col].to_numpy(),
+    #     )
+    #     features = spa.compute_motion_features(
+    #         jerk_signal=jerk,
+    #         fs=data_sampling_frequency,
+    #         window_size=samples_per_segment,
+    #         overlap=samples_overlap,
+    #         breathing_rate_min_hz=breathing_range[0],
+    #         breathing_rate_max_hz=breathing_range[1],
+    #         heart_rate_min_hz=hr_range[0],
+    #         heart_rate_max_hz=hr_range[1],
+    #         smooth_br_spectrogram=smooth_BR_spectrogram,
+    #         smooth_hr_spectrogram=smooth_HR_spectrogram,
+    #         spectrogram_smoothing_freq=spectrogram_smoothing[0],
+    #         spectrogram_smoothing_time=spectrogram_smoothing[1],
+    #         hr_max_change_per_sec=hr_max_change_per_second_smoothing,
+    #         br_max_change_per_sec=br_max_change_per_second_smoothing,
+    #         time_resolution=time_resolution,
+    #     )
+    #     return features_dict
+    # except Exception as e:
+    #     # print("Error computing motion features with senpy:", e)
+    #     raise e
 
     # without the use of senpy:
     jerk = calculate_jerk(
@@ -589,14 +786,18 @@ def compute_motion_rates(
         max_change_per_sec=br_max_change_per_second_smoothing,
         sampling_rate=1 / time_resolution,
     )
-
     return spa.MotionFeatures(
-        feature_time=t_spec,
-        heart_rate=HR_smooth,
         breathing_rate=BR_smooth,
-        spectrogram=spa.SpectrogramResult,
+        heart_rate=HR_smooth,
+        frequency_sum=freq_sum,
+        breathing_rate_std=None,
+        heart_rate_std=None,
+        spectrogram=spa.SpectrogramResult(
+            frequencies=f_full,
+            times=t_spec,
+            Sxx=p_full,
+        ),
     )
-
 
 def calculate_motion_std(
     HR: np.ndarray,
@@ -773,10 +974,10 @@ def extract_motion(
     features = np.column_stack(
         (
             results["freq_sum"],
-            results["BR_smooth"],
-            std_dict["BR_std"],
             results["HR_smooth"],
-            std_dict["HR_std"],
+            # std_dict["HR_std"],
+            # results["BR_smooth"],
+            # std_dict["BR_std"],
         )
     )
     features = np.nan_to_num(features, nan=0.0)

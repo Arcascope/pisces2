@@ -45,3 +45,21 @@ class ModelIOBundle:
         datasets = np.concatenate([b.datasets for b in bundles], axis=0)
         subject_ids = np.concatenate([b.subject_ids for b in bundles], axis=0)
         return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subject_ids)
+    
+    def plot(self, index: int, saveto: Path):
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(2, 1, figsize=(12, 6), sharex=True)
+        for i in range(self.X.shape[2]):
+            ax[0].plot(self.X[index, :, i], label=f"Feature {i}")
+        ax[0].set_title(f"Features for subject {self.subject_ids[index]}")
+        ax[0].set_xlim(0, self.X.shape[1])
+        ax[0].legend()
+        ax[1].plot(self.y[index, :], label="Labels", color="orange")
+        ax[1].set_xlim(0, self.y.shape[1])
+        ax[1].set_title(f"Labels for subject {self.subject_ids[index]}")
+        ax[1].legend()
+        plt.xlabel("Time")
+        plt.tight_layout()
+        plt.savefig(saveto)
+        plt.close(fig)
