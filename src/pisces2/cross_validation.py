@@ -17,7 +17,7 @@ def lr_adjust_and_early_stopping_callbacks(
     callbacks = [
         keras.callbacks.EarlyStopping(
             monitor=monitor_metric,
-            patience=90,
+            patience=30,
             restore_best_weights=True,
             verbose=0,
             mode=metric_mode,
