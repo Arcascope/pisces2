@@ -364,7 +364,7 @@ Examples:
         help="Create example configuration files and exit",
     )
     parser.add_argument(
-        "--output-dir", type=str, help="Override results base directory"
+        "--output-dir", "-o", type=str, help="Override results base directory"
     )
 
     args = parser.parse_args()

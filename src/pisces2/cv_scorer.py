@@ -73,6 +73,235 @@ class ScorerConfig:
             data = json.load(f)
         return cls(**data)
 
+def debug_plot(
+    subject_id: str,
+    dataset_name: str,
+    num_classes: int,
+    class_info: Dict[int, str],
+    y_true_subj: np.ndarray,
+    y_pred_proba_subj: np.ndarray,
+    test_x: np.ndarray,
+    test_x_idx: int,
+    test_threshold: float,
+    unique_key_suffix: str,
+    output_dir: Path,
+    row_data: Dict[str, float],
+    wake_class: int = 0,
+):
+    """Generate and save debug plots for a single subject.
+    """
+    # ax 0 : predicted sleep probability
+    # ax 1 : predicted sleep wake using test threshold, plotted as boxes of different heights and colors
+    #    - sleep is blue box height 1, spanning x-axis indices where predicted label is sleep
+    #    - wake is orange box height 1.2, spanning x-axis indices where predicted label is wake
+    # ax 2 : true sleep/wake, plotted as boxes of different heights and colors
+    #    - sleep is blue box height 1, spanning x-axis indices where true label is sleep
+    #    - wake is orange box height 1.2, spanning x-axis indices where true label is wake
+    # ax 3: stack plot of predicted class probabilities over time, plotted using .fill_between.
+    #    - each class has a different color
+    #    - wake on top, REM, then NREM/light, then deep on bottom (if applicable)
+    #    - if 2 classes, only wake and sleep, but still use .fill_between.
+    # ax 4: true class labels, plotted as boxes of different heights as above.
+    #    - if 2 classes, this ends up being a duplicate of ax 2, but that's okay.
+    #    - consistent coloring with the stack plot above.
+    #    - if 4 classes:
+    #    --- REM is a box of height 0.33, NREM light is 0.66, deep is 1.0, wake is 1.2
+    #    - if 3 classes:
+    #    --- REM is a box of height 0.5, NREM is 1.0, wake is 1.2
+    # ax 5 and onward: individual feature line plots, indexing test_x[i, :, f]
+    def plot_sort_index(class_name):
+        sort_order_map = {
+            "wake": 5,
+            "sleep": 1,
+            "nrem": 1,
+            "light": 1,
+            "deep": 2,
+            "rem": 4,
+        }
+        return sort_order_map.get(class_name.lower(), 99)
+    def class_color(class_name: str):
+        color_map = {
+            "wake": "orange",  # Wake
+            "sleep": "blue",    # Sleep / NREM / Light
+            "nrem": "blue",   # NREM
+            "deep": "blue",   # Deep
+            "light": "lightblue",   # Light
+            "rem": "purple",  # REM
+        }
+        return color_map.get(class_name.lower(), "gray")
+
+    def class_box_height(idx, classes_in_plot: int = num_classes):
+        # Wake, (Sleep/NREM/Light)
+        height_map = {0: 1.2, 1: 1.0}
+        if classes_in_plot == 4:
+            # Deep, REM
+            height_map |= {2: 0.66, 3: 0.33}
+        elif classes_in_plot == 3:
+            # REM
+            height_map |= {2: 0.5}
+        return height_map.get(idx, 1.0)
+    time_indices = np.arange(len(y_true_subj))
+    sleep_proba = 1 - y_pred_proba_subj[..., wake_class]
+    pred_labels = (sleep_proba >= test_threshold).astype(int)
+    true_labels = np.where(
+        y_true_subj == wake_class, 0, 1
+    )  # binary for plotting
+    n_features = test_x.shape[-1]
+    n_rows = 5 + n_features
+    fig, axes = plt.subplots(n_rows, 1, figsize=(15, 3 * n_rows), sharex=True)
+    # Ax 0: predicted sleep probability
+    axes[0].plot(time_indices, sleep_proba, label="Predicted Sleep Probability")
+    axes[0].axhline(
+        y=test_threshold, color="r", linestyle="--", label=f"Test {100 * row_data['wake_accuracy_test_threshold']:.2f} \%"
+    )
+    axes[0].set_ylabel("Sleep Probability")
+    axes[0].legend()
+
+    # Ax 1: predicted sleep/wake boxes
+    for label_value, label_text in [
+        (1, "Sleep"),
+        (0, "Wake")
+    ]:
+        color = class_color(label_text)
+        height = class_box_height(label_value, 2)
+        indices = np.where(pred_labels == label_value)[0]
+        if len(indices) > 0:
+            # Find gaps to split into contiguous blocks
+            gaps = np.where(np.diff(indices) > 1)[0]
+            blocks = np.split(indices, gaps + 1)
+            
+            # Plot each contiguous block
+            for block_idx, block in enumerate(blocks):
+                # Only add label for first block to avoid duplicates
+                label = label_text if block_idx == 0 else None
+                axes[1].axvspan(
+                    xmin=time_indices[block[0]],
+                    xmax=time_indices[block[-1]],
+                    ymin=0,
+                    ymax=height / 1.5,  # Normalize to ~0.8 for wake, ~0.67 for sleep
+                    color=color,
+                    label=label,
+                    alpha=0.7,
+                )
+    axes[1].set_ylim(0, 1.5)
+    axes[1].set_ylabel("Predicted Sleep/Wake")
+    axes[1].legend()
+
+    # Ax 2: true sleep/wake boxes
+    for label_value, label_text in [
+        (1, "Sleep"),
+        (0, "Wake")
+    ]:
+        color = class_color(label_text)
+        height = class_box_height(label_value, 2)
+        indices = np.where(true_labels == label_value)[0]
+        if len(indices) > 0:
+            gaps = np.where(np.diff(indices) > 1)[0]
+            blocks = np.split(indices, gaps + 1)
+            
+            for block_idx, block in enumerate(blocks):
+                label = label_text if block_idx == 0 else None
+                axes[2].axvspan(
+                    xmin=time_indices[block[0]],
+                    xmax=time_indices[block[-1]],
+                    ymin=0,
+                    ymax=height / 1.5,
+                    color=color,
+                    label=label,
+                    alpha=0.7,
+                )
+    axes[2].set_ylim(0, 1.5)
+    axes[2].set_ylabel("True Sleep/Wake")
+    axes[2].legend()
+
+    # Ax 3: stack plot of predicted class probabilities
+    class_probs = []
+    class_labels = []
+    indexed_items = list(
+        map(
+            lambda item: 
+            (plot_sort_index(item[1]), item[0], item[1]),
+        class_info.items()))
+    indexed_items.sort()
+    for sort_key, class_idx, class_name in indexed_items:
+        class_probs.append(y_pred_proba_subj[..., class_idx])
+        class_labels.append(class_name)
+    
+    class_probs = np.array(class_probs)
+    cumul_proba = np.zeros_like(class_probs[0])
+    for j in range(len(class_labels)):
+        this_label = class_labels[j]
+        this_probs = class_probs[j]
+        axes[3].fill_between(
+            time_indices,
+            cumul_proba,
+            cumul_proba + this_probs,
+            label=this_label,
+            color=class_color(this_label),
+            alpha=0.7,
+        )
+        cumul_proba += this_probs
+    axes[3].set_ylabel("Predicted Class Probabilities")
+    axes[3].legend(loc="upper left")
+
+    # Ax 4: true class labels boxes
+    # Track which classes we've added to legend
+    legend_added = set()
+    
+    for sort_idx, class_idx, class_name in indexed_items:
+        indices = np.where(y_true_subj == class_idx)[0]
+
+        height = class_box_height(class_idx, num_classes)
+        color = class_color(class_name)
+        
+        if len(indices) > 0:
+            gaps = np.where(np.diff(indices) > 1)[0]
+            blocks = np.split(indices, gaps + 1)
+            
+            for block in blocks:
+                # Only add label once per class
+                label = class_name if class_name not in legend_added else None
+                if label:
+                    legend_added.add(class_name)
+                
+                axes[4].axvspan(
+                    xmin=time_indices[block[0]],
+                    xmax=time_indices[block[-1]],
+                    ymin=0,
+                    ymax=height / 1.5,  # Normalize heights
+                    color=color,
+                    label=label,
+                    alpha=0.7,
+                )
+    
+    axes[4].set_ylim(0, 1.5)
+    axes[4].set_ylabel("True Class Labels")
+    axes[4].legend(loc="upper left")
+
+    # Ax 5 and onward: individual feature line plots
+    # could have different time scale for inputs and outputs (15 second inputs, 30 second outputs)
+    features_times = np.linspace(0, time_indices[-1], test_x.shape[1])
+    feature_names = ["Frequency Sum", "Heart Rate", "HR STD", "Breathing Rate", "BR STD"]
+    feature_colors = ["black", "red", "blue", "orange", "purple"]
+    for f in range(n_features):
+        feature_name = feature_names[f] if f < len(feature_names) else f"Feature {f}"
+        axes[5 + f].plot(
+            features_times,
+            test_x[test_x_idx, :, f], 
+            color=feature_colors[f],
+            label=feature_name,
+        )
+        axes[5 + f].set_ylabel(feature_name)
+        axes[5 + f].legend(loc="upper left")
+
+    axes[-1].set_xlim(0, features_times[-1])
+    axes[-1].set_xlabel("Time Index")
+    plt.suptitle(f"Debug Plots for Subject {subject_id} from {dataset_name}")
+    plt.tight_layout(rect=[0, 0.03, 1, 0.95])
+    debug_plot_path = output_dir / "live_figures" / f"{unique_key_suffix}_debug_plot_{subject_id}.png"
+    fig.savefig(debug_plot_path, dpi=250)
+    print(f"Saved debug plot to {debug_plot_path}")
+    plt.close(fig)
 
 class CrossValidationScorer(CSVLogger):
     """CSVLogger subclass for comprehensive cross-validation scoring.
@@ -536,190 +765,20 @@ class CrossValidationScorer(CSVLogger):
             if verbose:
                 print(f"Logged results for {subject_id} from {dataset_name}")
             if make_debug_plots:
-                # ax 0 : predicted sleep probability
-                # ax 1 : predicted sleep wake using test threshold, plotted as boxes of different heights and colors
-                #    - sleep is blue box height 1, spanning x-axis indices where predicted label is sleep
-                #    - wake is orange box height 1.2, spanning x-axis indices where predicted label is wake
-                # ax 2 : true sleep/wake, plotted as boxes of different heights and colors
-                #    - sleep is blue box height 1, spanning x-axis indices where true label is sleep
-                #    - wake is orange box height 1.2, spanning x-axis indices where true label is wake
-                # ax 3: stack plot of predicted class probabilities over time, plotted using .fill_between.
-                #    - each class has a different color
-                #    - wake on top, REM, then NREM/light, then deep on bottom (if applicable)
-                #    - if 2 classes, only wake and sleep, but still use .fill_between.
-                # ax 4: true class labels, plotted as boxes of different heights as above.
-                #    - if 2 classes, this ends up being a duplicate of ax 2, but that's okay.
-                #    - consistent coloring with the stack plot above.
-                #    - if 4 classes:
-                #    --- REM is a box of height 0.33, NREM light is 0.66, deep is 1.0, wake is 1.2
-                #    - if 3 classes:
-                #    --- REM is a box of height 0.5, NREM is 1.0, wake is 1.2
-                # ax 5 and onward: individual feature line plots, indexing test_x[i, :, f]
-                def class_color(idx):
-                    return plt.cm.viridis((self.config.num_classes - idx - 1) / (self.config.num_classes - 1))
-                time_indices = np.arange(len(y_true_subj))
-                sleep_proba = 1 - y_pred_proba_subj[..., self.config.wake_class]
-                pred_labels = (sleep_proba >= test_threshold).astype(int)
-                true_labels = np.where(
-                    y_true_subj == self.config.wake_class, 0, 1
-                )  # binary for plotting
-                n_features = test_x.shape[-1]
-                n_rows = 5 + n_features
-                fig, axes = plt.subplots(n_rows, 1, figsize=(15, 3 * n_rows), sharex=True)
-                # Ax 0: predicted sleep probability
-                axes[0].plot(time_indices, sleep_proba, label="Predicted Sleep Probability")
-                axes[0].axhline(
-                    y=test_threshold, color="r", linestyle="--", label=f"Test {100 * row_data['wake_accuracy_test_threshold']:.2f} \%"
+                debug_plot(
+                    subject_id=subject_id,
+                    dataset_name=dataset_name,
+                    num_classes=self.config.num_classes,
+                    class_info=self.class_info,
+                    y_true_subj=y_true_subj,
+                    y_pred_proba_subj=y_pred_proba_subj,
+                    test_x=test_x,
+                    test_x_idx=i,
+                    test_threshold=test_threshold,
+                    unique_key_suffix=unique_key_suffix,
+                    row_data=row_data,
+                    output_dir=Path(self.filepath).parent,
                 )
-                axes[0].set_ylabel("Sleep Probability")
-                axes[0].legend()
-
-                # Ax 1: predicted sleep/wake boxes
-                for label_value, color, height, label_text in [
-                    (1, class_color(1), 1.0, "Sleep"),
-                    (0, class_color(0), 1.2, "Wake")
-                ]:
-                    indices = np.where(pred_labels == label_value)[0]
-                    if len(indices) > 0:
-                        # Find gaps to split into contiguous blocks
-                        gaps = np.where(np.diff(indices) > 1)[0]
-                        blocks = np.split(indices, gaps + 1)
-                        
-                        # Plot each contiguous block
-                        for block_idx, block in enumerate(blocks):
-                            # Only add label for first block to avoid duplicates
-                            label = label_text if block_idx == 0 else None
-                            axes[1].axvspan(
-                                xmin=time_indices[block[0]],
-                                xmax=time_indices[block[-1]],
-                                ymin=0,
-                                ymax=height / 1.5,  # Normalize to ~0.8 for wake, ~0.67 for sleep
-                                color=color,
-                                label=label,
-                                alpha=0.7,
-                            )
-                axes[1].set_ylim(0, 1.5)
-                axes[1].set_ylabel("Predicted Sleep/Wake")
-                axes[1].legend()
-
-                # Ax 2: true sleep/wake boxes
-                for label_value, color, height, label_text in [
-                    (1, class_color(1), 1.0, "Sleep"),
-                    (0, class_color(0), 1.2, "Wake")
-                ]:
-                    indices = np.where(true_labels == label_value)[0]
-                    if len(indices) > 0:
-                        gaps = np.where(np.diff(indices) > 1)[0]
-                        blocks = np.split(indices, gaps + 1)
-                        
-                        for block_idx, block in enumerate(blocks):
-                            label = label_text if block_idx == 0 else None
-                            axes[2].axvspan(
-                                xmin=time_indices[block[0]],
-                                xmax=time_indices[block[-1]],
-                                ymin=0,
-                                ymax=height / 1.5,
-                                color=color,
-                                label=label,
-                                alpha=0.7,
-                            )
-                axes[2].set_ylim(0, 1.5)
-                axes[2].set_ylabel("True Sleep/Wake")
-                axes[2].legend()
-
-                # Ax 3: stack plot of predicted class probabilities
-                class_probs = []
-                class_labels = []
-                def plot_sort_index(class_idx):
-                    num_classes = self.config.num_classes
-                    if class_idx == 0:
-                        return num_classes - 1  # Wake on top
-                    else:
-                        if class_idx == num_classes - 1:
-                            return 0  # REM at bottom
-                        else:
-                            return num_classes - class_idx
-                sorted_classes = sorted(self.class_info.items(), key=lambda x: plot_sort_index(x[0]))
-                for class_idx, class_name in sorted_classes:
-                    class_probs.append(y_pred_proba_subj[..., class_idx])
-                    class_labels.append(class_name)
-                class_probs = np.array(class_probs)
-                cumul_proba = np.zeros_like(class_probs[0])
-                for j in range(len(class_labels)):
-                    axes[3].fill_between(
-                        time_indices,
-                        cumul_proba,
-                        cumul_proba + class_probs[j],
-                        label=class_labels[j],
-                        color=class_color(j),
-                        alpha=0.7,
-                    )
-                    cumul_proba += class_probs[j]
-                axes[3].set_ylabel("Predicted Class Probabilities")
-                axes[3].legend(loc="upper left")
-
-                # Ax 4: true class labels boxes
-                # Track which classes we've added to legend
-                legend_added = set()
-                
-                for class_idx, class_name in self.class_info.items():
-                    indices = np.where(y_true_subj == class_idx)[0]
-                    
-                    # Determine height based on class and num_classes
-                    if self.config.num_classes == 4:
-                        height_map = {"REM": 0.33, "Light": 0.66, "Deep": 1.0, "Wake": 1.2}
-                    elif self.config.num_classes == 3:
-                        height_map = {"REM": 0.5, "NREM": 1.0, "Wake": 1.2}
-                    else:
-                        height_map = {"Wake": 1.2, "Sleep": 1.0}
-                    
-                    height = height_map.get(class_name, 1.0)
-                    color = class_color(class_idx)
-                    
-                    if len(indices) > 0:
-                        gaps = np.where(np.diff(indices) > 1)[0]
-                        blocks = np.split(indices, gaps + 1)
-                        
-                        for block in blocks:
-                            # Only add label once per class
-                            label = class_name if class_name not in legend_added else None
-                            if label:
-                                legend_added.add(class_name)
-                            
-                            axes[4].axvspan(
-                                xmin=time_indices[block[0]],
-                                xmax=time_indices[block[-1]],
-                                ymin=0,
-                                ymax=height / 1.5,  # Normalize heights
-                                color=color,
-                                label=label,
-                                alpha=0.7,
-                            )
-                
-                axes[4].set_ylim(0, 1.5)
-                axes[4].set_ylabel("True Class Labels")
-                axes[4].legend(loc="upper left")
-
-                # Ax 5 and onward: individual feature line plots
-                # could have different time scale for inputs and outputs (15 second inputs, 30 second outputs)
-                features_times = np.linspace(0, time_indices[-1], test_x.shape[1])
-                feature_names = ["Frequency Sum", "Heart Rate", "HR STD", "Breathing Rate", "BR STD"]
-                for f in range(n_features):
-                    feature_name = feature_names[f] if f < len(feature_names) else f"Feature {f}"
-                    axes[5 + f].plot(
-                        features_times, test_x[i, :, f], label=feature_name
-                    )
-                    axes[5 + f].set_ylabel(feature_name)
-                    axes[5 + f].legend(loc="upper left")
-
-                axes[-1].set_xlim(0, features_times[-1])
-                axes[-1].set_xlabel("Time Index")
-                plt.suptitle(f"Debug Plots for Subject {subject_id} from {dataset_name}")
-                plt.tight_layout(rect=[0, 0.03, 1, 0.95])
-                debug_plot_path = self.output_dir / "live_figures" / f"{unique_key_suffix}_debug_plot_{subject_id}.png"
-                fig.savefig(debug_plot_path, dpi=250)
-                print(f"Saved debug plot to {debug_plot_path}")
-                plt.close(fig)
 
 
             

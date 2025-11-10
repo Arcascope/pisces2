@@ -157,6 +157,7 @@ class ConvBlock(layers.Layer):
 
 @keras.saving.register_keras_serializable()
 class StackedNormedConvBlocks(layers.Layer):
+    MAX_FILTERS = 512
     def __init__(
         self,
         n_layers: int,
@@ -197,6 +198,14 @@ class StackedNormedConvBlocks(layers.Layer):
             self.blocks.append(block)
             filters *= filters_multiplier
             dilation *= dilation_multiplier
+
+            # make integers; allows for non-integer multipliers
+            filters = int(filters)
+            dilation = int(dilation)
+
+            # bound the dilation and filters to reasonable values
+            dilation = min(dilation, 8)
+            filters = min(filters, self.MAX_FILTERS)
 
     def call(self, inputs, training=False):
         x = inputs
