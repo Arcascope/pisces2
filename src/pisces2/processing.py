@@ -276,6 +276,18 @@ def prepare_io_standard(
                 )
             if plots:
                 this_io.plot(0, saveto=feature_cache_dir / f"{data_set.name}_subject_{subject_id}_features.png")
+                import matplotlib.pyplot as plt
+                plt.figure(figsize=(30, 6))
+                plt.imshow(spectrogram_result.Sxx.T, aspect='auto', origin='lower',
+                           extent=[spectrogram_result.times[0], spectrogram_result.times[-1],
+                                   spectrogram_result.frequencies[0], spectrogram_result.frequencies[-1]])
+                # use frequencies as y-axis so it lines up with features
+
+                # plot the heart rate on top of the spectrogram
+                feature_times = np.linspace(spectrogram_result.times[0], spectrogram_result.times[-1], features.shape[0])
+                plt.plot(feature_times, features[:, 1] / 60.0, color="red", label='Heart Rate (Hz)', alpha=0.6)
+                plt.savefig(feature_cache_dir / f"{data_set.name}_subject_{subject_id}_spec.png")
+
             
 
             model_ios.append(this_io)

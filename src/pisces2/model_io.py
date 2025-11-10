@@ -51,7 +51,7 @@ class ModelIOBundle:
 
         fig, ax = plt.subplots(2, 1, figsize=(12, 6), sharex=True)
         for i in range(self.X.shape[2]):
-            ax[0].plot(self.X[index, :, i], label=f"Feature {i}")
+            ax[0].plot(self.X[index, :, i] / np.max(self.X[index, :, i]), label=f"Feature {i}")
         ax[0].set_title(f"Features for subject {self.subject_ids[index]}")
         ax[0].set_xlim(0, self.X.shape[1])
         ax[0].legend()

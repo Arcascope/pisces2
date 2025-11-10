@@ -93,13 +93,16 @@ class FrequencyBandPeaks(FrequencyFeature):
         # peak_indices = np.argmax(
         #     spectrogram_result.Sxx[:, freq_indices], axis=1
         # )
+        spectrogram_result.Sxx = 10 * np.log10(spectrogram_result.Sxx + 1e-10)
         peak_freqs = spectrogram_result.find_peaks(
             prominence_threshold=0.1,
             freq_min=self.fmin,
             freq_max=self.fmax
         )
-        smooth_peak_freqs = peak_freqs #senpy.gaussian_filter_1d(peak_freqs, sigma=3.0)
+
+        smooth_peak_freqs = senpy.gaussian_filter_1d(peak_freqs, sigma=2.0)
         return smooth_peak_freqs
+        # return peak_freqs
 
 class HeartRateFeature(FrequencyBandPeaks):
     """Extract heart rate feature from spectrogram."""
