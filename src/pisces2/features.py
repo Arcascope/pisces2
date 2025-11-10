@@ -5,7 +5,7 @@ import numpy as np
 
 import senpy
 
-SPECTROGRAM_CALLABLE = Callable[[senpy.SpectrogramResult], np.ndarray]
+SpectrogramCallable = Callable[[senpy.SpectrogramResult], np.ndarray]
 
 class FrequencyFeature:
     """Each case specifies an operation to be performed on a spectrogram. They assume the spectrogram is in shape (n_epochs, n_frequencies). This is the format returned by senpy.compute_spectrogram.
@@ -16,7 +16,7 @@ class FrequencyFeature:
     
 class FrequencyCallable(FrequencyFeature):
     """Apply a custom callable to the spectrogram."""
-    def __init__(self, func: SPECTROGRAM_CALLABLE):
+    def __init__(self, func: SpectrogramCallable):
         self.func = func
 
     def compute(self,
@@ -84,20 +84,22 @@ class FrequencyBandPeaks(FrequencyFeature):
 
     def compute(self,
                 spectrogram_result: senpy.SpectrogramResult) -> np.ndarray:
-        # Find indices corresponding to fmin and fmax
+        # # Find indices corresponding to fmin and fmax
         freq_indices = np.where(
             (spectrogram_result.frequencies >= self.fmin) &
             (spectrogram_result.frequencies <= self.fmax)
         )[0]
-        # Find peak frequency index within the band for each epoch
-        peak_indices = np.argmax(
-            spectrogram_result.Sxx[:, freq_indices], axis=1
+        # # Find peak frequency index within the band for each epoch
+        # peak_indices = np.argmax(
+        #     spectrogram_result.Sxx[:, freq_indices], axis=1
+        # )
+        peak_freqs = spectrogram_result.find_peaks(
+            prominence_threshold=0.1,
+            freq_min=self.fmin,
+            freq_max=self.fmax
         )
-        # peak_indices = senpy.find_peaks(spectrogram_result.Sxx[:, freq_indices].T,
-        #                  prominence_threshold=0.1)
-        # Map back to original frequency indices
-        peak_freqs = spectrogram_result.frequencies[freq_indices][peak_indices]
-        return peak_freqs
+        smooth_peak_freqs = peak_freqs #senpy.gaussian_filter_1d(peak_freqs, sigma=3.0)
+        return smooth_peak_freqs
 
 class HeartRateFeature(FrequencyBandPeaks):
     """Extract heart rate feature from spectrogram."""

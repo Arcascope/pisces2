@@ -308,7 +308,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
 
         self.final_block = ConvBlock(
             filters=self.num_classes,
-            kernel_size=5,
+            kernel_size=self.kernel_width,
             regularizer=self._regularizer,
             name="final_block",
             channels_in=False,

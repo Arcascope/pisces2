@@ -88,7 +88,7 @@ class ComputeSpectrogram(ProcessingStep):
 class GetFeatures(ProcessingStep):
     def __init__(
         self,
-        features: list[str | pf.SPECTROGRAM_CALLABLE],
+        features: list[str | pf.SpectrogramCallable],
     ):
         feature_fns: list[pf.FrequencyFeature] = []
         for feat in features:
@@ -177,9 +177,11 @@ def prepare_io_standard(
                 psg_df = pds.psg_map(
                     psg_df, mapping_dict=pds.PSG_MAPPING_NO_N4
                 )
+            # MARK: align and mask
             accel_df_aligned, psg_df_aligned = pds.align_trim(accel_df, psg_df)
             psg_df = pds.mask_data(accel_df_aligned, psg_df_aligned)
 
+            # MARK: resample + jerk + spectrogram + features
             resampler = Resampling(target_hz=fs)
             jerk_computer = ComputeJerk()
             spectrogram_computer = ComputeSpectrogram(
@@ -198,40 +200,44 @@ def prepare_io_standard(
             jerk_result = jerk_computer.transform(accel_resampled)
             spectrogram_result = spectrogram_computer.transform(jerk_result)
             features = feature_extractor.transform(spectrogram_result)
+            labels = psg_df_aligned[pds.PSG_COL].to_numpy()
+
+
             # std normalize features
-            norm_select = (features[:, 0] < 5)
+            unmasked_y = labels >= 0
+            features_unmasked = np.repeat(unmasked_y, 2)[:len(features)]
+            norm_select = (features[:, 0] < 5) & features_unmasked
             features_mean = np.mean(features[norm_select], axis=0)
             features_std = np.std(features[norm_select], axis=0)
             features = (features - features_mean) / (features_std + 1e-6)
             # pad to fixed length
             features = utils.pad_with_reflection(features, target_length=constants.MAX_INPUT_LEN)
-            labels = psg_df_aligned[pds.PSG_COL].to_numpy()
             labels = utils.pad_with_reflection(labels, target_length=constants.MAX_INPUT_LEN // 2)
-            set_freq = 32
-            nfft = 1024
-            accel_resampled_df = accel_resampled.to_pandas()
-            accel_resampled_df[pds.TIMESTAMP_COL] = accel_resampled_df['timestamp_us'].astype(np.float64) / 1e6  # convert us to s
+            # set_freq = 32
+            # nfft = 1024
+            # accel_resampled_df = accel_resampled.to_pandas()
+            # accel_resampled_df[pds.TIMESTAMP_COL] = accel_resampled_df['timestamp_us'].astype(np.float64) / 1e6  # convert us to s
 
-            accel_df = pd.DataFrame({
-                pds.TIMESTAMP_COL: accel_resampled_df[pds.TIMESTAMP_COL],
-                pds.X_COL: accel_resampled_df['x'],
-                pds.Y_COL: accel_resampled_df['y'],
-                pds.Z_COL: accel_resampled_df['z'],
-            })
+            # accel_df = pd.DataFrame({
+            #     pds.TIMESTAMP_COL: accel_resampled_df[pds.TIMESTAMP_COL],
+            #     pds.X_COL: accel_resampled_df['x'],
+            #     pds.Y_COL: accel_resampled_df['y'],
+            #     pds.Z_COL: accel_resampled_df['z'],
+            # })
 
-            results: senpy.MotionFeatures = pds.compute_motion_rates(
-                accelerometer_data=accel_df,
-                data_sampling_frequency=fs,
-                nfft=nfft,
-                noverlap=overlap,
-            )
-            pds_features = np.column_stack(
-                (
-                    results.frequency_sum,
-                    results.heart_rate,
-                )
-            )
-            pds_features = utils.pad_with_reflection(pds_features, target_length=constants.MAX_INPUT_LEN)
+            # results: senpy.MotionFeatures = pds.compute_motion_rates(
+            #     accelerometer_data=accel_df,
+            #     data_sampling_frequency=fs,
+            #     nfft=nfft,
+            #     noverlap=overlap,
+            # )
+            # pds_features = np.column_stack(
+            #     (
+            #         results.frequency_sum,
+            #         results.heart_rate,
+            #     )
+            # )
+            # pds_features = utils.pad_with_reflection(pds_features, target_length=constants.MAX_INPUT_LEN)
             # extraction = pds.extract_motion(
             #     raw_accelerometer_data=accel_df,
             #     raw_psg_data=psg_df,
@@ -254,14 +260,15 @@ def prepare_io_standard(
                 time=spectrogram_result.times,
                 datasets=np.array([data_set.name]),
                 subject_ids=np.array([subject_id]),
-            ) if not USE_PDS else \
-                ModelIOBundle(
-                    X=pds_features[None, ...],
-                    y=labels[None, ...],
-                    time=spectrogram_result.times,
-                    datasets=np.array([data_set.name]),
-                    subject_ids=np.array([subject_id]),
-                )
+            )
+            # if not USE_PDS else \
+            #     ModelIOBundle(
+            #         X=pds_features[None, ...],
+            #         y=labels[None, ...],
+            #         time=spectrogram_result.times,
+            #         datasets=np.array([data_set.name]),
+            #         subject_ids=np.array([subject_id]),
+            #     )
             if use_caching:
                 this_io.save_npz(single_subject_io_path)
                 print(
