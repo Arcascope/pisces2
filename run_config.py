@@ -38,7 +38,7 @@ from pisces2.live_plotting import LiveCVPlotter
 # Configuration
 # =============================================================================
 
-PISCES_DIR = Path(__file__).parent.parent
+PISCES_DIR = Path(__file__).parent
 RESULTS_BASE_DIR = PISCES_DIR / "modular_cv_results"
 
 dataset_configs = [
@@ -98,8 +98,9 @@ def load_datasets(dataset_names: List[str]) -> List[DataSetObject]:
     return datasets
 
 
-def create_model_factory(model_config: ModelConfig,
-                         training_config: TrainingConfig) -> Callable[[], TwoPathSleepModel]:
+def create_model_factory(
+    model_config: ModelConfig, training_config: TrainingConfig
+) -> Callable[[], TwoPathSleepModel]:
     """Create a factory function that builds fresh model instances."""
 
     def factory():
@@ -150,7 +151,7 @@ def run_from_json(json_dict: dict):
         cv_config = CrossValidationConfig(**cfg_json)
     if (cfg_json := json_dict.get("training_config")) is not None:
         training_config = TrainingConfig(**cfg_json)
-    
+
     if cv_config.run_extn is None:
         cv_config.run_extn = f"CV_{num_classes}_classes_{run_time_str}"
     cv_config.results_base_dir = RESULTS_BASE_DIR
@@ -179,8 +180,7 @@ def run_from_json(json_dict: dict):
     print()
 
     # Create model factory
-    model_factory = create_model_factory(model_config,
-                                         training_config)
+    model_factory = create_model_factory(model_config, training_config)
 
     # Create orchestrator
     print("Initializing cross-validation orchestrator...")
@@ -298,8 +298,7 @@ def create_example_configs():
             "batch_size": 16,
             "lr": 4.45e-3,
             "weight_decay": 3e-3,
-        }
-
+        },
     }
 
     # Example 0: LOO on healthy only
@@ -312,12 +311,10 @@ def create_example_configs():
     config_lr["model_config"]["n_main_layers"] = 0
     config_lr["model_config"]["n_dilated_layers"] = 0
 
-
     # Example 1: Simple LOO on healthy + clinical (2-class)
     config_1 = deepcopy(config_base)
     config_1["cv_config"]["training_sets"] = ["walch_et_al", "hf_cleaned"]
     config_1["cv_config"]["testing_sets"] = ["walch_et_al", "hf_cleaned"]
-
 
     # Save examples
     configs = [
@@ -374,9 +371,7 @@ Examples:
         create_example_configs()
         print("\nExample configurations created in example_configs/")
         print("\nRun with:")
-        print(
-            "  python run_config.py --json example_configs/....json"
-        )
+        print("  python run_config.py --json example_configs/....json")
         exit(0)
 
     if not args.json:

@@ -463,6 +463,7 @@ def psg_to_sleep_wake(
     )
     return psg_data_copy
 
+
 def resample_accelerometer_data(
     acc_raw: pd.DataFrame,
     every_ms: float,
@@ -649,6 +650,7 @@ def smooth_spectrogram_peaks(
     """
     # Smooth using Gaussian filter
     smoothed = ndimage.gaussian_filter1d(spectrogram_peaks, sigma=filter_sigma)
+    # smoothed = spectrogram_peaks.copy()
 
     # Apply maximum change constraint (clamp derivative)
     max_delta = max_change_per_sec / sampling_rate
@@ -658,7 +660,6 @@ def smooth_spectrogram_peaks(
         if np.abs(delta) > max_delta:
             constrained[i] = constrained[i - 1] + np.sign(delta) * max_delta
     return constrained
-
 
 
 def compute_motion_rates(
@@ -798,6 +799,7 @@ def compute_motion_rates(
             Sxx=p_full,
         ),
     )
+
 
 def calculate_motion_std(
     HR: np.ndarray,

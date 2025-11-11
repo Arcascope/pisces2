@@ -1,16 +1,6 @@
 {
   "num_classes": 3,
   "enable_plotting": true,
-  "preprocessing_config": {
-    "steps": [
-      {
-        "resample": 32.0
-      },
-      {
-        "jerk": {}
-      }
-    ]
-  },
   "model_config": {
     "base_dilation": 2,
     "base_filters": 4,

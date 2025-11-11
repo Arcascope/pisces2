@@ -6,11 +6,12 @@
     "base_filters": 4,
     "dilation_multiplier": 3,
     "filters_multiplier": 3,
-    "kernel_width": 31
+    "kernel_width": 31,
+    "n_main_layers": 3,
+    "n_dilated_layers": 3
   },
   "cv_config": {
     "training_sets": [
-      "walch_et_al",
       "hf_cleaned"
     ],
     "testing_sets": [

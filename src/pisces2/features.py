@@ -3,9 +3,53 @@ from enum import Enum, auto
 
 import numpy as np
 
+import pisces2.data_sets as pds
 import senpy
 
 SpectrogramCallable = Callable[[senpy.SpectrogramResult], np.ndarray]
+
+
+def plot_peaks(
+    sxx_plot,
+    freqs,
+    peaks,
+    max_peak_indices,
+    all_peak_indices,
+    n_peaks,
+    tag: str,
+):
+    import matplotlib.pyplot as plt
+    import os
+
+    print(all_peak_indices.shape)
+    for i in range(sxx_plot.shape[0]):
+        plt.figure(figsize=(15, 8))
+        plt.plot(freqs, sxx_plot[i])
+        n_i_peaks = n_peaks[i]
+        # print("n_i_peaks:", n_i_peaks)
+        i_peaks = all_peak_indices[i, :n_i_peaks]
+        max_i = max_peak_indices[i]
+        reported_peak = peaks[i]
+        reported_peak_index = np.searchsorted(freqs, reported_peak)
+
+        # Plot all peaks found
+        plt.scatter(freqs[i_peaks], sxx_plot[i, i_peaks])
+
+        # Plot max peak found
+        plt.scatter([freqs[max_i]], [sxx_plot[i, max_i]], marker="x", c="red")
+
+        plt.scatter(
+            [reported_peak],
+            [sxx_plot[i, reported_peak_index]],
+            marker="*",
+            c="black",
+            s=65,
+        )
+        plt.title(f"Epoch {i} Spectrogram Slice with Peaks")
+        plt.xlabel("Frequency (Hz)")
+        os.makedirs("debug_peaks", exist_ok=True)
+        plt.savefig(f"debug_peaks/{tag}_epoch_{i}_peaks.png")
+        plt.close()
 
 
 class FrequencyFeature:
@@ -87,10 +131,9 @@ class FrequencyBandPeaks(FrequencyFeature):
 
     def compute(self, spectrogram_result: senpy.SpectrogramResult) -> np.ndarray:
         # # Find indices corresponding to fmin and fmax
-        freq_indices = np.where(
-            (spectrogram_result.frequencies >= self.fmin)
-            & (spectrogram_result.frequencies <= self.fmax)
-        )[0]
+        freq_select = (spectrogram_result.frequencies >= self.fmin) & (
+            spectrogram_result.frequencies <= self.fmax
+        )
         # # Find peak frequency index within the band for each epoch
         # peak_indices = np.argmax(
         #     spectrogram_result.Sxx[:, freq_indices], axis=1
@@ -101,17 +144,48 @@ class FrequencyBandPeaks(FrequencyFeature):
         )
 
         from scipy import signal
+        import matplotlib.pyplot as plt
+        import os
+        import time
 
-        sxx_max = np.max(spectrogram_result.Sxx[:, freq_indices], axis=1)
-        sxx_min = np.min(spectrogram_result.Sxx[:, freq_indices], axis=1)
-        sxx_range = sxx_max - sxx_min + 1e-10
-        peak_idx = signal.find_peaks(
-            spectrogram_result.Sxx[:, freq_indices], prominence=0.1 * sxx_range
-        )[0]
+        sxx_search = spectrogram_result.Sxx[:, freq_select]
+        sxx_max = np.max(sxx_search, axis=1, keepdims=True)
+        # sxx_min = np.min(spectrogram_result.Sxx[:, freq_select], axis=1)
+        sxx_search /= sxx_max
+        sxx_min = np.min(sxx_search)
+        sxx_range = 1.0 - sxx_min + 1e-10
+        freq_search = spectrogram_result.frequencies[freq_select]
+        n_times = sxx_search.shape[0]
+        peaks = np.zeros(n_times)
+        max_peak_indices = np.zeros(n_times, dtype=int)
+        all_peak_indices = np.zeros_like(sxx_search, dtype=int)
+        n_peaks = np.zeros(n_times, dtype=int)
+        compute_time = time.time()
 
-        smooth_peak_freqs = senpy.gaussian_filter_1d(peak_freqs, sigma=2.0)
-        return smooth_peak_freqs
-        # return peak_freqs
+        for i in range(sxx_search.shape[0]):
+            slice_peak_idx, _ = signal.find_peaks(
+                sxx_search[i], prominence=0.1 * sxx_range
+            )
+
+            if slice_peak_idx.size > 0:
+                peak_heights = sxx_search[i][slice_peak_idx]
+                peak_max = np.argmax(peak_heights)
+                max_peak_index = slice_peak_idx[peak_max]
+                max_peak_indices[i] = max_peak_index
+                peaks[i] = freq_search[max_peak_index]
+                n_peaks_i = len(slice_peak_idx)
+                all_peak_indices[i, :n_peaks_i] = slice_peak_idx
+                n_peaks[i] = n_peaks_i
+
+        spec_dt = spectrogram_result.time_resolution
+        peaks = pds.smooth_spectrogram_peaks(
+            peaks, sampling_rate=spec_dt, max_change_per_sec=15.0
+        )
+        peaks *= 60.0
+
+        # smooth_peak_freqs = senpy.gaussian_filter_1d(peak_freqs, sigma=2.0)
+        # return smooth_peak_freqs
+        return peaks
 
 
 class HeartRateFeature(FrequencyBandPeaks):

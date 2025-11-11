@@ -354,7 +354,14 @@ class LiveCVPlotter:
 
         dataset_col = "test_dataset" if "test_dataset" in df.columns else "dataset"
 
-        sns.boxenplot(data=df, x=dataset_col, y=y_col, palette=self.palette, ax=ax)
+        sns.boxenplot(
+            data=df,
+            x=dataset_col,
+            y=y_col,
+            hue="train_dataset" if "train_dataset" in df.columns else None,
+            palette=self.palette,
+            ax=ax,
+        )
         ax.set_ylabel("Wake Accuracy", fontweight="bold")
         ax.set_xlabel("")
         ax.set_ylim(0, 1.05)
@@ -373,7 +380,14 @@ class LiveCVPlotter:
 
         dataset_col = "test_dataset" if "test_dataset" in df.columns else "dataset"
 
-        sns.boxenplot(data=df, x=dataset_col, y=y_col, palette=self.palette, ax=ax)
+        sns.boxenplot(
+            data=df,
+            x=dataset_col,
+            y=y_col,
+            hue="train_dataset" if "train_dataset" in df.columns else None,
+            palette=self.palette,
+            ax=ax,
+        )
         ax.set_ylabel("Sleep Accuracy", fontweight="bold")
         ax.set_xlabel("")
         ax.set_ylim(0, 1.05)
@@ -470,18 +484,19 @@ class LiveCVPlotter:
         )
 
     def _plot_spectrogram_and_predictions(
-            self,
-            test_x,
-            test_y,
-            out_bin,
-            sleep_proba,
-            threshold,
-            out_proba,
-            test_set,
-            test_sub_ids,
-            test_id,
-            output_dir,
-            num_classes,):
+        self,
+        test_x,
+        test_y,
+        out_bin,
+        sleep_proba,
+        threshold,
+        out_proba,
+        test_set,
+        test_sub_ids,
+        test_id,
+        output_dir,
+        num_classes,
+    ):
         # make debug plot
         nrows = 3 if num_classes == 2 else 4
         fig, ax = plt.subplots(nrows=nrows, figsize=(20, 5), sharex=True)

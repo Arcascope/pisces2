@@ -214,44 +214,6 @@ def prepare_io_standard(
             labels = utils.pad_with_reflection(
                 labels, target_length=constants.MAX_INPUT_LEN // 2
             )
-            # set_freq = 32
-            # nfft = 1024
-            # accel_resampled_df = accel_resampled.to_pandas()
-            # accel_resampled_df[pds.TIMESTAMP_COL] = accel_resampled_df['timestamp_us'].astype(np.float64) / 1e6  # convert us to s
-
-            # accel_df = pd.DataFrame({
-            #     pds.TIMESTAMP_COL: accel_resampled_df[pds.TIMESTAMP_COL],
-            #     pds.X_COL: accel_resampled_df['x'],
-            #     pds.Y_COL: accel_resampled_df['y'],
-            #     pds.Z_COL: accel_resampled_df['z'],
-            # })
-
-            # results: senpy.MotionFeatures = pds.compute_motion_rates(
-            #     accelerometer_data=accel_df,
-            #     data_sampling_frequency=fs,
-            #     nfft=nfft,
-            #     noverlap=overlap,
-            # )
-            # pds_features = np.column_stack(
-            #     (
-            #         results.frequency_sum,
-            #         results.heart_rate,
-            #     )
-            # )
-            # pds_features = utils.pad_with_reflection(pds_features, target_length=constants.MAX_INPUT_LEN)
-            # extraction = pds.extract_motion(
-            #     raw_accelerometer_data=accel_df,
-            #     raw_psg_data=psg_df,
-            #     resampling_frequency=set_freq,
-            #     mask_psg=True,
-            #     acc_g_factor=1.0,
-            #     sleep_class_label=1,
-            #     nfft=nfft,
-            #     # set up 15 second time step between FFT window
-            #     # to nicely align with 30 second PSG epochs
-            #     noverlap=(nfft - 15 * set_freq),
-            #     num_classes=2,
-            # )
 
             # cache
             USE_PDS = False
@@ -323,6 +285,7 @@ def prepare_io_standard(
                 plt.savefig(
                     feature_cache_dir / f"{data_set.name}_subject_{subject_id}_spec.png"
                 )
+                plt.close()
 
             model_ios.append(this_io)
     combined_ios = ModelIOBundle.combine(model_ios)
