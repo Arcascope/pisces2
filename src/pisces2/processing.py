@@ -1,5 +1,4 @@
-"""Provides a set of preprocessing functions for use with models defined here. Users can combine these to form (pre)processing pipelines of their own design.
-"""
+"""Provides a set of preprocessing functions for use with models defined here. Users can combine these to form (pre)processing pipelines of their own design."""
 
 from typing import Callable, List, Optional
 from pathlib import Path
@@ -98,7 +97,7 @@ class GetFeatures(ProcessingStep):
             else:
                 fn = feat
             feature_fns.append(fn)
-            
+
         self.feature_fns = feature_fns
 
     def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> "FeatureExtraction":
@@ -109,6 +108,7 @@ class GetFeatures(ProcessingStep):
         features_stacked = np.stack(features, axis=-1)
         return features_stacked
 
+
 def get_features_cache_name(data_set_name: str, subject_id: str | None) -> str:
     base_name = f"{data_set_name}"
     if subject_id is not None:
@@ -116,8 +116,10 @@ def get_features_cache_name(data_set_name: str, subject_id: str | None) -> str:
 
     return f"{base_name}_features.npz"
 
+
 def get_resampled_cache_name(data_set_name: str, subject_id: str) -> str:
     return f"{data_set_name}_subject_{subject_id}_resampled.npz"
+
 
 def prepare_io_standard(
     data_sets: List[pds.DataSetObject],
@@ -149,12 +151,11 @@ def prepare_io_standard(
     for data_set in data_sets:
         for subject_id in data_set.ids:
             single_subject_io_path = (
-                feature_cache_dir
-                / get_features_cache_name(data_set.name, subject_id)
+                feature_cache_dir / get_features_cache_name(data_set.name, subject_id)
                 if use_caching
                 else None
             )
-            if (use_caching and single_subject_io_path.exists()):
+            if use_caching and single_subject_io_path.exists():
                 print(
                     f"Loading cached features for {data_set.name} subject {subject_id} from {single_subject_io_path}"
                 )
@@ -170,13 +171,9 @@ def prepare_io_standard(
             # Handle dataset-specific preprocessing
             # TODO: there should be a data set config for this
             if "dreamt" in data_set.name:
-                psg_df = pds.psg_map(
-                    psg_df, mapping_dict=pds.PSG_MAPPING_DREAMT
-                )
+                psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_DREAMT)
             if "hf" in data_set.name:
-                psg_df = pds.psg_map(
-                    psg_df, mapping_dict=pds.PSG_MAPPING_NO_N4
-                )
+                psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_NO_N4)
             # MARK: align and mask
             accel_df_aligned, psg_df_aligned = pds.align_trim(accel_df, psg_df)
             psg_df = pds.mask_data(accel_df_aligned, psg_df_aligned)
@@ -202,17 +199,21 @@ def prepare_io_standard(
             features = feature_extractor.transform(spectrogram_result)
             labels = psg_df_aligned[pds.PSG_COL].to_numpy()
 
-
             # std normalize features
             unmasked_y = labels >= 0
-            features_unmasked = np.repeat(unmasked_y, 2)[:len(features)]
+            features_unmasked = np.repeat(unmasked_y, 2)[: len(features)]
             norm_select = (features[:, 0] < 5) & features_unmasked
+            heart_rate_unnormed = features[:, 1]
             features_mean = np.mean(features[norm_select], axis=0)
             features_std = np.std(features[norm_select], axis=0)
             features = (features - features_mean) / (features_std + 1e-6)
             # pad to fixed length
-            features = utils.pad_with_reflection(features, target_length=constants.MAX_INPUT_LEN)
-            labels = utils.pad_with_reflection(labels, target_length=constants.MAX_INPUT_LEN // 2)
+            features = utils.pad_with_reflection(
+                features, target_length=constants.MAX_INPUT_LEN
+            )
+            labels = utils.pad_with_reflection(
+                labels, target_length=constants.MAX_INPUT_LEN // 2
+            )
             # set_freq = 32
             # nfft = 1024
             # accel_resampled_df = accel_resampled.to_pandas()
@@ -275,32 +276,65 @@ def prepare_io_standard(
                     f"Saved cached features for {data_set.name} subject {subject_id} to {single_subject_io_path}"
                 )
             if plots:
-                this_io.plot(0, saveto=feature_cache_dir / f"{data_set.name}_subject_{subject_id}_features.png")
+                this_io.plot(
+                    0,
+                    saveto=feature_cache_dir
+                    / f"{data_set.name}_subject_{subject_id}_features.png",
+                )
                 import matplotlib.pyplot as plt
+
+                hr_min = 0.5
+                hr_max = 2.0
+                freq_mask = (spectrogram_result.frequencies >= hr_min) & (
+                    spectrogram_result.frequencies <= hr_max
+                )
+                freq_plot = spectrogram_result.frequencies[freq_mask]
+                sxx_plot = spectrogram_result.Sxx[:, freq_mask]
+
                 plt.figure(figsize=(30, 6))
-                plt.imshow(spectrogram_result.Sxx.T, aspect='auto', origin='lower',
-                           extent=[spectrogram_result.times[0], spectrogram_result.times[-1],
-                                   spectrogram_result.frequencies[0], spectrogram_result.frequencies[-1]])
+                plt.imshow(
+                    10 * np.log10(sxx_plot.T + 1e-10),
+                    aspect="auto",
+                    origin="lower",
+                    extent=[
+                        spectrogram_result.times[0],
+                        spectrogram_result.times[-1],
+                        freq_plot[0],
+                        freq_plot[-1],
+                    ],
+                )
                 # use frequencies as y-axis so it lines up with features
 
                 # plot the heart rate on top of the spectrogram
-                feature_times = np.linspace(spectrogram_result.times[0], spectrogram_result.times[-1], features.shape[0])
-                plt.plot(feature_times, features[:, 1] / 60.0, color="red", label='Heart Rate (Hz)', alpha=0.6)
-                plt.savefig(feature_cache_dir / f"{data_set.name}_subject_{subject_id}_spec.png")
-
-            
+                feature_times = np.linspace(
+                    spectrogram_result.times[0],
+                    spectrogram_result.times[-1],
+                    features.shape[0],
+                )
+                plt.plot(
+                    feature_times,
+                    utils.pad_with_reflection(
+                        heart_rate_unnormed / 60.0, target_length=len(feature_times)
+                    ),
+                    color="red",
+                    label="Heart Rate (Hz)",
+                    alpha=0.6,
+                )
+                plt.savefig(
+                    feature_cache_dir / f"{data_set.name}_subject_{subject_id}_spec.png"
+                )
 
             model_ios.append(this_io)
     combined_ios = ModelIOBundle.combine(model_ios)
     if feature_cache_dir is not None:
         feature_cache_dir.mkdir(parents=True, exist_ok=True)
-        cache_path = feature_cache_dir / get_features_cache_name(data_set.name, subject_id)
+        cache_path = feature_cache_dir / get_features_cache_name(
+            data_set.name, subject_id
+        )
         combined_ios.save_npz(cache_path)
 
         print(f"Saved cached features to {cache_path}")
     return combined_ios
-
-
 
 
 def prepare_io(
@@ -337,7 +371,7 @@ def prepare_io(
                 if use_caching
                 else None
             )
-            if (use_caching and single_subject_io_path.exists()):
+            if use_caching and single_subject_io_path.exists():
                 print(
                     f"Loading cached features for {data_set.name} subject {subject_id} from {single_subject_io_path}"
                 )
@@ -353,13 +387,9 @@ def prepare_io(
             # Handle dataset-specific preprocessing
             # TODO: there should be a data set config for this
             if "dreamt" in data_set.name:
-                psg_df = pds.psg_map(
-                    psg_df, mapping_dict=pds.PSG_MAPPING_DREAMT
-                )
+                psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_DREAMT)
             if "hf" in data_set.name:
-                psg_df = pds.psg_map(
-                    psg_df, mapping_dict=pds.PSG_MAPPING_NO_N4
-                )
+                psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_NO_N4)
             accel_df_aligned, psg_df_aligned = pds.align_trim(accel_df, psg_df)
             psg_df = pds.mask_data(accel_df_aligned, psg_df_aligned)
 
@@ -389,17 +419,24 @@ def prepare_io(
             )
             # (time, features)
             features = np.stack(
-                [motion_result.frequency_sum,
+                [
+                    motion_result.frequency_sum,
                     motion_result.heart_rate,
                     motion_result.heart_rate_std,
                     motion_result.breathing_rate,
-                    motion_result.breathing_rate_std
-                ], axis=1)
-            
+                    motion_result.breathing_rate_std,
+                ],
+                axis=1,
+            )
+
             # pad to fixed length
-            features = utils.pad_or_truncate(features, target_length=constants.MAX_INPUT_LEN, pad_value=4.0)
+            features = utils.pad_or_truncate(
+                features, target_length=constants.MAX_INPUT_LEN, pad_value=4.0
+            )
             labels = psg_df_aligned[pds.PSG_COL].to_numpy()
-            labels = utils.pad_or_truncate(labels, target_length=constants.MAX_INPUT_LEN // 2, pad_value=-2)
+            labels = utils.pad_or_truncate(
+                labels, target_length=constants.MAX_INPUT_LEN // 2, pad_value=-2
+            )
 
             # cache
             this_io = ModelIOBundle(
@@ -414,7 +451,6 @@ def prepare_io(
                 print(
                     f"Saved cached features for {data_set.name} subject {subject_id} to {single_subject_io_path}"
                 )
-            
 
             model_ios.append(this_io)
     combined_ios = ModelIOBundle.combine(model_ios)
