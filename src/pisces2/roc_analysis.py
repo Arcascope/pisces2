@@ -74,7 +74,7 @@ class ROCResultCollection:
         np.savez(saveto, roc_list=self.roc_list)
 
     @staticmethod
-    def from_npz(self, npz_path: Path | str) -> "ROCResultCollection":
+    def from_npz(npz_path: Path | str) -> "ROCResultCollection":
         dataz = np.load(npz_path, allow_pickle=True)
 
         if "roc_list" in dataz:

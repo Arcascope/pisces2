@@ -5,20 +5,23 @@ figures similar to those in make_all_figures_training_set_section.py
 with consistent colors and styling.
 """
 
+import argparse
+import sys
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+from collections import defaultdict
+
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
-from pisces2.stats import quick_ci95
+import numpy as np
+import pandas as pd
 import scipy
 import seaborn as sns
-import pandas as pd
-import numpy as np
-from pathlib import Path
-from collections import defaultdict
-from typing import Dict, List, Optional, Tuple
 from scipy import stats
 
 import pisces2.roc_analysis as roca
 import pisces2.plotting as plotting
+from pisces2.stats import quick_ci95
 
 
 class LiveCVPlotter:
@@ -34,20 +37,27 @@ class LiveCVPlotter:
         output_dir: Path,
         palette: Optional[Dict[str, str]] = None,
         pretty_set_names: Optional[Dict[str, str]] = None,
+        diagnosis_csv: Optional[Path] = None,
     ):
         """Initialize the plotter.
 
         Args:
             output_dir: Directory to save figures
-            training_set_name: Name of training set(s) for titles
-            num_classes: Number of classes being predicted
             palette: Optional custom color palette (dataset_name -> color)
+            pretty_set_names: Optional mapping of dataset names to display names
+            diagnosis_csv: Optional path to clinical diagnosis CSV file
         """
         plotting.set_global_plotting_style()
         plotting.set_colorblind_friendly_colors()
         self.output_dir = output_dir
         self.palette = palette or plotting.DEFAULT_PALETTE
         self.pretty_set_names = pretty_set_names
+        self.diagnosis_csv = diagnosis_csv
+        self.diagnosis_df = None
+
+        # Load diagnosis data if provided
+        if diagnosis_csv is not None and diagnosis_csv.exists():
+            self.diagnosis_df = pd.read_csv(diagnosis_csv)
 
         # Set up figure directory
         self.fig_dir = output_dir / "live_figures"
@@ -354,7 +364,8 @@ class LiveCVPlotter:
         with multiple panels showing different aspects of performance.
 
         Args:
-            csv_path: Path to CSV file with CV results
+            df: DataFrame with CV results
+            roc_curves: Optional ROC curves collection
         """
         if len(df) == 0:
             return
@@ -382,9 +393,12 @@ class LiveCVPlotter:
         else:
             self._add_tradeoff_subplot(df, ax3)
 
-        # Bottom right: Summary statistics
+        # Bottom right: Diagnosis plot or summary statistics
         ax4 = fig.add_subplot(gs[1, 1])
-        self._add_summary_stats(df, ax4)
+        if self.diagnosis_df is not None:
+            self._add_diagnosis_subplot(df, ax4)
+        else:
+            self._add_summary_stats(df, ax4)
 
         fig.suptitle(
             f"Cross-Validation Summary by Training Set",
@@ -394,6 +408,70 @@ class LiveCVPlotter:
 
         fig.savefig(self.fig_dir / "cv_summary.png", dpi=250, bbox_inches="tight")
         plt.close(fig)
+
+    def _add_diagnosis_subplot(self, df: pd.DataFrame, ax: plt.Axes):
+        """Add diagnosis-stratified performance plot to existing axes."""
+        if self.diagnosis_df is None:
+            ax.text(0.5, 0.5, "No diagnosis data available")
+            return
+
+        # Merge with diagnosis data
+        df_with_diag = df.merge(
+            self.diagnosis_df,
+            left_on="subject_id",
+            right_on="Subject",
+            how="left",
+        )
+        osa_col = "OSA status"
+
+        # Map OSA status to readable names
+        if osa_col in df_with_diag.columns:
+            df_with_diag[osa_col] = df_with_diag[osa_col].map(
+                {"mildosa": "Mild", "modosa": "Moderate", "sevosa": "Severe"}
+            )
+
+        wake_col = (
+            "wake_accuracy_train_threshold"
+            if "wake_accuracy_train_threshold" in df.columns
+            else "class_0_accuracy"
+        )
+
+        if osa_col not in df_with_diag.columns or wake_col not in df.columns:
+            return
+
+        # Fill NA with "Healthy" label
+        ndiag_str = "Healthy"
+        df_filled = df_with_diag.fillna(value={osa_col: ndiag_str})
+
+        x_col = "pretty_x"
+        hue_col = "pretty_hue"
+        df_enriched = self._enrich_df(
+            df_filled, pretty_x_col=x_col, pretty_hue_col=hue_col
+        )
+
+        # Get unique training datasets for palette
+        train_datasets = df_enriched[hue_col].unique()
+        boxen_colors = {ds: self.palette.get(ds, "#333333") for ds in train_datasets}
+
+        try:
+            sns.boxenplot(
+                data=df_enriched,
+                x=osa_col,
+                y=wake_col,
+                hue=hue_col,
+                ax=ax,
+                order=[ndiag_str, "Mild", "Moderate", "Severe"],
+                palette=boxen_colors,
+            )
+            ax.set_ylabel("Wake Accuracy", fontweight="bold")
+            ax.set_xlabel("OSA Status", fontweight="bold")
+            ax.set_ylim(0, 1.05)
+            ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5)
+            plotting.make_plot_pretty(ax)
+
+        except Exception as e:
+            print(f"Could not create diagnosis plot: {e}")
+            self._add_summary_stats(df, ax)
 
     def _add_wake_accuracy_subplot(self, df: pd.DataFrame, ax: plt.Axes) -> bool:
         """Add wake accuracy plot to existing axes."""
@@ -706,7 +784,7 @@ class LiveCVPlotter:
             y=test_threshold,
             color="r",
             linestyle="--",
-            label=f"Test {100 * row_data['wake_accuracy_test_threshold']:.2f} \%",
+            label=f"{100 * row_data['wake_accuracy_test_threshold']:.2f}% wake acc @ test threshold",
         )
         axes[0].set_ylabel("Sleep Probability")
         axes[0].legend()
@@ -866,5 +944,139 @@ class LiveCVPlotter:
         plt.close(fig)
 
 
+def load_results_from_dirs(
+    result_dirs: List[Path],
+) -> Tuple[pd.DataFrame, Optional[roca.ROCResultCollection]]:
+    """Load CV results and ROC curves from multiple directories.
+
+    Args:
+        result_dirs: List of directories containing CV results
+
+    Returns:
+        Tuple of (concatenated DataFrame, concatenated ROC collection)
+    """
+    df_list = []
+    roc_list = []
+
+    for result_dir in result_dirs:
+        # Try to load CSV
+        csv_path = result_dir / "cv_results.csv"
+        if csv_path.exists():
+            try:
+                df = pd.read_csv(csv_path)
+                df_list.append(df)
+                print(f"Loaded {len(df)} results from {csv_path}")
+            except Exception as e:
+                print(f"Error loading CSV from {csv_path}: {e}")
+        else:
+            print(f"CSV not found: {csv_path}")
+
+        # Try to load ROC curves
+        roc_path = result_dir / "roc_curves.npz"
+        if roc_path.exists():
+            try:
+                roc_collection = roca.ROCResultCollection.from_npz(roc_path)
+                roc_list.extend(roc_collection.roc_list)
+                print(
+                    f"Loaded {len(roc_collection.roc_list)} ROC curves from {roc_path}"
+                )
+            except Exception as e:
+                print(f"Error loading ROC curves from {roc_path}: {e}")
+        else:
+            print(f"ROC curves not found: {roc_path}")
+
+    # Concatenate results
+    df_concat = pd.concat(df_list, ignore_index=True) if df_list else pd.DataFrame()
+    roc_concat = roca.ROCResultCollection(roc_list=roc_list) if roc_list else None
+
+    print(
+        f"\nTotal results loaded: {len(df_concat)} CV results, "
+        f"{len(roc_list) if roc_list else 0} ROC curves"
+    )
+
+    return df_concat, roc_concat
+
+
+def parse_args():
+    """Parse command-line arguments."""
+    parser = argparse.ArgumentParser(
+        description="Generate live plots from cross-validation results"
+    )
+    parser.add_argument(
+        "-o",
+        "--output-dir",
+        type=Path,
+        required=True,
+        help="Output directory for plots",
+    )
+    parser.add_argument(
+        "-d",
+        "--result-dirs",
+        type=Path,
+        action="append",
+        required=True,
+        help="Directory containing CV results (can be specified multiple times)",
+    )
+    parser.add_argument(
+        "--diagnosis-csv",
+        type=Path,
+        help="Path to clinical diagnosis CSV file",
+    )
+    parser.add_argument(
+        "--palette",
+        type=str,
+        help="JSON file with custom color palette",
+    )
+    parser.add_argument(
+        "--pretty-names",
+        type=str,
+        help="JSON file with dataset pretty names mapping",
+    )
+
+    return parser.parse_args()
+
+
+def main():
+    """Main entry point for command-line execution."""
+    args = parse_args()
+
+    # Create output directory
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Load optional configuration files
+    palette = None
+    if args.palette:
+        import json
+
+        with open(args.palette) as f:
+            palette = json.load(f)
+
+    pretty_names = None
+    if args.pretty_names:
+        import json
+
+        with open(args.pretty_names) as f:
+            pretty_names = json.load(f)
+
+    # Load results from all directories
+    print(f"Loading results from {len(args.result_dirs)} directories...")
+    df_concat, roc_concat = load_results_from_dirs(args.result_dirs)
+
+    if len(df_concat) == 0:
+        print("No results loaded. Exiting.")
+        sys.exit(1)
+
+    # Create plotter and generate figures
+    plotter = LiveCVPlotter(
+        output_dir=args.output_dir,
+        palette=palette,
+        pretty_set_names=pretty_names,
+        diagnosis_csv=args.diagnosis_csv,
+    )
+
+    plotter.create_summary_figure(df_concat, roc_concat)
+    print(f"\nFigures saved to {plotter.fig_dir}")
+
+
 if __name__ == "__main__":
-    import argparse
+    main()

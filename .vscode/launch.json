@@ -5,6 +5,25 @@
     "version": "0.2.0",
     "configurations": [
         {
+            "name": "Combine Experiments",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/src/pisces2/live_plotting.py",
+            "console": "integratedTerminal",
+            "args": [
+                "-o",
+                "${workspaceFolder}/new_results/summary/",
+                "-d",
+                "${workspaceFolder}/new_results/LogReg-tr-healthy",
+                "-d",
+                "${workspaceFolder}/new_results/LogReg-tr-hc",
+                "-d",
+                "${workspaceFolder}/new_results/LogReg-tr-clinical",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+            ]
+        },
+        {
             "name": "Log Reg: Healthy",
             "type": "debugpy",
             "request": "launch",
