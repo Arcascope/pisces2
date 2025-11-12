@@ -246,11 +246,8 @@ if __name__ == "__main__":
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Create example configuration files
-  python run_config.py --create-examples
-  
   # Run an experiment from a JSON config
-  python run_config.py --json example_configs/loo_2class_healthy_clinical.json
+  python run_config.py --json example_configs/LogReg_healthy.json
   
   # Run with custom output directory
   python run_config.py --json config.json --output-dir ./my_results
