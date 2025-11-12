@@ -299,9 +299,9 @@ def roc_color_mapper(s: str):
     import re
 
     # Match "Tr: <dataset>" or "Tr: <dataset> + <dataset>"
-    match = re.search(r"Tr(ain)?: ((\w+)(?: ?\+ ?(\w+))?)", s)
+    match = re.search(r".+Tr(ain)?: ((\w+)(?: ?\+ ?(\w+))?)", s)
     if match:
-        return boxen_color_mapper(match.group(1))
+        return boxen_color_mapper(match.group(2))
     return boxen_color_mapper(s)
 
 

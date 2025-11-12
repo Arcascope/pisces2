@@ -68,6 +68,7 @@ class LiveCVPlotter:
             "hf_cleaned": cb_colors[1],
             "hf_raw": cb_colors[1],
             "Healthy + Clinical": cb_colors[2],
+            "Clinical+Healthy": cb_colors[2],
             "hf_cleaned+walch_et_al": cb_colors[2],
             "DREAMT": cb_colors[6],
             "dreamt": cb_colors[6],
@@ -410,7 +411,7 @@ class LiveCVPlotter:
             fontweight="bold",
         )
 
-        fig.savefig(self.fig_dir / "summary_figure.png", dpi=250, bbox_inches="tight")
+        fig.savefig(self.fig_dir / "cv_summary.png", dpi=250, bbox_inches="tight")
         plt.close(fig)
 
     def _add_wake_accuracy_subplot(self, df: pd.DataFrame, ax: plt.Axes) -> bool:
