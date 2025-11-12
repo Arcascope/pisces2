@@ -1,0 +1,60 @@
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Log Reg: Healthy",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/loo_2class_LogReg_healthy.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results/healthy_only/log_reg"
+            ]
+        },
+        {
+            "name": "2path: train healthy, test healthy + osa",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/loo_2class_train_healthy_test_hc.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results/train_healthy/"
+            ]
+        },
+        {
+            "name": "2path: train both, test both",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/loo_2class_train_hc_test_hc.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results/train_both/"
+            ]
+        },
+        {
+            "name": "2path: train OSA, test both",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/loo_2class_train_clinical_test_hc.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results/train_osa/"
+            ]
+        }
+    ]
+}
