@@ -1,6 +1,5 @@
 {
   "enable_plotting": true,
-  "run_extn": "LogReg-tr-healthy",
   "model_config": {
     "name": "2path",
     "num_classes": 2,
@@ -14,6 +13,7 @@
     "l1reg": 3.0e-05
   },
   "cv_config": {
+    "run_extn": "LogReg-tr-healthy",
     "training_sets": [
       "walch_et_al"
     ],
