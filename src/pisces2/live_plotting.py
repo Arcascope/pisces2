@@ -46,7 +46,7 @@ class LiveCVPlotter:
         plotting.set_global_plotting_style()
         plotting.set_colorblind_friendly_colors()
         self.output_dir = output_dir
-        self.palette = palette or self._default_palette()
+        self.palette = palette or plotting.DEFAULT_PALETTE
         self.pretty_set_names = pretty_set_names
 
         # Set up figure directory
@@ -57,26 +57,6 @@ class LiveCVPlotter:
         self._setup_style()
 
         print(f"Live plots will be saved to: {self.fig_dir}")
-
-    def _default_palette(self) -> Dict[str, str]:
-        """Default color palette matching paper figures."""
-        cb_colors = plotting.CB_COLORS
-        return {
-            "Healthy": cb_colors[0],
-            "walch_et_al": cb_colors[0],
-            "Clinical": cb_colors[1],
-            "hf_cleaned": cb_colors[1],
-            "hf_raw": cb_colors[1],
-            "Healthy + Clinical": cb_colors[2],
-            "Clinical+Healthy": cb_colors[2],
-            "hf_cleaned+walch_et_al": cb_colors[2],
-            "DREAMT": cb_colors[6],
-            "dreamt": cb_colors[6],
-            "Hybrid": cb_colors[3],
-            "hybrid_motion": cb_colors[3],
-            "CHOP": cb_colors[4],
-            "chop": cb_colors[4],
-        }
 
     def _setup_style(self):
         """Configure matplotlib styling for consistent appearance."""
@@ -354,6 +334,7 @@ class LiveCVPlotter:
 
         ax.set_xlim([0, 1])
         ax.set_ylim([0, 1])
+        plotting.make_plot_pretty(ax)
 
     def create_summary_figure_from_csv(self, csv_path: Path):
         if not csv_path.exists():

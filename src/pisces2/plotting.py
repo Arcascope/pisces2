@@ -294,6 +294,24 @@ def make_boxen_colors(results_df: pd.DataFrame, hue_col) -> Dict[str, str]:
     return boxen_colors
 
 
+DEFAULT_PALETTE = {
+    "Healthy": CB_COLORS[0],
+    "walch_et_al": CB_COLORS[0],
+    "Clinical": CB_COLORS[1],
+    "hf_cleaned": CB_COLORS[1],
+    "hf_raw": CB_COLORS[1],
+    "Healthy + Clinical": CB_COLORS[2],
+    "Clinical+Healthy": CB_COLORS[2],
+    "hf_cleaned+walch_et_al": CB_COLORS[2],
+    "DREAMT": CB_COLORS[6],
+    "dreamt": CB_COLORS[6],
+    "Hybrid": CB_COLORS[3],
+    "hybrid_motion": CB_COLORS[3],
+    "CHOP": CB_COLORS[4],
+    "chop": CB_COLORS[4],
+}
+
+
 def roc_color_mapper(s: str):
     # want "Tr: Healthy" to match the color for "Healthy" from boxen_color_mapper
     import re
