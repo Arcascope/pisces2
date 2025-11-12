@@ -233,61 +233,6 @@ def create_example_configs():
     examples_dir.mkdir(exist_ok=True)
 
     # Logistic Regression
-    config_base = {
-        "num_classes": 2,
-        "enable_plotting": True,
-        "model_config": {
-            "base_dilation": 2,
-            "base_filters": 4,
-            "dilation_multiplier": 3,
-            "filters_multiplier": 3,
-            "kernel_width": 31,
-        },
-        "cv_config": {
-            "training_sets": [],
-            "testing_sets": [],
-            "cv_type": "LOO",
-            "leave_k_out": None,
-            "mc_iterations": 1,
-        },
-        "training_config": {
-            "l1reg": 3.02e-6,
-            "run_seed": 123,
-            "epochs": 100,
-            "batch_size": 16,
-            "lr": 4.45e-3,
-            "weight_decay": 3e-3,
-        },
-    }
-
-    # Example 0: LOO on healthy only
-    config_0 = deepcopy(config_base)
-    config_0["cv_config"]["training_sets"] = ["walch_et_al"]
-    config_0["cv_config"]["testing_sets"] = ["walch_et_al"]
-    # Example: Log Reg on healthy
-    # set these layers to 0, to only use final Conv1D
-    config_lr = deepcopy(config_0)
-    config_lr["model_config"]["n_main_layers"] = 0
-    config_lr["model_config"]["n_dilated_layers"] = 0
-
-    # Example 1: Simple LOO on healthy + clinical (2-class)
-    config_1 = deepcopy(config_base)
-    config_1["cv_config"]["training_sets"] = ["walch_et_al", "hf_cleaned"]
-    config_1["cv_config"]["testing_sets"] = ["walch_et_al", "hf_cleaned"]
-
-    # Save examples
-    configs = [
-        ("loo_2class_healthy.json", config_0),
-        ("loo_2class_LogReg_healthy.json", config_lr),
-        ("loo_2class_healthy_clinical.json", config_1),
-    ]
-
-    for filename, config in configs:
-        filepath = examples_dir / filename
-        with open(filepath, "w") as f:
-            json.dump(config, f, indent=2)
-        print(f"Created {filepath}")
-
 
 # =============================================================================
 # Main Entry Point
@@ -315,23 +260,10 @@ Examples:
         "--json", "-j", type=str, help="Path to JSON configuration file"
     )
     parser.add_argument(
-        "--create-examples",
-        action="store_true",
-        help="Create example configuration files and exit",
-    )
-    parser.add_argument(
         "--output-dir", "-o", type=str, help="Override results base directory"
     )
 
     args = parser.parse_args()
-
-    if args.create_examples:
-        print("Creating example configurations...")
-        create_example_configs()
-        print("\nExample configurations created in example_configs/")
-        print("\nRun with:")
-        print("  python run_config.py --json example_configs/....json")
-        exit(0)
 
     if not args.json:
         parser.print_help()
