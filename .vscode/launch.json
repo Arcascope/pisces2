@@ -5,20 +5,39 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Combine Experiments",
+            "name": "Combine Log Reg Experiments",
             "type": "debugpy",
             "request": "launch",
             "program": "${workspaceFolder}/src/pisces2/live_plotting.py",
             "console": "integratedTerminal",
             "args": [
                 "-o",
-                "${workspaceFolder}/new_results/summary/",
+                "${workspaceFolder}/new_results/LogReg/",
                 "-d",
                 "${workspaceFolder}/new_results/LogReg-tr-healthy",
                 "-d",
                 "${workspaceFolder}/new_results/LogReg-tr-hc",
                 "-d",
                 "${workspaceFolder}/new_results/LogReg-tr-clinical",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+            ]
+        },
+        {
+            "name": "Combine Two Path Experiments",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/src/pisces2/live_plotting.py",
+            "console": "integratedTerminal",
+            "args": [
+                "-o",
+                "${workspaceFolder}/new_results/TwoPath/",
+                "-d",
+                "${workspaceFolder}/new_results/2path-tr-healthy",
+                "-d",
+                "${workspaceFolder}/new_results/2path-tr-hc",
+                "-d",
+                "${workspaceFolder}/new_results/2path-tr-clinical",
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
@@ -31,9 +50,11 @@
             "console": "integratedTerminal",
             "args": [
                 "--json",
-                "${workspaceFolder}/example_configs/loo_2class_LogReg_healthy.json",
+                "${workspaceFolder}/example_configs/LogReg_healthy.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results/healthy_only/log_reg"
+                "${workspaceFolder}/new_results/healthy_only/log_reg",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
         },
         {

@@ -164,6 +164,7 @@ def run_from_json(json_dict: dict):
         data_sets=datasets,
         ignore_ids=dataset_ignore_ids,
         make_plots=enable_plotting,
+        diagnosis_csv=json_dict.get("diagnosis_csv")
     )
 
     print(f"Output directory: {orchestrator.output_dir}")
@@ -259,6 +260,11 @@ Examples:
     parser.add_argument(
         "--output-dir", "-o", type=str, help="Override results base directory"
     )
+    parser.add_argument(
+        "--diagnosis-csv",
+        type=str,
+        help="Path to clinical diagnosis CSV file (optional). This will be added to the JSON config and forwarded to the live plotter.",
+    )
 
     args = parser.parse_args()
 
@@ -279,6 +285,10 @@ Examples:
     print(f"Loading configuration from: {json_path}")
     with open(json_path, "r") as f:
         json_dict = json.load(f)
+
+    # If user provided diagnosis CSV on CLI, inject/override into JSON config
+    if args.diagnosis_csv:
+        json_dict["diagnosis_csv"] = args.diagnosis_csv
 
     # Run experiment
     results = timed_run_wrapper(run_from_json, json_dict)

@@ -385,23 +385,23 @@ class LiveCVPlotter:
         except Exception as e:
             print(f"Could not create boxenplot: {e}")
 
-        # Bottom left: ROC or trade-off
+        # Bottom left: diagnosis subplot or summary stats
         ax3 = fig.add_subplot(gs[1, 0])
-
-        if roc_curves is not None:
-            self.plot_roc_curves(roc_curves=roc_curves, ax=ax3)
-        else:
-            self._add_tradeoff_subplot(df, ax3)
-
-        # Bottom right: Diagnosis plot or summary statistics
-        ax4 = fig.add_subplot(gs[1, 1])
         if self.diagnosis_df is not None:
-            self._add_diagnosis_subplot(df, ax4)
+            self._add_diagnosis_subplot(df, ax3)
         else:
-            self._add_summary_stats(df, ax4)
+            self._add_summary_stats(df, ax3)
+
+
+        # Bottom right: ROC or sleep-wake trade off.
+        ax4 = fig.add_subplot(gs[1, 1])
+        if roc_curves is not None:
+            self.plot_roc_curves(roc_curves=roc_curves, ax=ax4)
+        else:
+            self._add_tradeoff_subplot(df, ax4)
 
         fig.suptitle(
-            f"Cross-Validation Summary by Training Set",
+            f"Cross-Validation Summary",
             fontsize=14,
             fontweight="bold",
         )
@@ -494,7 +494,7 @@ class LiveCVPlotter:
             ax=ax,
         )
         ax.set_ylabel("Wake Accuracy", fontweight="bold")
-        ax.set_xlabel("")
+        ax.set_xlabel("Test Subject Data Set")
         ax.set_ylim(0, 1.05)
         ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5)
         plotting.make_plot_pretty(ax)
@@ -522,7 +522,7 @@ class LiveCVPlotter:
             ax=ax,
         )
         ax.set_ylabel("Sleep Accuracy", fontweight="bold")
-        ax.set_xlabel("")
+        ax.set_xlabel("Test Subject Data Set")
         ax.set_ylim(0, 1.05)
         ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5)
         plotting.make_plot_pretty(ax)
@@ -668,7 +668,7 @@ class LiveCVPlotter:
         )
         ax[1].set_title(f"PSG for {test_set[0]} {test_sub_ids[0]}")
         ax[2].set_title(
-            f"Probabilities predicted by LSTM for {test_set[0]} {test_sub_ids[0]}"
+            f"Probabilities predicted for {test_set[0]} {test_sub_ids[0]}"
         )
         if nrows == 4:
             # plot class probabilities
@@ -691,7 +691,7 @@ class LiveCVPlotter:
                 )
             ax[3].legend(loc="upper right")
             ax[3].set_title(
-                f"Class probabilities predicted by LSTM for {test_set[0]} {test_sub_ids[0]}"
+                f"Class probabilities predicted for {test_set[0]} {test_sub_ids[0]}"
             )
         save_path = output_dir / f"{test_id}_predictions.png"
         fig.tight_layout()
