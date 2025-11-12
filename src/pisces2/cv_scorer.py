@@ -27,6 +27,8 @@ from pisces2.scoring import (
     PRED_WAKE_COL,
 )
 
+import pisces2.roc_analysis as roca
+
 
 class MetricSpec(NamedTuple):
     """Specification for a custom metric.
@@ -52,7 +54,7 @@ class ScorerConfig:
     wake_class: int = 0
     sleep_class: int = 1
     psg_dt_minutes: float = 0.5
-    log_batch: bool = True
+    log_batch: bool = False
     custom_metrics: List[Tuple[str, str]] = None  # For JSON serialization
 
     def to_json(self, filepath: str):
@@ -105,7 +107,7 @@ class CrossValidationScorer(CSVLogger):
 
     def __init__(
         self,
-        filepath: str,
+        output_dir: Path | str | None,
         config: ScorerConfig,
         custom_metrics: List[MetricSpec] = None,
         batch_filepath: str = None,
@@ -132,6 +134,12 @@ class CrossValidationScorer(CSVLogger):
         # Build fieldnames for CSV
         fieldnames = self._build_fieldnames()
 
+        self.plotter = plotter
+        if output_dir is None and plotter is not None:
+            output_dir = plotter.output_dir
+
+        filepath = output_dir / "cv_results.csv"
+
         # Initialize parent CSVLogger
         super().__init__(filepath=filepath, fieldnames=fieldnames)
 
@@ -145,7 +153,7 @@ class CrossValidationScorer(CSVLogger):
             )
 
         self.results: pd.DataFrame = pd.DataFrame(columns=self.fieldnames)
-        self.plotter = plotter
+        self.roc_curves: roca.ROCResultCollection = roca.ROCResultCollection([])
 
     def _get_class_info(self) -> Dict[int, str]:
         """Get class index to name mapping based on num_classes."""
@@ -328,8 +336,7 @@ class CrossValidationScorer(CSVLogger):
         y_pred_proba: np.ndarray,
         train_threshold: float,
         test_threshold: float,
-        make_debug_plots: bool = False,
-    ) -> Dict[str, float]:
+    ) -> Tuple[Dict[str, float], roca.ROCResult]:
         """Evaluate a single subject with both train and test thresholds.
 
         Args:
@@ -398,7 +405,6 @@ class CrossValidationScorer(CSVLogger):
         train_dataset_name: str = "mixed",
         unique_key_suffix: str = "",
         verbose: bool = False,
-        make_debug_plots: bool = True,
     ) -> List[Dict[str, float]]:
         """Evaluate model on test set and log results.
 
@@ -492,6 +498,10 @@ class CrossValidationScorer(CSVLogger):
         for i in range(n_test_subjects):
             subject_id = test_ids[i]
             dataset_name = test_set_names[i]
+            # Build unique key
+            unique_key = f"{self.unique_key_prefix}{dataset_name}_{subject_id}"
+            if unique_key_suffix:
+                unique_key += f"_{unique_key_suffix}"
 
             # Get predictions for this subject
             y_true_subj = test_y[i]
@@ -505,6 +515,17 @@ class CrossValidationScorer(CSVLogger):
                 test_threshold=test_threshold,
             )
 
+            legend_key = f"Test: {test_set_names} Train: {train_dataset_name}"
+            roc_result = roca.ROCResult.from_predictions(
+                y_true=y_true_subj,
+                y_proba=y_pred_proba_subj,
+                unique_id=unique_key,
+                test_id=subject_id,
+                test_data_set=dataset_name,
+                train_data_set=train_dataset_name,
+                legend_key=legend_key,
+            )
+
             # Evaluate custom metrics
             for metric_spec in self.custom_metrics:
                 try:
@@ -515,11 +536,6 @@ class CrossValidationScorer(CSVLogger):
                     if verbose:
                         print(f"Warning: Custom metric {metric_spec.name} failed: {e}")
                     metrics[metric_spec.name] = np.nan
-
-            # Build unique key
-            unique_key = f"{self.unique_key_prefix}{dataset_name}_{subject_id}"
-            if unique_key_suffix:
-                unique_key += f"_{unique_key_suffix}"
 
             # Prepare row data
             row_data = {
@@ -535,6 +551,8 @@ class CrossValidationScorer(CSVLogger):
             # Log individual result
             self.log(row_data)
             results.append(row_data)
+            self.roc_curves.add(roc_result)
+            self.roc_curves.to_npz(self.output_dir / "roc_curves.npz")
 
             if verbose:
                 print(f"Logged results for {subject_id} from {dataset_name}")
@@ -554,22 +572,13 @@ class CrossValidationScorer(CSVLogger):
                     output_dir=Path(self.filepath).parent,
                 )
 
-        # Log batch results if configured
-        # if self.config.log_batch and n_test_subjects > 1:
-        #     self._log_batch_results(
-        #         test_y_flat=test_y_flat,
-        #         test_pred_proba_flat=test_pred_proba_flat,
-        #         train_threshold=train_threshold,
-        #         test_threshold=test_threshold,
-        #         test_ids=test_ids,
-        #         test_set_names=test_set_names,
-        #         train_dataset_name=train_dataset_name,
-        #         unique_key_suffix=unique_key_suffix,
-        #         verbose=verbose,
-        #     )
         # Add results to DataFrame
         for row in results:
             self.results.loc[len(self.results)] = row
+        if self.plotter is not None:
+            self.plotter.create_summary_figure(
+                df=self.results, roc_curves=self.roc_curves
+            )
         return results
 
     def _log_batch_results(

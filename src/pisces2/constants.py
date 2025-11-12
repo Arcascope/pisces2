@@ -1,6 +1,15 @@
 import logging
 from typing import List
 
+SET_NAMES_PRETTY = {
+    "walch_et_al": "Healthy",
+    "hf_cleaned": "Clinical",
+    "dreamt": "DREAMT",
+    "hybrid_motion": "Hybrid",
+    "chop": "CHOP",
+}
+
+
 LOG_LEVEL = logging.INFO
 TIMESTAMP_COL = "TIMESTAMP"  # The name of the timestamp column in the data files
 X_COL = "ACC_X"  # The name of the X-axis accelerometer column
