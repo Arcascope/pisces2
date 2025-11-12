@@ -6,36 +6,19 @@ with consistent colors and styling.
 """
 
 import matplotlib.pyplot as plt
+import matplotlib.colors as mcolors
+from pisces2.stats import quick_ci95
+import scipy
 import seaborn as sns
 import pandas as pd
 import numpy as np
 from pathlib import Path
-from typing import Dict, List, Optional
+from collections import defaultdict
+from typing import Dict, List, Optional, Tuple
 from scipy import stats
 
-import senpy
-
-
-def set_colorblind_friendly_colors():
-    """Return colorblind-friendly palette matching paper figures."""
-    return [
-        "#0173B2",  # Blue - Healthy
-        "#DE8F05",  # Orange - Clinical
-        "#029E73",  # Green - Healthy + Clinical
-        "#CC78BC",  # Purple
-        "#CA9161",  # Tan
-        "#FBAFE4",  # Pink
-        "#949494",  # Gray - DREAMT
-        "#ECE133",  # Yellow
-    ]
-
-
-def make_plot_pretty(ax, grid=True):
-    """Apply consistent styling to plot axes."""
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    if grid:
-        ax.grid(True, alpha=0.3, linestyle="--", linewidth=0.5)
+import pisces2.roc_analysis as roca
+import pisces2.plotting as plotting
 
 
 class LiveCVPlotter:
@@ -60,6 +43,8 @@ class LiveCVPlotter:
             num_classes: Number of classes being predicted
             palette: Optional custom color palette (dataset_name -> color)
         """
+        plotting.set_global_plotting_style()
+        plotting.set_colorblind_friendly_colors()
         self.output_dir = output_dir
         self.palette = palette or self._default_palette()
         self.pretty_set_names = pretty_set_names
@@ -75,7 +60,7 @@ class LiveCVPlotter:
 
     def _default_palette(self) -> Dict[str, str]:
         """Default color palette matching paper figures."""
-        cb_colors = set_colorblind_friendly_colors()
+        cb_colors = plotting.CB_COLORS
         return {
             "Healthy": cb_colors[0],
             "walch_et_al": cb_colors[0],
@@ -136,7 +121,11 @@ class LiveCVPlotter:
                 )
         self.update_plots(df_list)
 
-    def update_plots(self, df: pd.DataFrame | List[pd.DataFrame]):
+    def update_plots(
+        self,
+        df: pd.DataFrame | List[pd.DataFrame],
+        roc_curves: roca.ROCResultCollection | None = None,
+    ):
         """Read CSV and regenerate all plots.
 
         Args:
@@ -153,13 +142,7 @@ class LiveCVPlotter:
 
         # Generate each plot type
         try:
-            self._plot_boxen_wake_accuracy(df)
-            self._plot_boxen_sleep_accuracy(df)
-
-            # Only generate if we have ROC data
-            if "fpr" in df.columns or any("roc" in col.lower() for col in df.columns):
-                self._plot_roc_curves(df)
-
+            self.create_summary_figure(df, roc_curves)
             print(f"  Plots saved to {self.fig_dir}")
 
         except Exception as e:
@@ -180,66 +163,6 @@ class LiveCVPlotter:
         df_copy[pretty_x_col] = df_copy[x_col].apply(self.get_pretty_set_name)
         df_copy[pretty_hue_col] = df_copy[hue_col].apply(self.get_pretty_set_name)
         return df_copy
-
-    def _plot_boxen_wake_accuracy(self, df: pd.DataFrame):
-        """Create boxenplot of wake accuracy by test dataset."""
-        fig, ax = plt.subplots(figsize=(10, 6))
-
-        # Determine which column to use
-        if "wake_accuracy_train_threshold" in df.columns:
-            y_col = "wake_accuracy_train_threshold"
-        elif "class_0_accuracy" in df.columns:
-            y_col = "class_0_accuracy"
-        else:
-            print("No wake accuracy column found")
-            plt.close(fig)
-            return
-
-        self._add_wake_accuracy_subplot(df, ax)
-
-        ax.set_ylabel("Wake Accuracy", fontweight="bold")
-        ax.set_xlabel("Test Dataset", fontweight="bold")
-        ax.set_title(f"Wake Accuracy by Training Set", fontweight="bold")
-        ax.set_ylim(0, 1.05)
-        ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5, linewidth=1)
-
-        make_plot_pretty(ax)
-        fig.tight_layout()
-        fig.savefig(
-            self.fig_dir / "wake_accuracy_boxen.png", dpi=150, bbox_inches="tight"
-        )
-        plt.close(fig)
-
-    def _plot_boxen_sleep_accuracy(self, df: pd.DataFrame):
-        """Create boxenplot of sleep accuracy by test dataset."""
-        fig, ax = plt.subplots(figsize=(10, 6))
-
-        # Determine which column to use
-        if "sleep_accuracy_train_threshold" in df.columns:
-            y_col = "sleep_accuracy_train_threshold"
-        elif "class_1_accuracy" in df.columns:
-            y_col = "class_1_accuracy"
-        else:
-            print("No sleep accuracy column found")
-            plt.close(fig)
-            return
-
-        added = self._add_sleep_accuracy_subplot(df, ax)
-
-        if not added:
-            return
-        ax.set_ylabel("Sleep Accuracy", fontweight="bold")
-        ax.set_xlabel("Test Dataset", fontweight="bold")
-        ax.set_title(f"Sleep Accuracy by Training Set", fontweight="bold")
-        ax.set_ylim(0, 1.05)
-        ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5, linewidth=1)
-
-        make_plot_pretty(ax)
-        fig.tight_layout()
-        fig.savefig(
-            self.fig_dir / "sleep_accuracy_boxen.png", dpi=150, bbox_inches="tight"
-        )
-        plt.close(fig)
 
     def _plot_sleep_vs_wake_tradeoff(self, df: pd.DataFrame):
         """Plot sleep accuracy vs wake accuracy tradeoff."""
@@ -294,24 +217,155 @@ class LiveCVPlotter:
         ax.legend(loc="lower right")
         ax.set_aspect("equal")
 
-        make_plot_pretty(ax)
+        plotting.make_plot_pretty(ax)
         fig.tight_layout()
         fig.savefig(
             self.fig_dir / "sleep_wake_tradeoff.png", dpi=150, bbox_inches="tight"
         )
         plt.close(fig)
 
-    def _plot_roc_curves(self, df: pd.DataFrame):
-        """Create averaged ROC curves if ROC data is available.
+    def plot_roc_curves(
+        self,
+        roc_curves: roca.ROCResultCollection,
+        ax: plt.Axes,
+        average_axis: str = "y",
+        average: str = "mean",
+        mean_curves_only: bool = True,
+        add_ci_shading: bool = False,
+    ):
+        curves_by_legend_key = defaultdict(list)
 
-        Note: This is a placeholder. Full implementation would require
-        ROC data to be saved by the scorer.
-        """
-        # This would need ROC curve data (fpr, tpr arrays) saved during CV
-        # For now, just create a placeholder
-        pass
+        for curve in roc_curves:
+            curves_by_legend_key[curve.legend_key].append(curve)
 
-    def create_summary_figure(self, csv_path: Path):
+        data_set_curve_list: List[Tuple[str, List[roca.ROCResult]]] = list(
+            curves_by_legend_key.items()
+        )
+        data_set_curve_list = sorted(data_set_curve_list, key=lambda x: x[0])
+        # Common threshold points for interpolation (for averaging)
+        # _prs = _tprs or _fprs depending on average_axis
+        common_pr = np.linspace(0, 1, 1001)
+        mean_prs = np.zeros((len(curves_by_legend_key), common_pr.shape[0]))
+
+        def interp(tpr, fpr):
+            y = tpr if average_axis == "y" else fpr
+            x = fpr if average_axis == "y" else tpr
+            return np.interp(common_pr, x, y)
+
+        # Process each dataset
+        for dataset_idx, (dataset, curves) in enumerate(data_set_curve_list):
+            n_curves = len(curves)
+            dataset_color = mcolors.to_rgba(plotting.roc_color_mapper(dataset))
+            interpolated_prs = np.zeros((n_curves, common_pr.shape[0]))
+            interpolated_thresholds = np.zeros((n_curves, common_pr.shape[0]))
+            training_thresholds = np.full(n_curves, np.nan)
+            aucs = []
+
+            # Plot individual curves for this dataset
+            for i, (test_key, roc_data) in enumerate(curves.items()):
+                roc_data: roca.ROCResult
+                fpr = roc_data.fpr
+                tpr = roc_data.tpr
+                auc = roc_data.auroc
+
+                # Calculate AUC
+                aucs.append(auc)
+
+                # # Interpolate TPR at common FPR points for averaging
+
+                interpolated_pr = interp(fpr=fpr, tpr=tpr)
+                interpolated_threshold = interp(fpr=fpr, tpr=tpr)
+                interpolated_pr[0] = 0
+                interpolated_prs[i] = interpolated_pr
+
+                interpolated_thresholds[i] = interpolated_threshold
+
+                # Plot individual curve with lighter version of dataset color
+                if not mean_curves_only:
+                    print(f"Plotting ROC for {test_key} with AUC {auc:.3f}")
+                    ax.plot(
+                        fpr,
+                        tpr,
+                        color=dataset_color,
+                        ls=plotting.roc_style_mapper(dataset),
+                        alpha=0.3,
+                        linewidth=1,
+                        label=None,
+                    )
+
+            # Calculate and plot average ROC curve for this dataset
+            mean_pr: np.ndarray
+            mean_fpr: np.ndarray
+            if len(interpolated_prs) > 1:
+                avg_func = np.mean if average == "mean" else np.median
+                mean_pr = avg_func(interpolated_prs, axis=0)
+                mean_y = mean_pr if average_axis == "y" else common_pr
+                mean_x = common_pr if average_axis == "y" else mean_pr
+                mean_prs[dataset_idx] = mean_pr
+                std_tpr = np.std(interpolated_prs, axis=0)
+                mean_auc = scipy.integrate.trapezoid(mean_y, mean_x)
+                ci = quick_ci95(aucs)
+
+                # Plot mean curve for this dataset
+                ax.plot(
+                    mean_x,
+                    mean_y,
+                    color=dataset_color,
+                    linewidth=3,
+                    ls=plotting.roc_style_mapper(dataset),
+                    label=f"{dataset} AUC CI: ({mean_auc-ci:3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
+                )
+
+                # Add confidence interval for this dataset
+                if add_ci_shading:
+                    ax.fill_between(
+                        mean_x,
+                        np.clip(mean_y - std_tpr, 0, 1),
+                        np.clip(mean_y + std_tpr, 0, 1),
+                        alpha=0.15,
+                        color=dataset_color,
+                    )
+            elif len(interpolated_prs) == 1:
+                # Single curve for this dataset
+                mean_tpr = interpolated_prs[0]
+                mean_fpr = common_pr
+                mean_auc = aucs[0]
+                ax.plot(
+                    mean_fpr,
+                    mean_tpr,
+                    color=dataset_color,
+                    ls=plotting.roc_style_mapper(dataset),
+                    linewidth=3,
+                    alpha=0.9,
+                    label=f"{dataset} (AUC = {mean_auc:.2f})",
+                )
+
+        # Add diagonal line for random classifier
+        ax.plot(
+            [0, 1], [0, 1], "k--", alpha=0.5, linewidth=1, label="Random Classifier"
+        )
+
+        # Formatting
+        ax.set_xlabel("Wake scored as NREM or REM (False Positive Rate)")
+        ax.set_ylabel("Sleep scored as Sleep (True Positive Rate)")
+
+        ax.legend(loc="lower right")
+
+        ax.set_xlim([0, 1])
+        ax.set_ylim([0, 1])
+
+    def create_summary_figure_from_csv(self, csv_path: Path):
+        if not csv_path.exists():
+            return
+
+        df = pd.read_csv(csv_path)
+        self.create_summary_figure(df)
+
+    def create_summary_figure(
+        self,
+        df: pd.DataFrame,
+        roc_curves: roca.ROCResultCollection | None = None,
+    ):
         """Create a comprehensive summary figure with multiple subplots.
 
         This creates a figure similar to make_all_figures_training_set_section.py
@@ -320,10 +374,6 @@ class LiveCVPlotter:
         Args:
             csv_path: Path to CSV file with CV results
         """
-        if not csv_path.exists():
-            return
-
-        df = pd.read_csv(csv_path)
         if len(df) == 0:
             return
 
@@ -333,15 +383,22 @@ class LiveCVPlotter:
 
         # Top left: Wake accuracy boxenplot
         ax1 = fig.add_subplot(gs[0, 0])
-        self._add_wake_accuracy_subplot(df, ax1)
-
         # Top right: Sleep accuracy boxenplot
         ax2 = fig.add_subplot(gs[0, 1])
-        self._add_sleep_accuracy_subplot(df, ax2)
+        try:
+            self._add_wake_accuracy_subplot(df, ax1)
+            self._add_sleep_accuracy_subplot(df, ax2)
 
-        # Bottom left: Tradeoff plot
+        except Exception as e:
+            print(f"Could not create boxenplot: {e}")
+
+        # Bottom left: ROC or trade-off
         ax3 = fig.add_subplot(gs[1, 0])
-        self._add_tradeoff_subplot(df, ax3)
+
+        if roc_curves is not None:
+            self.plot_roc_curves(roc_curves=roc_curves, ax=ax3)
+        else:
+            self._add_tradeoff_subplot(df, ax3)
 
         # Bottom right: Summary statistics
         ax4 = fig.add_subplot(gs[1, 1])
@@ -353,7 +410,7 @@ class LiveCVPlotter:
             fontweight="bold",
         )
 
-        fig.savefig(self.fig_dir / "summary_figure.png", dpi=150, bbox_inches="tight")
+        fig.savefig(self.fig_dir / "summary_figure.png", dpi=250, bbox_inches="tight")
         plt.close(fig)
 
     def _add_wake_accuracy_subplot(self, df: pd.DataFrame, ax: plt.Axes) -> bool:
@@ -364,28 +421,23 @@ class LiveCVPlotter:
             else "class_0_accuracy"
         )
         if y_col not in df.columns:
-            return
+            return False
         # Create plot
         x_col = "pretty_x"
         hue_col = "pretty_hue"
-        try:
-            sns.boxenplot(
-                data=self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col),
-                x=x_col,
-                y=y_col,
-                hue=hue_col,
-                palette=self.palette,
-                ax=ax,
-            )
-        except Exception as e:
-            print(f"Could not create wake accuracy boxenplot: {e}")
-            plt.close(fig)
-            return False
+        sns.boxenplot(
+            data=self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col),
+            x=x_col,
+            y=y_col,
+            hue=hue_col,
+            palette=self.palette,
+            ax=ax,
+        )
         ax.set_ylabel("Wake Accuracy", fontweight="bold")
         ax.set_xlabel("")
         ax.set_ylim(0, 1.05)
         ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5)
-        make_plot_pretty(ax)
+        plotting.make_plot_pretty(ax)
         return True
 
     def _add_sleep_accuracy_subplot(self, df: pd.DataFrame, ax: plt.Axes) -> bool:
@@ -396,29 +448,24 @@ class LiveCVPlotter:
             else "class_1_accuracy"
         )
         if y_col not in df.columns:
-            return
+            return False
 
         # Create plot
         x_col = "pretty_x"
         hue_col = "pretty_hue"
-        try:
-            sns.boxenplot(
-                data=self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col),
-                x=x_col,
-                y=y_col,
-                hue=hue_col,
-                palette=self.palette,
-                ax=ax,
-            )
-        except Exception as e:
-            print(f"Could not create sleep accuracy boxenplot: {e}")
-            plt.close(fig)
-            return False
+        sns.boxenplot(
+            data=self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col),
+            x=x_col,
+            y=y_col,
+            hue=hue_col,
+            palette=self.palette,
+            ax=ax,
+        )
         ax.set_ylabel("Sleep Accuracy", fontweight="bold")
         ax.set_xlabel("")
         ax.set_ylim(0, 1.05)
         ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5)
-        make_plot_pretty(ax)
+        plotting.make_plot_pretty(ax)
         return True
 
     def _add_tradeoff_subplot(self, df: pd.DataFrame, ax: plt.Axes):
@@ -462,7 +509,7 @@ class LiveCVPlotter:
         ax.set_ylim(0, 1.05)
         ax.legend(loc="lower right", fontsize=8)
         ax.set_aspect("equal")
-        make_plot_pretty(ax)
+        plotting.make_plot_pretty(ax)
 
     def _add_summary_stats(self, df: pd.DataFrame, ax: plt.Axes):
         """Add summary statistics table to existing axes."""

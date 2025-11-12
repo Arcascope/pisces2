@@ -7,6 +7,7 @@ import keras
 from pisces2.cv_scorer import CrossValidationScorer
 from pisces2.model_io import ModelIOBundle
 from pisces2.models import CVModel
+import pisces2.constants as constants
 
 
 def lr_adjust_and_early_stopping_callbacks(
@@ -131,7 +132,12 @@ def leave_one_out_with_scorer(
 
         # Determine training dataset name(s)
         train_datasets = sorted(set([dataset_names[j] for j in train_idx]))
-        train_dataset_name = "+".join(train_datasets)
+        train_datasets_pretty = [
+            constants.SET_NAMES_PRETTY.get(s, s) for s in train_datasets
+        ]
+        train_dataset_name = "+".join(train_datasets_pretty)
+
+        pretty_test_set = constants.SET_NAMES_PRETTY.get(dataset_name, dataset_name)
 
         # Evaluate and log using scorer
         fold_0_padded = str(i).zfill(3)
@@ -142,7 +148,7 @@ def leave_one_out_with_scorer(
             train_y=y_train,
             test_x=X_test,
             test_y=y_test,
-            test_set_names=[dataset_name],
+            test_set_names=[pretty_test_set],
             test_ids=[subject_id],
             train_dataset_name=train_dataset_name,
             unique_key_suffix=unique_key_suffix,
@@ -252,12 +258,12 @@ def leave_k_out_with_scorer(
             train_x=X_train,
             train_y=y_train,
             initial_lr=initial_lr,
-            weight_decay=weight_decay,                      
+            weight_decay=weight_decay,
             epochs=epochs,
             batch_size=batch_size,
             fit_seed=fit_seed,
             callbacks=callbacks,
-            train_verbose=verbose
+            train_verbose=verbose,
         )
 
         # Determine training dataset name(s)
