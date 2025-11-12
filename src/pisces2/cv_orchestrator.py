@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import keras
 
+from pisces2.live_plotting import LiveCVPlotter
 import pisces2.processing as proc
 from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig
 from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
@@ -42,12 +43,12 @@ class CVOrchestrator:
 
     def __init__(
         self,
-        model_factory: Callable[[], CVModel],
         model_config: ModelConfig,
         cv_config: CrossValidationConfig,
         training_config: TrainingConfig,
         data_sets: List[DataSetObject],
         ignore_ids: Optional[Dict[str, List[str]]] = None,
+        make_plots: bool = True,
     ):
         """Initialize the orchestrator.
 
@@ -58,7 +59,7 @@ class CVOrchestrator:
             data_sets: List of DataSetObject instances
             ignore_ids: Optional dict mapping dataset names to subject IDs to ignore
         """
-        self.model_factory = model_factory
+        self.model_factory = model_config.make_model
         self.model_config = model_config
         self.cv_config = cv_config
         self.training_config = training_config
@@ -77,9 +78,10 @@ class CVOrchestrator:
         self._setup_scorer()
 
         # Optionally set up live plotting
-        self.plotter = None
-        if hasattr(self, "_setup_plotter"):
-            self._setup_plotter()
+        if make_plots:
+            self.plotter = LiveCVPlotter(
+                output_dir=self.output_dir,
+            )
 
     def _setup_directories(self):
         """Create output directories based on configuration."""
@@ -208,7 +210,7 @@ class CVOrchestrator:
             # Cache the bundle
             print(f"Caching features to: {cache_path}")
             io_bundle.save_npz(cache_path)
-        
+
         # map y values to the appropriate ones for the CV config
         io_bundle.y = self._prepare_y(io_bundle.y, self.model_config.num_classes)
 
@@ -230,10 +232,12 @@ class CVOrchestrator:
         """Filter subjects based on training/testing sets and ignore lists."""
         # Start with all subjects
         n_subjects = len(io_bundle.subject_ids)
-        
+
         # Filter by dataset membership
         if self.cv_config.training_sets or self.cv_config.testing_sets:
-            relevant_sets = set(self.cv_config.training_sets + self.cv_config.testing_sets)
+            relevant_sets = set(
+                self.cv_config.training_sets + self.cv_config.testing_sets
+            )
             # Use np.isin or create mask correctly
             set_mask = np.zeros(n_subjects, dtype=bool)
             for dataset_name in relevant_sets:
@@ -243,7 +247,7 @@ class CVOrchestrator:
                 set_mask = set_mask | temp_mask  # Use regular OR, not in-place
         else:
             set_mask = np.ones(n_subjects, dtype=bool)
-        
+
         # Filter by ignore lists
         ignore_mask = np.ones(n_subjects, dtype=bool)
         for sub_idx in range(n_subjects):
@@ -259,14 +263,16 @@ class CVOrchestrator:
         print(f"io bundle X shape: {io_bundle.X.shape}")
         print(f"io bundle y shape: {io_bundle.y.shape}")
         print(f"set mask shape: {set_mask.shape}, num kept: {np.sum(set_mask)}")
-        print(f"ignore mask shape: {ignore_mask.shape}, num kept: {np.sum(ignore_mask)}")
+        print(
+            f"ignore mask shape: {ignore_mask.shape}, num kept: {np.sum(ignore_mask)}"
+        )
         print(f"mask shape: {final_mask.shape}, num kept: {np.sum(final_mask)}")
-        
+
         return (
             io_bundle.X[final_mask],
             io_bundle.y[final_mask],
             io_bundle.subject_ids[final_mask],
-            io_bundle.datasets[final_mask]
+            io_bundle.datasets[final_mask],
         )
 
     def _run_loo(self, X, y, subject_ids, dataset_names):
@@ -332,7 +338,6 @@ class CVOrchestrator:
             random_seed=self.cv_config.run_seed,
         )
 
-
     def _get_callbacks(self) -> List[keras.callbacks.Callback]:
         """Get Keras callbacks for training."""
         checkpoint_path = self.training_artifacts / "best_model.keras"
@@ -356,4 +361,4 @@ class CVOrchestrator:
                 / f"cv_results_{self.model_config.num_classes}_stages.csv"
             )
             if csv_path.exists():
-                self.plotter.update_plots(csv_path)
+                self.plotter.update_plots_from_csv(csv_path)

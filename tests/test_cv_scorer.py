@@ -177,8 +177,8 @@ def test_full_evaluation_pipeline():
             num_classes=4,
             base_filters=4,
             kernel_width=7,
-            wide_layers=2,
-            narrow_layers=2,
+            n_dilated_layers=2,
+            n_main_layers=2,
         )
         # Build the model by calling it once
         dummy_input = tf.random.normal((1, time_steps, n_features))
@@ -293,8 +293,8 @@ def test_custom_metrics():
             num_classes=2,
             base_filters=4,
             kernel_width=7,
-            wide_layers=1,
-            narrow_layers=1,
+            n_dilated_layers=1,
+            n_main_layers=1,
         )
         # Build model
         dummy_input = tf.random.normal((1, time_steps, n_features))

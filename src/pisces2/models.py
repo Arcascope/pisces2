@@ -158,6 +158,7 @@ class ConvBlock(layers.Layer):
 @keras.saving.register_keras_serializable()
 class StackedNormedConvBlocks(layers.Layer):
     MAX_FILTERS = 512
+
     def __init__(
         self,
         n_layers: int,
@@ -236,18 +237,18 @@ class TwoPathSleepModel(keras.Model, CVModel):
     def __init__(
         self,
         num_classes: int = 2,
+        kernel_width: int = 61,
         base_filters: int = 4,
-        filters_multiplier: int = 3,
-        kernel_width: int = 31,
         base_dilation: int = 2,
+        filters_multiplier: int = 3,
         dilation_multiplier: int = 3,
         regularization: float = 1e-5,
         regularizer: str | None = "l1",  # "l1" or "l1l2" or None
         softmax_output: bool = False,
         max_pool_size: int = 2,
         channels: int | None = None,
-        wide_layers: int = 3,
-        narrow_layers: int = 3,
+        n_dilated_layers: int = 3,
+        n_main_layers: int = 3,
         **kwargs,
     ):
         super(TwoPathSleepModel, self).__init__(**kwargs)
@@ -268,7 +269,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
         # Main branch - existing architecture
         self.main_branch = (
             StackedNormedConvBlocks(
-                n_layers=narrow_layers,
+                n_layers=n_main_layers,
                 base_filters=self.base_filters,
                 filters_multiplier=self.filters_multiplier,
                 kernel_size=self.kernel_width,
@@ -277,14 +278,14 @@ class TwoPathSleepModel(keras.Model, CVModel):
                 channels_in=bool(channels),
                 channels_out=True,
             )
-            if narrow_layers > 0
+            if n_main_layers > 0
             else None
         )
 
         # Wide/dilated branch for long-term temporal context
         self.wide_branch = (
             StackedNormedConvBlocks(
-                n_layers=wide_layers,
+                n_layers=n_dilated_layers,
                 base_filters=self.base_filters,
                 filters_multiplier=self.filters_multiplier,
                 kernel_size=self.kernel_width,
@@ -295,7 +296,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
                 channels_in=bool(channels),
                 channels_out=True,
             )
-            if wide_layers > 0
+            if n_dilated_layers > 0
             else None
         )
 
@@ -316,7 +317,9 @@ class TwoPathSleepModel(keras.Model, CVModel):
             use_batchnorm=False,
             activation=None,
         )
-        self.max_pool = layers.MaxPool1D(pool_size=max_pool_size, strides=max_pool_size, name="final_maxpool")
+        self.max_pool = layers.MaxPool1D(
+            pool_size=max_pool_size, strides=max_pool_size, name="final_maxpool"
+        )
         self.output_layer = (
             layers.Softmax(name="softmax") if self.softmax_output else layers.Identity()
         )
@@ -389,7 +392,6 @@ class TwoPathSleepModel(keras.Model, CVModel):
     def _l1l2reg(self):
         """Return a L1L2 regularizer for Conv1D layers."""
         return keras.regularizers.L1L2(l1=self.layer_regularization, l2=1e-4)
-
 
     def get_preprocessing_pipeline(self) -> Pipeline:
         """Return preprocessing pipeline for this model.

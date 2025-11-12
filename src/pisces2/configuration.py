@@ -9,10 +9,24 @@ from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from typing import List, Optional
 
+import pisces2.models as models
+
+
+def get_config_by_name(model_name: str):
+    model_name = model_name.lower()
+    if model_name == "2path" or model_name == "TwoPath":
+        return
+
 
 @dataclass
 class ModelConfig:
-    """Configuration for model architecture and hyperparameters.
+    def make_model(self) -> models.CVModel:
+        raise NotImplementedError("Subclasses must override this method.")
+
+
+@dataclass
+class TwoPathModelConfig(ModelConfig):
+    """Configuration for Two Path model architecture and hyperparameters.
 
     This class defines the model structure and training hyperparameters
     that are specific to the model architecture itself.
@@ -31,10 +45,11 @@ class ModelConfig:
     kernel_width: int = 61
     base_filters: int = 4
     base_dilation: int = 2
-    dilation_multiplier: int = 2
-    filters_multiplier: int = 2
+    filters_multiplier: int = 3
+    dilation_multiplier: int = 3
     n_main_layers: int = 2
     n_dilated_layers: int = 2
+    l1reg: float = 3e-5
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -69,6 +84,9 @@ class ModelConfig:
         with open(filepath, "r") as f:
             data = json.load(f)
         return cls.from_dict(data)
+
+    def make_model(self) -> models.TwoPathSleepModel:
+        return models.TwoPathSleepModel(**self.to_dict())
 
 
 @dataclass
@@ -187,4 +205,3 @@ class TrainingConfig:
     force_retrain: bool = False
 
     focal_alpha: Optional[List[float]] = None
-

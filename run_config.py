@@ -98,29 +98,6 @@ def load_datasets(dataset_names: List[str]) -> List[DataSetObject]:
     return datasets
 
 
-def create_model_factory(
-    model_config: ModelConfig, training_config: TrainingConfig
-) -> Callable[[], TwoPathSleepModel]:
-    """Create a factory function that builds fresh model instances."""
-
-    def factory():
-        return TwoPathSleepModel(
-            num_classes=model_config.num_classes,
-            base_filters=model_config.base_filters,
-            filters_multiplier=model_config.filters_multiplier,
-            kernel_width=model_config.kernel_width,
-            base_dilation=model_config.base_dilation,
-            dilation_multiplier=model_config.dilation_multiplier,
-            regularization=training_config.l1reg,
-            narrow_layers=model_config.n_main_layers,
-            wide_layers=model_config.n_dilated_layers,
-            regularizer="l1l2",
-            softmax_output=False,
-        )
-
-    return factory
-
-
 def run_from_json(json_dict: dict):
     """Run cross-validation experiment from JSON configuration.
 
@@ -179,28 +156,16 @@ def run_from_json(json_dict: dict):
     print(f"\nSuccessfully loaded {len(datasets)} datasets")
     print()
 
-    # Create model factory
-    model_factory = create_model_factory(model_config, training_config)
-
     # Create orchestrator
     print("Initializing cross-validation orchestrator...")
     orchestrator = CVOrchestrator(
-        model_factory=model_factory,
         model_config=model_config,
         training_config=training_config,
         cv_config=cv_config,
         data_sets=datasets,
         ignore_ids=dataset_ignore_ids,
+        make_plots=enable_plotting,
     )
-
-    # Optionally add live plotting
-    if enable_plotting:
-        training_name = " + ".join([set_names_pretty.get(s, s) for s in training_sets])
-        orchestrator.plotter = LiveCVPlotter(
-            output_dir=orchestrator.output_dir,
-            training_set_name=training_name,
-            num_classes=num_classes,
-        )
 
     print(f"Output directory: {orchestrator.output_dir}")
     print()
