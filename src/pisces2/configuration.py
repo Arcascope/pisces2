@@ -15,14 +15,18 @@ import pisces2.models as models
 def get_config_by_name(model_name: str):
     model_name = model_name.lower()
     if model_name == "2path" or model_name == "TwoPath":
-        return
+        return TwoPathModelConfig
+    else:
+        raise NotImplementedError("This model is not understood at this time. To implement a new model, follow the example of TwoPathModelConfig")
 
 
 @dataclass
 class ModelConfig:
+    num_classes: int
+
     def make_model(self) -> models.CVModel:
         raise NotImplementedError("Subclasses must override this method.")
-
+    
 
 @dataclass
 class TwoPathModelConfig(ModelConfig):
@@ -41,7 +45,6 @@ class TwoPathModelConfig(ModelConfig):
         l1reg: L1 regularization strength
     """
 
-    num_classes: int
     kernel_width: int = 61
     base_filters: int = 4
     base_dilation: int = 2
