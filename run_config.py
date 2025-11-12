@@ -27,7 +27,7 @@ os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 import numpy as np
 import tensorflow as tf
 
-from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig
+from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig, get_config_by_name
 from pisces2.models import TwoPathSleepModel
 from pisces2.cv_orchestrator import CVOrchestrator
 from pisces2.data_sets import DataSetObject
@@ -119,15 +119,17 @@ def run_from_json(json_dict: dict):
     if run_time is None:
         run_time = int(time.time())
     run_time_str = str(run_time)
-    num_classes = json_dict.get("num_classes", 4)
+    assert (cfg_json := json_dict.get("model_config")) is not None
     enable_plotting = json_dict.get("enable_plotting", True)
 
-    if (cfg_json := json_dict.get("model_config")) is not None:
-        model_config = ModelConfig(num_classes=num_classes, **cfg_json)
-    if (cfg_json := json_dict.get("cv_config")) is not None:
-        cv_config = CrossValidationConfig(**cfg_json)
-    if (cfg_json := json_dict.get("training_config")) is not None:
-        training_config = TrainingConfig(**cfg_json)
+    assert (model_cfg_json := json_dict.get("model_config")) is not None
+    assert (cv_cfg_json := json_dict.get("cv_config")) is not None
+    assert (training_cfg_json := json_dict.get("training_config")) is not None
+    num_classes = model_cfg_json["num_classes"]
+    config_class = get_config_by_name(model_cfg_json.pop("name"))
+    cv_config = CrossValidationConfig(**cv_cfg_json)
+    training_config = TrainingConfig(**training_cfg_json)
+    model_config = config_class(**model_cfg_json)
 
     if cv_config.run_extn is None:
         cv_config.run_extn = f"CV_{num_classes}_classes_{run_time_str}"

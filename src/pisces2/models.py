@@ -242,7 +242,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
         base_dilation: int = 2,
         filters_multiplier: int = 3,
         dilation_multiplier: int = 3,
-        regularization: float = 1e-5,
+        l1reg: float = 1e-5,
         regularizer: str | None = "l1",  # "l1" or "l1l2" or None
         softmax_output: bool = False,
         max_pool_size: int = 2,
@@ -258,7 +258,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
         self.kernel_width = kernel_width
         self.base_dilation = base_dilation
         self.dilation_multiplier = dilation_multiplier
-        self.layer_regularization = regularization
+        self.layer_regularization = l1reg
         self.regularizer = regularizer
         self.channels = channels
 
