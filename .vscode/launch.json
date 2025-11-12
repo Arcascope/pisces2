@@ -67,7 +67,9 @@
                 "--json",
                 "${workspaceFolder}/example_configs/LogReg_train_healthy_test_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results"
+                "${workspaceFolder}/new_results",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
         },
         {
@@ -80,7 +82,9 @@
                 "--json",
                 "${workspaceFolder}/example_configs/LogReg_train_hc_test_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results"
+                "${workspaceFolder}/new_results",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
         },
         {
@@ -93,7 +97,9 @@
                 "--json",
                 "${workspaceFolder}/example_configs/LogReg_train_clinical_test_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results"
+                "${workspaceFolder}/new_results",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
         },
         {
@@ -106,7 +112,9 @@
                 "--json",
                 "${workspaceFolder}/example_configs/loo_2class_train_healthy_test_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results"
+                "${workspaceFolder}/new_results",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
         },
         {
@@ -119,7 +127,9 @@
                 "--json",
                 "${workspaceFolder}/example_configs/loo_2class_train_hc_test_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results"
+                "${workspaceFolder}/new_results",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
         },
         {
@@ -132,7 +142,9 @@
                 "--json",
                 "${workspaceFolder}/example_configs/loo_2class_train_clinical_test_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results"
+                "${workspaceFolder}/new_results",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
         }
     ]

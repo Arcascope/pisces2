@@ -288,7 +288,7 @@ Examples:
 
     # If user provided diagnosis CSV on CLI, inject/override into JSON config
     if args.diagnosis_csv:
-        json_dict["diagnosis_csv"] = args.diagnosis_csv
+        json_dict["diagnosis_csv"] = Path(args.diagnosis_csv)
 
     # Run experiment
     results = timed_run_wrapper(run_from_json, json_dict)

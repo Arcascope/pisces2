@@ -56,7 +56,7 @@ class LiveCVPlotter:
         self.diagnosis_df = None
 
         # Load diagnosis data if provided
-        if diagnosis_csv is not None and diagnosis_csv.exists():
+        if self.diagnosis_csv is not None and self.diagnosis_csv.exists():
             self.diagnosis_df = pd.read_csv(diagnosis_csv)
 
         # Set up figure directory
