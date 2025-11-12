@@ -85,7 +85,7 @@
                 "--json",
                 "${workspaceFolder}/example_configs/loo_2class_train_healthy_test_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results/train_healthy/"
+                "${workspaceFolder}/new_results"
             ]
         },
         {
@@ -98,7 +98,7 @@
                 "--json",
                 "${workspaceFolder}/example_configs/loo_2class_train_hc_test_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results/train_both/"
+                "${workspaceFolder}/new_results"
             ]
         },
         {
@@ -111,7 +111,7 @@
                 "--json",
                 "${workspaceFolder}/example_configs/loo_2class_train_clinical_test_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results/train_osa/"
+                "${workspaceFolder}/new_results"
             ]
         }
     ]

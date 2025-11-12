@@ -13,6 +13,7 @@
     "n_dilated_layers": 3
   },
   "cv_config": {
+    "run_extn": "2path-tr-hc",
     "training_sets": [
       "walch_et_al",
       "hf_cleaned"
