@@ -74,14 +74,15 @@ class CVOrchestrator:
         # Set up directories
         self._setup_directories()
 
-        # Initialize scorer
-        self._setup_scorer()
-
         # Optionally set up live plotting
+        self.plotter = None
         if make_plots:
             self.plotter = LiveCVPlotter(
                 output_dir=self.output_dir,
             )
+
+        # Initialize scorer
+        self._setup_scorer()
 
     def _setup_directories(self):
         """Create output directories based on configuration."""
@@ -134,7 +135,10 @@ class CVOrchestrator:
         ]
 
         self.scorer = CrossValidationScorer(
-            filepath=str(csv_path), config=scorer_config, custom_metrics=custom_metrics
+            output_dir=self.plotter.output_dir,
+            config=scorer_config,
+            custom_metrics=custom_metrics,
+            plotter=self.plotter,
         )
 
         print(f"Results will be logged to: {csv_path}")

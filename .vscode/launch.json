@@ -18,6 +18,19 @@
             ]
         },
         {
+            "name": "Log Reg: train healthy, test healthy + osa",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/LogReg_train_healthy_test_hc.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results/train_healthy/"
+            ]
+        },
+        {
             "name": "2path: train healthy, test healthy + osa",
             "type": "debugpy",
             "request": "launch",

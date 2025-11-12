@@ -1,0 +1,35 @@
+{
+  "enable_plotting": true,
+  "run_extn": "LogReg-tr-healthy",
+  "model_config": {
+    "name": "2path",
+    "num_classes": 2,
+    "base_dilation": 2,
+    "base_filters": 4,
+    "dilation_multiplier": 3,
+    "filters_multiplier": 3,
+    "kernel_width": 101,
+    "n_main_layers": 0,
+    "n_dilated_layers": 0,
+    "l1reg": 3.0e-05
+  },
+  "cv_config": {
+    "training_sets": [
+      "walch_et_al"
+    ],
+    "testing_sets": [
+      "walch_et_al",
+      "hf_cleaned"
+    ],
+    "cv_type": "LOO",
+    "leave_k_out": null,
+    "mc_iterations": 3
+  },
+  "training_config": {
+    "run_seed": 123,
+    "epochs": 100,
+    "batch_size": 16,
+    "lr": 0.00445,
+    "weight_decay": 0.003
+  }
+}

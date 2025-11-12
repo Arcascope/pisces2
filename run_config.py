@@ -27,7 +27,12 @@ os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 import numpy as np
 import tensorflow as tf
 
-from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig, get_config_by_name
+from pisces2.configuration import (
+    ModelConfig,
+    CrossValidationConfig,
+    TrainingConfig,
+    get_config_by_name,
+)
 from pisces2.models import TwoPathSleepModel
 from pisces2.cv_orchestrator import CVOrchestrator
 from pisces2.data_sets import DataSetObject
@@ -65,14 +70,6 @@ dataset_ignore_ids = {
     ],
     "hybrid_motion": ["7749105", "8258170", "5383425"],
     "chop": ["332"],
-}
-
-set_names_pretty = {
-    "walch_et_al": "Healthy",
-    "hf_cleaned": "Clinical",
-    "dreamt": "DREAMT",
-    "hybrid_motion": "Hybrid",
-    "chop": "CHOP",
 }
 
 
@@ -177,11 +174,6 @@ def run_from_json(json_dict: dict):
     print("STARTING CROSS-VALIDATION")
     print("=" * 80)
     results_df = orchestrator.run()
-
-    # Create final summary figure if plotting is enabled
-    if enable_plotting and orchestrator.plotter:
-        csv_path = orchestrator.output_dir / f"cv_results_{num_classes}_stages.csv"
-        orchestrator.plotter.create_summary_figure(csv_path)
 
     # Print summary
     print()

@@ -235,7 +235,7 @@ class LiveCVPlotter:
     ):
         curves_by_legend_key = defaultdict(list)
 
-        for curve in roc_curves:
+        for curve in roc_curves.roc_list:
             curves_by_legend_key[curve.legend_key].append(curve)
 
         data_set_curve_list: List[Tuple[str, List[roca.ROCResult]]] = list(
@@ -262,7 +262,7 @@ class LiveCVPlotter:
             aucs = []
 
             # Plot individual curves for this dataset
-            for i, (test_key, roc_data) in enumerate(curves.items()):
+            for i, roc_data in enumerate(curves):
                 roc_data: roca.ROCResult
                 fpr = roc_data.fpr
                 tpr = roc_data.tpr
@@ -282,7 +282,7 @@ class LiveCVPlotter:
 
                 # Plot individual curve with lighter version of dataset color
                 if not mean_curves_only:
-                    print(f"Plotting ROC for {test_key} with AUC {auc:.3f}")
+                    print(f"Plotting ROC for {roc_data.legend_key} with AUC {auc:.3f}")
                     ax.plot(
                         fpr,
                         tpr,
@@ -639,6 +639,7 @@ class LiveCVPlotter:
         plt.close(fig)
 
     def debug_plot(
+        self,
         subject_id: str,
         dataset_name: str,
         num_classes: int,
