@@ -264,7 +264,7 @@ Examples:
 
     if not args.json:
         parser.print_help()
-        print("\nError: --json argument is required (or use --create-examples)")
+        print("\nError: --json argument is required")
         exit(1)
 
     # Override results directory if specified
