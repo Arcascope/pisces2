@@ -515,7 +515,7 @@ class CrossValidationScorer(CSVLogger):
                 test_threshold=test_threshold,
             )
 
-            legend_key = f"Test: {test_set_names} Train: {train_dataset_name}"
+            legend_key = f"Test: {dataset_name} Train: {train_dataset_name}"
             roc_result = roca.ROCResult.from_predictions(
                 y_true=y_true_subj,
                 y_proba=y_pred_proba_subj,
