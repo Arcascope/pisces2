@@ -6,10 +6,11 @@ from keras import layers
 import tensorflow as tf
 
 from pisces2.masked_metrics import MaskedMetrics
+from pisces2.cv_model import CVModel
 
 
 @keras.saving.register_keras_serializable()
-class LocalGlobalLSTM(keras.Model):
+class LocalGlobalLSTM(keras.Model, CVModel):
     def __init__(
         self,
         num_classes=2,
@@ -108,68 +109,6 @@ class LocalGlobalLSTM(keras.Model):
         else:
             raise ValueError(f"Unsupported number of classes: {self.num_classes}")
 
-    def train_with_early_stopping(
-        self,
-        train_x,
-        train_y,
-        checkpoint_path: str | Path,
-        verbose: int = 1,
-        epochs: int = 150,
-        batch_size: int = 32,
-        stopping_patience: int = 30,
-        lr_reduce_patience: int = 15,
-        fit_seed: int | None = None,
-        tflite_path: str | Path | None = None,
-    ):
-        monitor_metric = "loss"
-        metric_mode = "min"
-        callbacks = [
-            keras.callbacks.EarlyStopping(
-                monitor=monitor_metric,
-                patience=stopping_patience,
-                restore_best_weights=True,
-                verbose=0,
-                mode=metric_mode,
-            ),
-            keras.callbacks.ModelCheckpoint(
-                checkpoint_path,
-                monitor=monitor_metric,
-                save_best_only=True,
-                verbose=0,
-                mode=metric_mode,
-            ),
-            keras.callbacks.ReduceLROnPlateau(
-                monitor=monitor_metric,
-                factor=0.8,
-                patience=lr_reduce_patience,
-                min_lr=1e-6,
-                verbose=0,
-                mode=metric_mode,
-            ),
-        ] 
-
-        if fit_seed is not None:
-            print(f"Setting fit seed to {fit_seed} for reproducibility")
-            tf.config.experimental.enable_op_determinism()
-            keras.utils.set_random_seed(fit_seed)
-        self.masked_metrics_compile(
-            initial_lr=4.5e-3,
-            weight_decay=3e-3
-        )
-        metrics_history = self.fit(
-            train_x, train_y,
-            epochs=epochs,
-            batch_size=batch_size,
-            validation_split=0.0,
-            verbose=verbose,
-            callbacks=callbacks
-        )
-        
-        # Optionally save to TFLite after training
-        if tflite_path is not None:
-            self.save_to_tflite(tflite_path)
-            
-        return metrics_history
     def train_with_callbacks(
         self,
         train_x: np.ndarray,
