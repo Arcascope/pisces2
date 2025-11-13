@@ -28,15 +28,12 @@ import numpy as np
 import tensorflow as tf
 
 from pisces2.configuration import (
-    ModelConfig,
     CrossValidationConfig,
     TrainingConfig,
     get_config_by_name,
 )
-from pisces2.models import TwoPathSleepModel
 from pisces2.cv_orchestrator import CVOrchestrator
 from pisces2.data_sets import DataSetObject
-from pisces2.live_plotting import LiveCVPlotter
 
 
 # =============================================================================
@@ -124,9 +121,11 @@ def run_from_json(json_dict: dict):
     assert (training_cfg_json := json_dict.get("training_config")) is not None
     num_classes = model_cfg_json["num_classes"]
     config_class = get_config_by_name(model_cfg_json.pop("name"))
+    
+    # Set up configurations
+    model_config = config_class(**model_cfg_json)
     cv_config = CrossValidationConfig(**cv_cfg_json)
     training_config = TrainingConfig(**training_cfg_json)
-    model_config = config_class(**model_cfg_json)
 
     if cv_config.run_extn is None:
         cv_config.run_extn = f"CV_{num_classes}_classes_{run_time_str}"
