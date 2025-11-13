@@ -13,8 +13,7 @@ from typing import DefaultDict, Dict, Iterable, List, Optional, Tuple
 
 import pandas as pd
 import numpy as np
-from senpy import api as spa
-
+import senpy
 
 def determine_header_rows_and_delimiter(
     filename: Path | str,
@@ -680,7 +679,7 @@ def compute_motion_rates(
     x_col=X_COL,
     y_col=Y_COL,
     z_col=Z_COL,
-) -> spa.MotionFeatures:
+) -> senpy.MotionFeatures:
 
     samples_per_segment = (
         nfft
@@ -787,13 +786,13 @@ def compute_motion_rates(
         max_change_per_sec=br_max_change_per_second_smoothing,
         sampling_rate=1 / time_resolution,
     )
-    return spa.MotionFeatures(
+    return senpy.MotionFeatures(
         breathing_rate=BR_smooth,
         heart_rate=HR_smooth,
         frequency_sum=freq_sum,
         breathing_rate_std=None,
         heart_rate_std=None,
-        spectrogram=spa.SpectrogramResult(
+        spectrogram=senpy.SpectrogramResult(
             frequencies=f_full,
             times=t_spec,
             Sxx=p_full,
