@@ -11,6 +11,8 @@
             "program": "${workspaceFolder}/src/pisces2/live_plotting.py",
             "console": "integratedTerminal",
             "args": [
+                "--title-tag",
+                "Logistic Regression",
                 "-o",
                 "${workspaceFolder}/new_results/LogReg/",
                 "-d",
@@ -30,6 +32,8 @@
             "program": "${workspaceFolder}/src/pisces2/live_plotting.py",
             "console": "integratedTerminal",
             "args": [
+                "--title-tag",
+                "Two Path",
                 "-o",
                 "${workspaceFolder}/new_results/TwoPath/",
                 "-d",
@@ -38,6 +42,27 @@
                 "${workspaceFolder}/new_results/2path-tr-hc",
                 "-d",
                 "${workspaceFolder}/new_results/2path-tr-clinical",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+            ]
+        },
+        {
+            "name": "Combine LSTM Experiments",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/src/pisces2/live_plotting.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--title-tag",
+                "LSTM",
+                "-o",
+                "${workspaceFolder}/new_results/LSTM/",
+                "-d",
+                "${workspaceFolder}/new_results/LSTM-tr-healthy",
+                "-d",
+                "${workspaceFolder}/new_results/LSTM-tr-hc",
+                "-d",
+                "${workspaceFolder}/new_results/LSTM-tr-clinical",
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]

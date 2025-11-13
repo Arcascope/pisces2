@@ -23,7 +23,6 @@ import pisces2.roc_analysis as roca
 import pisces2.plotting as plotting
 from pisces2.stats import quick_ci95
 
-
 class LiveCVPlotter:
     """Create and update plots during CV experiments.
 
@@ -38,6 +37,7 @@ class LiveCVPlotter:
         palette: Optional[Dict[str, str]] = None,
         pretty_set_names: Optional[Dict[str, str]] = None,
         diagnosis_csv: Optional[Path] = None,
+        title_tag: Optional[str] = None,
     ):
         """Initialize the plotter.
 
@@ -54,6 +54,7 @@ class LiveCVPlotter:
         self.pretty_set_names = pretty_set_names
         self.diagnosis_csv = diagnosis_csv
         self.diagnosis_df = None
+        self.title_tag = title_tag
 
         # Load diagnosis data if provided
         if self.diagnosis_csv is not None and self.diagnosis_csv.exists():
@@ -200,7 +201,7 @@ class LiveCVPlotter:
         ax.set_xlabel("Wake Accuracy", fontweight="bold")
         ax.set_ylabel("Sleep Accuracy", fontweight="bold")
         ax.set_title(
-            f"Sleep vs Wake Tradeoff by Training Set",
+            f"Sleep vs Wake Tradeoff",
             fontweight="bold",
         )
         ax.set_xlim(0, 1.05)
@@ -337,8 +338,8 @@ class LiveCVPlotter:
         )
 
         # Formatting
-        ax.set_xlabel("Wake scored as NREM or REM (False Positive Rate)")
-        ax.set_ylabel("Sleep scored as Sleep (True Positive Rate)")
+        ax.set_xlabel("Wake scored as Sleep (FPR)")
+        ax.set_ylabel("Sleep scored as Sleep (TPR)")
 
         ax.legend(loc="lower right")
 
@@ -401,10 +402,15 @@ class LiveCVPlotter:
             self._add_tradeoff_subplot(df, ax4)
 
         fig.suptitle(
-            f"Cross-Validation Summary",
+            f"Cross-Validation Summary{f' - {self.title_tag}' if self.title_tag else ''}",
             fontsize=14,
             fontweight="bold",
         )
+
+        plotting.add_subplot_title(ax1, "A.")
+        plotting.add_subplot_title(ax2, "B.")
+        plotting.add_subplot_title(ax3, "C.")
+        plotting.add_subplot_title(ax4, "D.")
 
         fig.savefig(self.fig_dir / "cv_summary.png", dpi=250, bbox_inches="tight")
         plt.close(fig)
@@ -1032,6 +1038,11 @@ def parse_args():
         type=str,
         help="JSON file with dataset pretty names mapping",
     )
+    parser.add_argument(
+        "--title-tag",
+        type=str,
+        help="Optional title tag for plots",
+    )
 
     return parser.parse_args()
 
@@ -1072,6 +1083,7 @@ def main():
         palette=palette,
         pretty_set_names=pretty_names,
         diagnosis_csv=args.diagnosis_csv,
+        title_tag=args.title_tag,
     )
 
     plotter.create_summary_figure(df_concat, roc_concat)

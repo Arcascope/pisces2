@@ -30,7 +30,7 @@ sns.set_palette(SNS_PALETTE_NAME)
 plt.rcParams.update({"font.size": 20})
 
 
-def add_subplot_title(ax: plt.Axes, title: str, fontsize: int):
+def add_subplot_title(ax: plt.Axes, title: str, fontsize: int=30):
     """
     Add a title to the subplot with a specific font size.
     """
@@ -1457,13 +1457,6 @@ def plot_subject_results(
         plt.close()
     else:
         plt.show()
-
-
-def add_subplot_title(ax: plt.Axes, title: str, fontsize: int):
-    """
-    Add a title to the subplot with a specific font size.
-    """
-    ax.set_title(title, fontsize=fontsize, fontweight="bold", loc="left", pad=20)
 
 
 def plot_sleep_wake_performance(
