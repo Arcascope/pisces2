@@ -163,6 +163,7 @@ def run_from_json(json_dict: dict):
         data_sets=datasets,
         ignore_ids=dataset_ignore_ids,
         make_plots=enable_plotting,
+        title_tag=json_dict.get("title_tag"),
         diagnosis_csv=json_dict.get("diagnosis_csv")
     )
 
@@ -264,6 +265,11 @@ Examples:
         type=str,
         help="Path to clinical diagnosis CSV file (optional). This will be added to the JSON config and forwarded to the live plotter.",
     )
+    parser.add_argument(
+        "--title-tag",
+        type=str,
+        help="Custom title tag for live plotting (optional)",
+    )
 
     args = parser.parse_args()
 
@@ -288,6 +294,9 @@ Examples:
     # If user provided diagnosis CSV on CLI, inject/override into JSON config
     if args.diagnosis_csv:
         json_dict["diagnosis_csv"] = Path(args.diagnosis_csv)
+    
+    if args.title_tag:
+        json_dict["title_tag"] = args.title_tag
 
     # Run experiment
     results = timed_run_wrapper(run_from_json, json_dict)

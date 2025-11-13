@@ -231,6 +231,21 @@
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
+        },
+        {
+            "name": "Easy to classify wake: test healthy + osa",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/EasyToClassify_hc.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+            ]
         }
     ]
 }

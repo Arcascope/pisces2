@@ -49,6 +49,7 @@ class CVOrchestrator:
         data_sets: List[DataSetObject],
         ignore_ids: Optional[Dict[str, List[str]]] = None,
         make_plots: bool = True,
+        title_tag: Optional[str] = None,
         diagnosis_csv: str | Path | None = None
     ):
         """Initialize the orchestrator.
@@ -80,7 +81,8 @@ class CVOrchestrator:
         if make_plots:
             self.plotter = LiveCVPlotter(
                 output_dir=self.output_dir,
-                diagnosis_csv=diagnosis_csv
+                diagnosis_csv=diagnosis_csv,
+                title_tag=title_tag,
             )
 
         # Initialize scorer
@@ -124,7 +126,7 @@ class CVOrchestrator:
         scorer_config = ScorerConfig(
             num_classes=self.model_config.num_classes,
             target_sleep_accuracy=self.cv_config.target_sleep_accuracy,
-            log_batch=True,
+            log_batch=False,
         )
 
         csv_path = (

@@ -414,11 +414,35 @@ class LiveCVPlotter:
 
         fig.savefig(self.fig_dir / "cv_summary.png", dpi=250, bbox_inches="tight")
         plt.close(fig)
+    def x_col(self) -> str:
+        return "Test Subject Data Set"
     
-    def _get_boxen_kws(self):
+    def hue_col(self) -> str:
+        return "Training Data Set"
+    
+    def adjust_legend(self, ax: plt.Axes, legend: bool,
+                      title: str | None = None):
+        if not legend:
+            ax.get_legend().remove()
+        else:
+            legend = ax.get_legend()
+            handles, labels = ax.get_legend_handles_labels()
+            if title is None:
+                title = self.hue_col()
+            ax.legend(
+                handles=handles,
+                labels=labels,
+                ncol=len(handles),
+                title=title,
+                loc="lower center",
+            )
+
+    
+    def _get_boxen_kws(self, all_sets: List[str]):
+        palette_used = {ds: self.palette.get(ds, "#333333") for ds in all_sets}
         return {
-            "palette": self.palette,
-            "hue_order": sorted(self.palette.keys(),
+            "palette": palette_used,
+            "hue_order": sorted(palette_used.keys(),
                                 key=lambda x: plotting.set_order_mapper(x)),
         }
 
@@ -457,15 +481,14 @@ class LiveCVPlotter:
         ndiag_str = "Healthy"
         df_filled = df_with_diag.fillna(value={osa_col: ndiag_str})
 
-        x_col = "pretty_x"
-        hue_col = "pretty_hue"
+        x_col = self.x_col()
+        hue_col = self.hue_col()
         df_enriched = self._enrich_df(
             df_filled, pretty_x_col=x_col, pretty_hue_col=hue_col
         )
 
         # Get unique training datasets for palette
         train_datasets = df_enriched[hue_col].unique()
-        # boxen_colors = {ds: self.palette.get(ds, "#333333") for ds in train_datasets}
 
         try:
             sns.boxenplot(
@@ -475,12 +498,13 @@ class LiveCVPlotter:
                 hue=hue_col,
                 ax=ax,
                 order=[ndiag_str, "Mild", "Moderate", "Severe"],
-                **self._get_boxen_kws()
+                **self._get_boxen_kws(train_datasets)
             )
             ax.set_ylabel("Wake Accuracy", fontweight="bold")
             ax.set_xlabel("OSA Status", fontweight="bold")
             ax.set_ylim(0, 1.05)
             ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5)
+            self.adjust_legend(ax, legend)
             plotting.make_plot_pretty(ax)
 
         except Exception as e:
@@ -498,25 +522,28 @@ class LiveCVPlotter:
         if y_col not in df.columns:
             return False
         # Create plot
-        x_col = "pretty_x"
-        hue_col = "pretty_hue"
+        x_col = self.x_col()
+        hue_col = self.hue_col()
+        df_enriched = self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col)
+        train_datasets = df_enriched[hue_col].unique()
         sns.boxenplot(
-            data=self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col),
+            data=df_enriched,
             x=x_col,
             y=y_col,
             hue=hue_col,
             ax=ax,
-            **self._get_boxen_kws(),
+            **self._get_boxen_kws(train_datasets),
         )
         ax.set_ylabel("Wake Accuracy", fontweight="bold")
         ax.set_xlabel("Test Subject Data Set")
         ax.set_ylim(0, 1.05)
         ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5)
+        self.adjust_legend(ax, legend)
         plotting.make_plot_pretty(ax)
         return True
-
+    
     def _add_sleep_accuracy_subplot(self, df: pd.DataFrame, ax: plt.Axes,
-                                    legend: bool = False) -> bool:
+                                    legend: bool = True) -> bool:
         """Add sleep accuracy plot to existing axes."""
         y_col = (
             "sleep_accuracy_train_threshold"
@@ -527,21 +554,24 @@ class LiveCVPlotter:
             return False
 
         # Create plot
-        x_col = "pretty_x"
-        hue_col = "pretty_hue"
+        x_col = self.x_col()
+        hue_col = self.hue_col()
+        df_enriched = self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col)
+        train_datasets = df_enriched[hue_col].unique()
         sns.boxenplot(
-            data=self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col),
+            data=df_enriched,
             x=x_col,
             y=y_col,
             hue=hue_col,
             ax=ax,
-            **self._get_boxen_kws(),
+            **self._get_boxen_kws(train_datasets),
         )
         ax.set_ylabel("Sleep Accuracy", fontweight="bold")
-        ax.set_xlabel("Test Subject Data Set")
+        ax.set_xlabel(x_col)
         ax.set_ylim(0, 1.05)
         ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5)
         plotting.make_plot_pretty(ax)
+        self.adjust_legend(ax, legend)
         return True
 
     def _add_tradeoff_subplot(self, df: pd.DataFrame, ax: plt.Axes):

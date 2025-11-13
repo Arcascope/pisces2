@@ -15,12 +15,14 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         self,
         kernel_width: int = 5,
         mean_cutoff_scalar=1.0,
+        num_classes: int = 2,
         **kwargs,
     ):
         super(EasyToClassifyWakeClassifier, self).__init__(**kwargs)
         self.kernel_width = kernel_width
         self.smoother = self._generate_gaussian_kernel()
         self.mean_cutoff_scalar = mean_cutoff_scalar
+        self.num_classes = num_classes
 
     def _generate_gaussian_kernel(self):
         """Compute the gaussian coefficients, then store in Conv1D weights.
@@ -65,6 +67,27 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         pass
 
     def call(self, inputs, training=False):
+        smooth_freq_sum = self._smooth_frequency_sum(inputs)
+        # reduce time resolution by factor of 2
+        smooth_freq_sum = keras.layers.MaxPool1D(pool_size=2, strides=2)(smooth_freq_sum)
+        smooth_freq_sum = keras.ops.squeeze(smooth_freq_sum, axis=-1)  # Shape: (B, T)
+        smooth_freq_sum /= keras.ops.max(smooth_freq_sum) + 1e-6  # Normalize to [0, 1]
+
+        # Create probability vector
+        proba_remainder = 1.0 - smooth_freq_sum
+        if self.num_classes == 2:
+            output = keras.ops.stack([smooth_freq_sum, proba_remainder], axis=-1)
+        else:
+            # Distribute remainder equally among other classes
+            other_class_proba = proba_remainder / (self.num_classes - 1)
+            other_classes = keras.ops.repeat(other_class_proba, repeats=self.num_classes - 1, axis=-1)
+            output = keras.ops.stack([smooth_freq_sum, other_classes], axis=-1)
+        
+        # Return logits
+        output = keras.ops.log((output / (1 - output + 1e-6)) + 1e-6)
+        return output
+
+    def _smooth_frequency_sum(self, inputs):
         # if inputs has channels dimension, take max along it
         if len(inputs.shape) == 4:
             inputs = keras.ops.max(inputs, axis=-1)  # Shape: (B, T, F)

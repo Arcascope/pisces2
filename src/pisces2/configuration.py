@@ -156,6 +156,7 @@ class EasyToClassifyWakeConfig(ModelConfig):
     
     kernel_width: int = 5
     mean_cutoff_scalar: float = 1.0
+    num_classes: int = 2
 
     def make_model(self) -> models.EasyToClassifyWakeClassifier:
         return models.EasyToClassifyWakeClassifier(**asdict(self))

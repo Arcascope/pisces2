@@ -389,7 +389,6 @@ class CrossValidationScorer(CSVLogger):
         metrics["pred_waso_minutes"] = metrics_train_thresh["pred_waso_minutes"]
         metrics["true_waso_count"] = metrics_train_thresh["true_waso_count"]
         metrics["pred_waso_count"] = metrics_train_thresh["pred_waso_count"]
-        metrics["kappa"] = metrics_train_thresh["kappa"]
 
         return metrics
 
