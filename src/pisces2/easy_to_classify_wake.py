@@ -69,7 +69,9 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
     def call(self, inputs, training=False):
         smooth_freq_sum = self._smooth_frequency_sum(inputs)
         # reduce time resolution by factor of 2
-        smooth_freq_sum = keras.layers.MaxPool1D(pool_size=2, strides=2)(smooth_freq_sum)
+        n_pool = 2
+        smooth_freq_sum = n_pool * keras.layers.AveragePooling1D(
+            pool_size=n_pool, strides=n_pool)(smooth_freq_sum)
         smooth_freq_sum = keras.ops.squeeze(smooth_freq_sum, axis=-1)  # Shape: (B, T)
         smooth_freq_sum /= keras.ops.max(smooth_freq_sum) + 1e-6  # Normalize to [0, 1]
 

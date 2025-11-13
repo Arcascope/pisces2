@@ -1,0 +1,31 @@
+{
+  "enable_plotting": true,
+  "pipeline_config": {
+    "type": "spectrogram"
+  },
+  "model_config": {
+    "name": "lstm",
+    "num_classes": 2,
+    "feature_channels": 1
+  },
+  "cv_config": {
+    "run_extn": "LSTM-spec-loox-hybrid",
+    "training_sets": [
+      "walch_et_al"
+    ],
+    "testing_sets": [
+      "walch_et_al",
+      "hybrid_motion"
+    ],
+    "cv_type": "LOO",
+    "leave_k_out": null,
+    "mc_iterations": 1
+  },
+  "training_config": {
+    "run_seed": 123,
+    "epochs": 50,
+    "batch_size": 16,
+    "lr": 0.00445,
+    "weight_decay": 0.003
+  }
+}

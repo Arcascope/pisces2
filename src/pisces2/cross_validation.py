@@ -11,7 +11,9 @@ import pisces2.constants as constants
 
 
 def lr_adjust_and_early_stopping_callbacks(
-    checkpoint_path: Path, monitor_metric: str = "loss", metric_mode: str = "min"
+    checkpoint_path: Path,
+    monitor_metric: str = "loss",
+    metric_mode: str = "min"
 ) -> List[keras.callbacks.Callback]:
     monitor_metric = "loss"
     metric_mode = "min"
@@ -56,10 +58,10 @@ def leave_one_out_with_scorer(
     weight_decay: float = 1e-5,
     epochs: int = 100,
     batch_size: int = 32,
-    callbacks_factory: Callable[[], List[keras.callbacks.Callback]] | None = None,
+    callbacks_factory: Callable[[str], List[keras.callbacks.Callback]] | None = None,
     verbose: int = 0,
     fit_seed: int | None = None,
-):
+) -> CrossValidationScorer:
     """Leave-one-out cross-validation with CrossValidationScorer integration.
 
     This is a convenience function that demonstrates how to integrate
@@ -86,6 +88,7 @@ def leave_one_out_with_scorer(
     n_subjects = len(X_data)
     all_results = []
 
+    #MARK: LOO
     for i in range(n_subjects):
         subject_id = subject_ids[i]
         dataset_name = dataset_names[i]
@@ -104,6 +107,10 @@ def leave_one_out_with_scorer(
         # Filter training set if specified
         if training_sets is not None:
             train_idx = [j for j in train_idx if dataset_names[j] in training_sets]
+            #MARK: (LOOX)
+            # Also ensure we don't train on the test subject even
+            # if their dataset is in training_sets
+            train_idx = [j for j in train_idx if subject_ids[j] != subject_id]
 
         if len(train_idx) == 0:
             print(f"Warning: No training data for {subject_id}, skipping")
@@ -114,10 +121,23 @@ def leave_one_out_with_scorer(
         X_test = X_data.copy()[test_idx : test_idx + 1]  # Keep batch dimension
         y_test = y_data.copy()[test_idx : test_idx + 1]
 
+        # Determine training dataset name(s)
+        train_datasets = sorted(set([dataset_names[j] for j in train_idx]))
+        train_datasets_pretty = [
+            constants.SET_NAMES_PRETTY.get(s, s) for s in train_datasets
+        ]
+        train_dataset_name = "+".join(train_datasets_pretty)
+
+        pretty_test_set = constants.SET_NAMES_PRETTY.get(dataset_name, dataset_name)
+
+
         # Create and train model
         print(f"Training on {len(train_idx)} subjects...")
+        fold_0_padded = str(i).zfill(3)
+        unique_run_id = f"LOO_{dataset_name}_{subject_id}_fold_{fold_0_padded}"
+        unique_key_suffix = f"LOO_fold_{fold_0_padded}"
         model = model_factory()
-        callbacks = callbacks_factory() if callbacks_factory is not None else []
+        callbacks = callbacks_factory(unique_run_id) if callbacks_factory is not None else []
         model.train_with_callbacks(
             train_x=X_train,
             train_y=y_train,
@@ -130,18 +150,7 @@ def leave_one_out_with_scorer(
             fit_seed=fit_seed,
         )
 
-        # Determine training dataset name(s)
-        train_datasets = sorted(set([dataset_names[j] for j in train_idx]))
-        train_datasets_pretty = [
-            constants.SET_NAMES_PRETTY.get(s, s) for s in train_datasets
-        ]
-        train_dataset_name = "+".join(train_datasets_pretty)
-
-        pretty_test_set = constants.SET_NAMES_PRETTY.get(dataset_name, dataset_name)
-
         # Evaluate and log using scorer
-        fold_0_padded = str(i).zfill(3)
-        unique_key_suffix = f"LOO_fold_{fold_0_padded}"
         results = scorer.evaluate(
             model=model,
             train_x=X_train,

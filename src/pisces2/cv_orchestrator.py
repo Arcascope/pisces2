@@ -50,7 +50,8 @@ class CVOrchestrator:
         ignore_ids: Optional[Dict[str, List[str]]] = None,
         make_plots: bool = True,
         title_tag: Optional[str] = None,
-        diagnosis_csv: str | Path | None = None
+        diagnosis_csv: str | Path | None = None,
+        processing_type: Optional[str] = None,
     ):
         """Initialize the orchestrator.
 
@@ -67,6 +68,7 @@ class CVOrchestrator:
         self.training_config = training_config
         self.data_sets = data_sets
         self.ignore_ids = ignore_ids or {}
+        self.processing_type = processing_type or "standard"
 
         # Set up MaskedMetrics global configuration
         MaskedMetrics.num_classes = model_config.num_classes
@@ -177,7 +179,11 @@ class CVOrchestrator:
         elif self.cv_config.cv_type == "LKO":
             results = self._run_lko(X, y, subject_ids, dataset_names)
         elif self.cv_config.cv_type == "MC_LOO":
-            results = self._run_mc_loo(X, y, subject_ids, dataset_names)
+            for mc_iter in range(self.cv_config.mc_iterations):
+                progress_str = f"{mc_iter + 1} / {self.cv_config.mc_iterations}"
+                print(f"\n=== MC_LOO Iteration {progress_str} ===\n")
+                results = self._run_loo(X, y, subject_ids, dataset_names,
+                                        mc_iter=mc_iter)
         else:
             raise ValueError(f"Unknown cv_type: {self.cv_config.cv_type}")
 
@@ -192,32 +198,21 @@ class CVOrchestrator:
 
     def _prepare_data(self) -> ModelIOBundle:
         """Prepare features using model's preprocessing pipeline."""
-        print("Creating model instance for preprocessing...")
-        model_instance = self.model_factory()
 
         io_bundle: ModelIOBundle
-
-        # Create cache key based on dataset names and model type
-        dataset_str = "+".join(sorted([ds.name for ds in self.data_sets]))
-        model_name = model_instance.__class__.__name__
-        cache_name = f"{model_name}_{dataset_str}_io_bundle.npz"
-        cache_path = self.cv_config.feature_cache_dir / cache_name
+        loaded_sets = proc.load_data(self.data_sets)
 
         # Check for cached features
-        if cache_path.exists() and not self.training_config.force_retrain:
-            print(f"Loading cached features from: {cache_path}")
-            io_bundle = ModelIOBundle.from_npz(cache_path)
-        else:
-            print("Extracting features from raw data...")
-            print(f"This may take a while. Results will be cached at: {cache_path}")
-
+        if self.processing_type == "standard":
             io_bundle = proc.prepare_io_standard(
-                self.data_sets, feature_cache_dir=self.cv_config.feature_cache_dir
+                loaded_sets, feature_cache_dir=self.cv_config.feature_cache_dir
             )
-
-            # Cache the bundle
-            print(f"Caching features to: {cache_path}")
-            io_bundle.save_npz(cache_path)
+        elif self.processing_type == "spectrogram":
+            io_bundle = proc.prepare_io_spectrogram(
+                loaded_sets, feature_cache_dir=self.cv_config.feature_cache_dir
+            )
+        else:
+            raise ValueError(f"Unknown processing type: {self.processing_type}")
 
         # map y values to the appropriate ones for the CV config
         io_bundle.y = self._prepare_y(io_bundle.y, self.model_config.num_classes)
@@ -283,8 +278,12 @@ class CVOrchestrator:
             io_bundle.datasets[final_mask],
         )
 
-    def _run_loo(self, X, y, subject_ids, dataset_names):
+    def _run_loo(self, X, y, subject_ids, dataset_names,
+                 mc_iter: int = 0):
         """Run leave-one-out cross-validation."""
+        fit_seed = self.training_config.run_seed
+        if fit_seed is not None and mc_iter is not None:
+            fit_seed += mc_iter
         return leave_one_out_with_scorer(
             model_factory=self.model_factory,
             X_data=X,
@@ -300,6 +299,7 @@ class CVOrchestrator:
             batch_size=self.training_config.batch_size,
             callbacks_factory=self._get_callbacks,
             verbose=1,
+            fit_seed=fit_seed,
         )
 
     def _run_lko(self, X, y, subject_ids, dataset_names):
@@ -325,32 +325,13 @@ class CVOrchestrator:
             random_seed=self.cv_config.run_seed,
         )
 
-    def _run_mc_loo(self, X, y, subject_ids, dataset_names):
-        """Run Monte Carlo leave-one-out cross-validation."""
-        # MC_LOO is essentially LKO with k=1 and multiple iterations
-        return leave_k_out_with_scorer(
-            model_factory=self.model_factory,
-            X_data=X,
-            y_data=y,
-            subject_ids=subject_ids,
-            dataset_names=dataset_names,
-            scorer=self.scorer,
-            k=1,
-            n_iterations=self.cv_config.mc_iterations,
-            training_sets=self.cv_config.training_sets,
-            testing_sets=self.cv_config.testing_sets,
-            epochs=self.cv_config.epochs,
-            batch_size=self.cv_config.batch_size,
-            callbacks=self._get_callbacks(),
-            verbose=1,
-            random_seed=self.cv_config.run_seed,
-        )
-
-    def _get_callbacks(self) -> List[keras.callbacks.Callback]:
+    def _get_callbacks(self, split_id: str) -> List[keras.callbacks.Callback]:
         """Get Keras callbacks for training."""
-        checkpoint_path = self.training_artifacts / "best_model.keras"
+        checkpoint_path = self.training_artifacts / f"{split_id}_best_model.keras"
         return lr_adjust_and_early_stopping_callbacks(
-            checkpoint_path=checkpoint_path, monitor_metric="loss", metric_mode="min"
+            checkpoint_path=checkpoint_path,
+            monitor_metric="loss",
+            metric_mode="min"
         )
 
     def _save_configs(self):

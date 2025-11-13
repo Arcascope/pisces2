@@ -7,10 +7,9 @@
     "num_classes": 2
   },
   "cv_config": {
-    "run_extn": "LOO-etc-wake",
+    "run_extn": "ETC-wake-hc",
     "training_sets": [
-      "walch_et_al",
-      "hf_cleaned"
+      "walch_et_al"
     ],
     "testing_sets": [
       "walch_et_al",

@@ -127,6 +127,10 @@ def run_from_json(json_dict: dict):
     cv_config = CrossValidationConfig(**cv_cfg_json)
     training_config = TrainingConfig(**training_cfg_json)
 
+    processing_type = None
+    if "processing_config" in json_dict:
+        processing_type = json_dict["processing_config"]["type"]
+
     if cv_config.run_extn is None:
         cv_config.run_extn = f"CV_{num_classes}_classes_{run_time_str}"
     cv_config.results_base_dir = RESULTS_BASE_DIR
@@ -164,7 +168,8 @@ def run_from_json(json_dict: dict):
         ignore_ids=dataset_ignore_ids,
         make_plots=enable_plotting,
         title_tag=json_dict.get("title_tag"),
-        diagnosis_csv=json_dict.get("diagnosis_csv")
+        diagnosis_csv=json_dict.get("diagnosis_csv"),
+        processing_type=processing_type,
     )
 
     print(f"Output directory: {orchestrator.output_dir}")

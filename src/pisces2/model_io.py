@@ -46,12 +46,23 @@ class ModelIOBundle:
         subject_ids = np.concatenate([b.subject_ids for b in bundles], axis=0)
         return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subject_ids)
     
-    def plot(self, index: int, saveto: Path):
+    def plot(self, index: int, saveto: Path, spectrogram: bool = False):
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(2, 1, figsize=(12, 6), sharex=True)
-        for i in range(self.X.shape[2]):
-            ax[0].plot(self.X[index, :, i] / np.max(self.X[index, :, i]), label=f"Feature {i}")
+        if spectrogram:
+            im = ax[0].imshow(
+                self.X[index, :, :].T,
+                aspect="auto",
+                origin="lower",
+                extent=[self.time[0], self.time[-1], 0, self.X.shape[2]],
+            )
+            ax[0].set_title(f"Spectrogram for subject {self.subject_ids[index]}")
+            ax[0].set_ylabel("Frequency Bin")
+            fig.colorbar(im, ax=ax[0], label="Amplitude")
+        else:
+            for i in range(self.X.shape[2]):
+                ax[0].plot(self.X[index, :, i] / np.max(self.X[index, :, i]), label=f"Feature {i}")
         ax[0].set_title(f"Features for subject {self.subject_ids[index]}")
         ax[0].set_xlim(0, self.X.shape[1])
         ax[0].legend()

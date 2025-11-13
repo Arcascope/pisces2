@@ -662,6 +662,73 @@ class LiveCVPlotter:
             fontsize=9,
             verticalalignment="top",
         )
+    
+    def create_tri_plot_histograms(self,
+                            df: pd.DataFrame,
+                            train_or_test: str = "test"):
+        """Tri plot = histograms of:
+        1) sleep accuracy at test threshold
+        2) wake accuracy at test threshold
+        3) TST error at test threshold
+        """
+        grouped_combos = df.groupby([f"train_dataset",
+                                     f"test_dataset"])
+        counted_combos = grouped_combos.count()
+        n_combos = len(counted_combos)
+        fig, ax = plt.subplots(
+            nrows=n_combos,
+            ncols=3,
+            figsize=(n_combos * 10, 10)
+        )
+
+        for i, (combo, group) in enumerate(grouped_combos):
+            train_set, test_set = combo
+            subset = df[
+                (df["train_dataset"] == train_set) &
+                (df["test_dataset"] == test_set)
+            ]
+            # sleep accuracy
+            sns.histplot(
+                data=subset,
+                x=f"sleep_accuracy_{train_or_test}_threshold",
+                ax=ax[i, 0],
+                color=self.palette.get(test_set, "#333333"),
+            )
+            ax[i, 0].set_title(
+                f"Sleep Accuracy - Train: {train_set} | Test: {test_set}"
+            )
+            ax[i, 0].set_xlim(0, 1)
+
+            # wake accuracy
+            sns.histplot(
+                data=subset,
+                x=f"wake_accuracy_{train_or_test}_threshold",
+                ax=ax[i, 1],
+                color=self.palette.get(test_set, "#333333"),
+            )
+            ax[i, 1].set_title(
+                f"Wake Accuracy - Train: {train_set} | Test: {test_set}"
+            )
+            ax[i, 1].set_xlim(0, 1)
+
+            # TST error
+            sns.histplot(
+                data=subset,
+                x=f"tst_error",
+                ax=ax[i, 2],
+                color=self.palette.get(test_set, "#333333"),
+            )
+            ax[i, 2].set_title(
+                f"TST Error (minutes) - Train: {train_set} | Test: {test_set}"
+            )
+        fig.tight_layout()
+        fig.savefig(
+            self.fig_dir / f"tri_plot_histograms_{train_or_test}.png",
+            dpi=250,
+            bbox_inches="tight"
+        )
+        plt.close(fig)
+
 
     def _plot_spectrogram_and_predictions(
         self,
@@ -1083,6 +1150,8 @@ def parse_args():
         type=str,
         help="Optional title tag for plots",
     )
+    parser.add_argument("--triplot", "-3", action="store_true",
+                        help="Generate tri plot figures for each train/test combo")
 
     return parser.parse_args()
 
@@ -1127,6 +1196,8 @@ def main():
     )
 
     plotter.create_summary_figure(df_concat, roc_concat)
+    if args.triplot:
+        plotter.create_tri_plot_histograms(df_concat)
     print(f"\nFigures saved to {plotter.fig_dir}")
 
 

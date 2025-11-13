@@ -1,6 +1,7 @@
 """Provides a set of preprocessing functions for use with models defined here. Users can combine these to form (pre)processing pipelines of their own design."""
 
-from typing import Callable, List, Optional
+from dataclasses import dataclass
+from typing import Callable, List, Optional, Tuple
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -109,8 +110,8 @@ class GetFeatures(ProcessingStep):
         return features_stacked
 
 
-def get_features_cache_name(data_set_name: str, subject_id: str | None) -> str:
-    base_name = f"{data_set_name}"
+def get_features_cache_name(data_set_name: str, subject_id: str | None, steps_name: str) -> str:
+    base_name = f"{steps_name}_{data_set_name}"
     if subject_id is not None:
         base_name += f"_subject_{subject_id}"
 
@@ -121,47 +122,27 @@ def get_resampled_cache_name(data_set_name: str, subject_id: str) -> str:
     return f"{data_set_name}_subject_{subject_id}_resampled.npz"
 
 
-def prepare_io_standard(
-    data_sets: List[pds.DataSetObject],
-    feature_cache_dir: Optional[Path] = None,
-    plots: bool = True,
-) -> ModelIOBundle:
-    """Prepare spectrograms from raw accelerometer data.
+@dataclass
+class NamedDF:
+    subject_id: str
+    data_set_name: str
+    accel_df: pd.DataFrame
+    psg_df: pd.DataFrame
 
-    This implementation extracts motion features using spectrograms
-    as the input representation for sleep staging.
+
+def load_data(
+    data_sets: List[pds.DataSetObject],
+) -> List[NamedDF]:
+    """Load raw accelerometer and PSG data for given data sets.
 
     Args:
-        data_sets: List[DataSetObject] instances to process
-        feature_cache_dir: Optional directory for caching preprocessed features
-
+        data_sets: List of DataSetObject instances to load data from
     Returns:
-        ModelIOBundle containing spectrogram features and labels
+        List of tuples containing (accel_df, psg_df) for each subject in the data sets
     """
-    fs = 32.0  # Target resampling frequency
-    window_seconds = 32
-    window_step_seconds = 15
-    overlap_seconds = window_seconds - window_step_seconds
-    window_length = int(fs * window_seconds)
-    overlap = int(fs * overlap_seconds)
-    use_caching = feature_cache_dir is not None
-    if use_caching:
-        feature_cache_dir.mkdir(parents=True, exist_ok=True)
-    model_ios = []
+    loaded_data = []
     for data_set in data_sets:
         for subject_id in data_set.ids:
-            single_subject_io_path = (
-                feature_cache_dir / get_features_cache_name(data_set.name, subject_id)
-                if use_caching
-                else None
-            )
-            if use_caching and single_subject_io_path.exists():
-                print(
-                    f"Loading cached features for {data_set.name} subject {subject_id} from {single_subject_io_path}"
-                )
-                this_io = ModelIOBundle.from_npz(single_subject_io_path)
-                model_ios.append(this_io)
-                continue
             accel_df, psg_df = pds.get_subject_data(data_set, subject_id)
             if accel_df is None or psg_df is None:
                 print(
@@ -176,127 +157,258 @@ def prepare_io_standard(
                 psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_NO_N4)
             # MARK: align and mask
             accel_df_aligned, psg_df_aligned = pds.align_trim(accel_df, psg_df)
-            psg_df = pds.mask_data(accel_df_aligned, psg_df_aligned)
-
-            # MARK: resample + jerk + spectrogram + features
-            resampler = Resampling(target_hz=fs)
-            jerk_computer = ComputeJerk()
-            spectrogram_computer = ComputeSpectrogram(
-                sample_rate_hz=fs,
-                n_fft=window_length,
-                hop_length=window_length - overlap,
+            psg_df_aligned = pds.mask_data(accel_df_aligned, psg_df_aligned)
+            loaded_data.append(
+                NamedDF(subject_id=subject_id, data_set_name=data_set.name,
+                        accel_df=accel_df_aligned, psg_df=psg_df_aligned)
             )
-            feature_extractor = GetFeatures(
-                features=[
-                    "frequency_sum",
-                    "heart_rate",
-                ]
+    return loaded_data
+
+def prepare_io_spectrogram(
+    data_tuples: List[NamedDF],
+    feature_cache_dir: Optional[Path] = None,
+    plots: bool = True,
+    fs = 32.0,  # Target resampling frequency
+    window_seconds = 32,
+    window_step_seconds = 15,
+) -> ModelIOBundle:
+    """Prepare spectrograms from raw accelerometer data.
+
+    This implementation extracts motion features using spectrograms
+    as the input representation for sleep staging.
+
+    Args:
+        data_sets: List[DataSetObject] instances to process
+        feature_cache_dir: Optional directory for caching preprocessed features
+    Returns:
+        ModelIOBundle containing spectrogram features and labels
+    """
+    overlap_seconds = window_seconds - window_step_seconds
+    window_length = int(fs * window_seconds)
+    overlap = int(fs * overlap_seconds)
+    use_caching = feature_cache_dir is not None
+    if use_caching:
+        feature_cache_dir.mkdir(parents=True, exist_ok=True)
+    model_ios = []
+    for named_df in data_tuples:
+        accel_df_aligned = named_df.accel_df
+        psg_df_aligned = named_df.psg_df
+        subject_id = named_df.subject_id
+        data_set_name = named_df.data_set_name
+        feature_cache_name = get_features_cache_name(
+            data_set_name, subject_id, "spectrogram")
+        single_subject_io_path = (
+            feature_cache_dir / feature_cache_name
+            if use_caching
+            else None
+        )
+        if use_caching and single_subject_io_path.exists():
+            print(
+                f"Loading cached features for {data_set_name} subject {subject_id} from {single_subject_io_path}"
             )
-            accel_np = accel_df_aligned.to_numpy()
-            accel_resampled = resampler.transform(accel_np)
-            jerk_result = jerk_computer.transform(accel_resampled)
-            spectrogram_result = spectrogram_computer.transform(jerk_result)
-            features = feature_extractor.transform(spectrogram_result)
-            labels = psg_df_aligned[pds.PSG_COL].to_numpy()
+            this_io = ModelIOBundle.from_npz(single_subject_io_path)
+            model_ios.append(this_io)
+            continue
+        # MARK: resample + jerk + spectrogram
+        resampler = Resampling(target_hz=fs)
+        jerk_computer = ComputeJerk()
+        spectrogram_computer = ComputeSpectrogram(
+            sample_rate_hz=fs,
+            n_fft=window_length,
+            hop_length=window_length - overlap,
+        )
+        accel_np = accel_df_aligned.to_numpy()
+        accel_resampled = resampler.transform(accel_np)
+        jerk_result = jerk_computer.transform(accel_resampled)
+        spectrogram_result = spectrogram_computer.transform(jerk_result)
+        features = spectrogram_result.Sxx
 
-            # std normalize features
-            unmasked_y = labels >= 0
-            features_unmasked = np.repeat(unmasked_y, 2)[: len(features)]
-            norm_select = (features[:, 0] < 5) & features_unmasked
-            heart_rate_unnormed = features[:, 1]
-            features_mean = np.mean(features[norm_select], axis=0)
-            features_std = np.std(features[norm_select], axis=0)
-            features = (features - features_mean) / (features_std + 1e-6)
-            # pad to fixed length
-            features = utils.pad_with_reflection(
-                features, target_length=constants.MAX_INPUT_LEN
+        labels = psg_df_aligned[pds.PSG_COL].to_numpy()
+
+        # pad to fixed length
+        features = utils.pad_with_reflection(
+            features, target_length=constants.MAX_INPUT_LEN
+        )
+        labels = utils.pad_with_reflection(
+            labels, target_length=constants.MAX_INPUT_LEN // 2
+        )
+
+        # cache
+        this_io = ModelIOBundle(
+            X=features[None, ...],
+            y=labels[None, ...],
+            time=spectrogram_result.times,
+            datasets=np.array([data_set_name]),
+            subject_ids=np.array([subject_id]),
+        )
+        if use_caching:
+            this_io.save_npz(single_subject_io_path)
+            print(
+                f"Saved cached features for {data_set_name} subject {subject_id} to {single_subject_io_path}"
             )
-            labels = utils.pad_with_reflection(
-                labels, target_length=constants.MAX_INPUT_LEN // 2
+        if plots:
+            this_io.plot(
+                0,
+                saveto=feature_cache_dir
+                / f"{data_set_name}_subject_{subject_id}_features.png",
+                spectrogram=True,
             )
+        model_ios.append(this_io)
+    combined_ios = ModelIOBundle.combine(model_ios)
+    return combined_ios
 
-            # cache
-            USE_PDS = False
-            this_io = ModelIOBundle(
-                X=features[None, ...],
-                y=labels[None, ...],
-                time=spectrogram_result.times,
-                datasets=np.array([data_set.name]),
-                subject_ids=np.array([subject_id]),
+def prepare_io_standard(
+    data_tuples: List[NamedDF],
+    feature_cache_dir: Optional[Path] = None,
+    plots: bool = True,
+    fs = 32.0,  # Target resampling frequency
+    window_seconds = 32,
+    window_step_seconds = 15
+) -> ModelIOBundle:
+    """Prepare spectrograms from raw accelerometer data.
+
+    This implementation extracts motion features using spectrograms
+    as the input representation for sleep staging.
+
+    Args:
+        data_sets: List[DataSetObject] instances to process
+        feature_cache_dir: Optional directory for caching preprocessed features
+
+    Returns:
+        ModelIOBundle containing spectrogram features and labels
+    """
+    overlap_seconds = window_seconds - window_step_seconds
+    window_length = int(fs * window_seconds)
+    overlap = int(fs * overlap_seconds)
+    use_caching = feature_cache_dir is not None
+    if use_caching:
+        feature_cache_dir.mkdir(parents=True, exist_ok=True)
+    model_ios = []
+    for named_df in data_tuples:
+        accel_df_aligned = named_df.accel_df
+        psg_df_aligned = named_df.psg_df
+        subject_id = named_df.subject_id
+        data_set_name = named_df.data_set_name
+        feature_cache_name = get_features_cache_name(data_set_name, subject_id, "standard")
+        single_subject_io_path = (
+            feature_cache_dir / feature_cache_name
+            if use_caching
+            else None
+        )
+        if use_caching and single_subject_io_path.exists():
+            print(
+                f"Loading cached features for {data_set_name} subject {subject_id} from {single_subject_io_path}"
             )
-            # if not USE_PDS else \
-            #     ModelIOBundle(
-            #         X=pds_features[None, ...],
-            #         y=labels[None, ...],
-            #         time=spectrogram_result.times,
-            #         datasets=np.array([data_set.name]),
-            #         subject_ids=np.array([subject_id]),
-            #     )
-            if use_caching:
-                this_io.save_npz(single_subject_io_path)
-                print(
-                    f"Saved cached features for {data_set.name} subject {subject_id} to {single_subject_io_path}"
-                )
-            if plots:
-                this_io.plot(
-                    0,
-                    saveto=feature_cache_dir
-                    / f"{data_set.name}_subject_{subject_id}_features.png",
-                )
-                import matplotlib.pyplot as plt
+            this_io = ModelIOBundle.from_npz(single_subject_io_path)
+            model_ios.append(this_io)
+            continue
+        # MARK: resample + jerk + spectrogram + features
+        resampler = Resampling(target_hz=fs)
+        jerk_computer = ComputeJerk()
+        spectrogram_computer = ComputeSpectrogram(
+            sample_rate_hz=fs,
+            n_fft=window_length,
+            hop_length=window_length - overlap,
+        )
+        feature_extractor = GetFeatures(
+            features=[
+                "frequency_sum",
+                "heart_rate",
+            ]
+        )
+        accel_np = accel_df_aligned.to_numpy()
+        accel_resampled = resampler.transform(accel_np)
+        jerk_result = jerk_computer.transform(accel_resampled)
+        spectrogram_result = spectrogram_computer.transform(jerk_result)
+        features = feature_extractor.transform(spectrogram_result)
+        labels = psg_df_aligned[pds.PSG_COL].to_numpy()
 
-                hr_min = 0.5
-                hr_max = 2.0
-                freq_mask = (spectrogram_result.frequencies >= hr_min) & (
-                    spectrogram_result.frequencies <= hr_max
-                )
-                freq_plot = spectrogram_result.frequencies[freq_mask]
-                sxx_plot = spectrogram_result.Sxx[:, freq_mask]
+        # std normalize features
+        unmasked_y = labels >= 0
+        inactive_threshold = 4.0
+        unmasked_times = np.repeat(unmasked_y, 2)[: len(features)]
+        norm_select = (features[:, 0] < inactive_threshold) & unmasked_times
+        heart_rate_unnormed = features[:, 1]
+        features_mean = np.mean(features[norm_select], axis=0)
+        features_std = np.std(features[norm_select], axis=0)
+        features[~unmasked_times] = features_mean
+        features = (features - features_mean) / (features_std + 1e-7)
+        # pad to fixed length
+        features = utils.pad_or_truncate(
+            features, target_length=constants.MAX_INPUT_LEN,
+            pad_value=[inactive_threshold, 0.0]
 
-                plt.figure(figsize=(30, 6))
-                plt.imshow(
-                    10 * np.log10(sxx_plot.T + 1e-10),
-                    aspect="auto",
-                    origin="lower",
-                    extent=[
-                        spectrogram_result.times[0],
-                        spectrogram_result.times[-1],
-                        freq_plot[0],
-                        freq_plot[-1],
-                    ],
-                )
-                # use frequencies as y-axis so it lines up with features
+        )
+        labels = utils.pad_or_truncate(
+            labels, target_length=constants.MAX_INPUT_LEN // 2,
+            pad_value=-2
+        )
 
-                # plot the heart rate on top of the spectrogram
-                feature_times = np.linspace(
+        # cache
+        this_io = ModelIOBundle(
+            X=features[None, ...],
+            y=labels[None, ...],
+            time=spectrogram_result.times,
+            datasets=np.array([data_set_name]),
+            subject_ids=np.array([subject_id]),
+        )
+        if use_caching:
+            this_io.save_npz(single_subject_io_path)
+            print(
+                f"Saved cached features for {data_set_name} subject {subject_id} to {single_subject_io_path}"
+            )
+        if plots:
+            this_io.plot(
+                0,
+                saveto=feature_cache_dir
+                / f"{data_set_name}_subject_{subject_id}_features.png",
+            )
+            import matplotlib.pyplot as plt
+
+            hr_min = 0.5
+            hr_max = 2.0
+            freq_mask = (spectrogram_result.frequencies >= hr_min) & (
+                spectrogram_result.frequencies <= hr_max
+            )
+            freq_plot = spectrogram_result.frequencies[freq_mask]
+            sxx_plot = spectrogram_result.Sxx[:, freq_mask]
+
+            plt.figure(figsize=(30, 6))
+            plt.imshow(
+                10 * np.log10(sxx_plot.T + 1e-10),
+                aspect="auto",
+                origin="lower",
+                extent=[
                     spectrogram_result.times[0],
                     spectrogram_result.times[-1],
-                    features.shape[0],
-                )
-                plt.plot(
-                    feature_times,
-                    utils.pad_with_reflection(
-                        heart_rate_unnormed / 60.0, target_length=len(feature_times)
-                    ),
-                    color="red",
-                    label="Heart Rate (Hz)",
-                    alpha=0.6,
-                )
-                plt.savefig(
-                    feature_cache_dir / f"{data_set.name}_subject_{subject_id}_spec.png"
-                )
-                plt.close()
+                    freq_plot[0],
+                    freq_plot[-1],
+                ],
+            )
+            # use frequencies as y-axis so it lines up with features
 
-            model_ios.append(this_io)
+            # plot the heart rate on top of the spectrogram
+            feature_times = np.linspace(
+                spectrogram_result.times[0],
+                spectrogram_result.times[-1],
+                features.shape[0],
+            )
+            plt.plot(
+                feature_times,
+                utils.pad_with_reflection(
+                    heart_rate_unnormed / 60.0, target_length=len(feature_times)
+                ),
+                color="red",
+                label="Heart Rate (Hz)",
+                alpha=0.6,
+            )
+            plt.savefig(
+                feature_cache_dir / f"{data_set_name}_subject_{subject_id}_spec.png"
+            )
+            plt.close()
+
+        model_ios.append(this_io)
     combined_ios = ModelIOBundle.combine(model_ios)
-    if feature_cache_dir is not None:
-        feature_cache_dir.mkdir(parents=True, exist_ok=True)
-        cache_path = feature_cache_dir / get_features_cache_name(
-            data_set.name, subject_id
-        )
-        combined_ios.save_npz(cache_path)
-
-        print(f"Saved cached features to {cache_path}")
     return combined_ios
 
 

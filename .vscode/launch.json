@@ -246,6 +246,19 @@
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
+        },
+        {
+            "name": "Log Reg: LOOX healthy/hybrid",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/LogReg_hybrid_loox.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results",
+            ]
         }
     ]
 }
