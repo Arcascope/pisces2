@@ -18,6 +18,10 @@ def get_config_by_name(model_name: str):
         return TwoPathModelConfig
     if model_name.lower() == "lstm":
         return LocalGlobalLSTMConfig
+    easy_to_classify_model = model_name.lower().startswith("easy_to_classify")
+    easy_to_classify_model |= model_name.lower().startswith("etc")
+    if easy_to_classify_model:
+        return EasyToClassifyWakeConfig
     else:
         raise NotImplementedError("This model is not understood at this time. To implement a new model, follow the example of TwoPathModelConfig")
 
@@ -99,7 +103,7 @@ class LocalGlobalLSTMConfig(ModelConfig):
     local_hidden_dim: int = 128
     global_hidden_dim: int = 256
 
-    def make_model(self) -> models.TwoPathSleepModel:
+    def make_model(self) -> models.LocalGlobalLSTM:
         return models.LocalGlobalLSTM(**asdict(self))
 
     def to_dict(self) -> dict:
@@ -136,6 +140,59 @@ class LocalGlobalLSTMConfig(ModelConfig):
             data = json.load(f)
         return cls.from_dict(data)
 
+
+@dataclass
+class EasyToClassifyWakeConfig(ModelConfig):
+    """A simple model to classify easy-to-classify wake segments.
+
+    This model sums the input spectrogram along the frequency axis,
+    applies Gaussian smoothing, centers the signal by subtracting
+    a time-averaged version, and applies ReLU activation.
+
+    Attributes:
+        kernel_width: Width of the Gaussian kernel for smoothing
+        mean_cutoff_scalar: Scalar to multiply the time-averaged signal
+    """
+    
+    kernel_width: int = 5
+    mean_cutoff_scalar: float = 1.0
+
+    def make_model(self) -> models.EasyToClassifyWakeClassifier:
+        return models.EasyToClassifyWakeClassifier(**asdict(self))
+
+    def to_dict(self) -> dict:
+        """Convert to dictionary."""
+        return asdict(self)
+
+    def to_json(self, filepath: str | Path):
+        """Serialize to JSON file.
+
+        Args:
+            filepath: Path to save JSON file
+        """
+        filepath = Path(filepath)
+        with open(filepath, "w") as f:
+            json.dump(self.to_dict(), f, indent=2)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ModelConfig":
+        """Create ModelConfig from dictionary."""
+        return cls(**data)
+
+    @classmethod
+    def from_json(cls, filepath: str | Path) -> "ModelConfig":
+        """Deserialize from JSON file.
+
+        Args:
+            filepath: Path to JSON file
+
+        Returns:
+            ModelConfig instance
+        """
+        filepath = Path(filepath)
+        with open(filepath, "r") as f:
+            data = json.load(f)
+        return cls.from_dict(data)
 
 @dataclass
 class CrossValidationConfig:

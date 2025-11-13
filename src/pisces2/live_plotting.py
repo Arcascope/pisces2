@@ -414,8 +414,16 @@ class LiveCVPlotter:
 
         fig.savefig(self.fig_dir / "cv_summary.png", dpi=250, bbox_inches="tight")
         plt.close(fig)
+    
+    def _get_boxen_kws(self):
+        return {
+            "palette": self.palette,
+            "hue_order": sorted(self.palette.keys(),
+                                key=lambda x: plotting.set_order_mapper(x)),
+        }
 
-    def _add_diagnosis_subplot(self, df: pd.DataFrame, ax: plt.Axes):
+    def _add_diagnosis_subplot(self, df: pd.DataFrame, ax: plt.Axes,
+                               legend: bool = False):
         """Add diagnosis-stratified performance plot to existing axes."""
         if self.diagnosis_df is None:
             ax.text(0.5, 0.5, "No diagnosis data available")
@@ -457,7 +465,7 @@ class LiveCVPlotter:
 
         # Get unique training datasets for palette
         train_datasets = df_enriched[hue_col].unique()
-        boxen_colors = {ds: self.palette.get(ds, "#333333") for ds in train_datasets}
+        # boxen_colors = {ds: self.palette.get(ds, "#333333") for ds in train_datasets}
 
         try:
             sns.boxenplot(
@@ -467,7 +475,7 @@ class LiveCVPlotter:
                 hue=hue_col,
                 ax=ax,
                 order=[ndiag_str, "Mild", "Moderate", "Severe"],
-                palette=boxen_colors,
+                **self._get_boxen_kws()
             )
             ax.set_ylabel("Wake Accuracy", fontweight="bold")
             ax.set_xlabel("OSA Status", fontweight="bold")
@@ -479,7 +487,8 @@ class LiveCVPlotter:
             print(f"Could not create diagnosis plot: {e}")
             self._add_summary_stats(df, ax)
 
-    def _add_wake_accuracy_subplot(self, df: pd.DataFrame, ax: plt.Axes) -> bool:
+    def _add_wake_accuracy_subplot(self, df: pd.DataFrame, ax: plt.Axes,
+                                   legend: bool = False) -> bool:
         """Add wake accuracy plot to existing axes."""
         y_col = (
             "wake_accuracy_train_threshold"
@@ -496,8 +505,8 @@ class LiveCVPlotter:
             x=x_col,
             y=y_col,
             hue=hue_col,
-            palette=self.palette,
             ax=ax,
+            **self._get_boxen_kws(),
         )
         ax.set_ylabel("Wake Accuracy", fontweight="bold")
         ax.set_xlabel("Test Subject Data Set")
@@ -506,7 +515,8 @@ class LiveCVPlotter:
         plotting.make_plot_pretty(ax)
         return True
 
-    def _add_sleep_accuracy_subplot(self, df: pd.DataFrame, ax: plt.Axes) -> bool:
+    def _add_sleep_accuracy_subplot(self, df: pd.DataFrame, ax: plt.Axes,
+                                    legend: bool = False) -> bool:
         """Add sleep accuracy plot to existing axes."""
         y_col = (
             "sleep_accuracy_train_threshold"
@@ -524,8 +534,8 @@ class LiveCVPlotter:
             x=x_col,
             y=y_col,
             hue=hue_col,
-            palette=self.palette,
             ax=ax,
+            **self._get_boxen_kws(),
         )
         ax.set_ylabel("Sleep Accuracy", fontweight="bold")
         ax.set_xlabel("Test Subject Data Set")
