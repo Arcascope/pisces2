@@ -146,6 +146,66 @@
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
+        },
+        {
+            "name": "LSTM: Healthy",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/LSTM_healthy.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+            ]
+        },
+        {
+            "name": "LSTM: train healthy, test healthy + osa",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/LSTM_train_healthy_test_hc.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+            ]
+        },
+        {
+            "name": "LSTM: train healthy + osa, test healthy + osa",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/LSTM_train_hc_test_hc.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+            ]
+        },
+        {
+            "name": "LSTM: train osa, test healthy + osa",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/LSTM_train_clinical_test_hc.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+            ]
         }
     ]
 }

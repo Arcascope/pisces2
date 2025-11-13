@@ -14,6 +14,7 @@ import pisces2.utils as utils
 import pisces2.constants as constants
 from pisces2.model_io import ModelIOBundle
 from pisces2.masked_metrics import MaskedMetrics
+from pisces2.weaver_lstm import LocalGlobalLSTM
 
 
 class CVModel:

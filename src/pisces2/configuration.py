@@ -16,6 +16,8 @@ def get_config_by_name(model_name: str):
     model_name = model_name.lower()
     if model_name == "2path" or model_name == "TwoPath":
         return TwoPathModelConfig
+    if model_name.lower() == "lstm":
+        return LocalGlobalLSTMConfig
     else:
         raise NotImplementedError("This model is not understood at this time. To implement a new model, follow the example of TwoPathModelConfig")
 
@@ -26,7 +28,6 @@ class ModelConfig:
 
     def make_model(self) -> models.CVModel:
         raise NotImplementedError("Subclasses must override this method.")
-    
 
 @dataclass
 class TwoPathModelConfig(ModelConfig):
@@ -54,42 +55,19 @@ class TwoPathModelConfig(ModelConfig):
     n_dilated_layers: int = 2
     l1reg: float = 3e-5
 
-    def to_dict(self) -> dict:
-        """Convert to dictionary."""
-        return asdict(self)
+    def make_model(self) -> models.TwoPathSleepModel:
+        return models.TwoPathSleepModel(**asdict(self))
 
-    def to_json(self, filepath: str | Path):
-        """Serialize to JSON file.
 
-        Args:
-            filepath: Path to save JSON file
-        """
-        filepath = Path(filepath)
-        with open(filepath, "w") as f:
-            json.dump(self.to_dict(), f, indent=2)
-
-    @classmethod
-    def from_dict(cls, data: dict) -> "ModelConfig":
-        """Create ModelConfig from dictionary."""
-        return cls(**data)
-
-    @classmethod
-    def from_json(cls, filepath: str | Path) -> "ModelConfig":
-        """Deserialize from JSON file.
-
-        Args:
-            filepath: Path to JSON file
-
-        Returns:
-            ModelConfig instance
-        """
-        filepath = Path(filepath)
-        with open(filepath, "r") as f:
-            data = json.load(f)
-        return cls.from_dict(data)
+@dataclass
+class LocalGlobalLSTMConfig(ModelConfig):
+    feature_channels: int
+    local_hidden_dim: int = 128
+    global_hidden_dim: int = 256
 
     def make_model(self) -> models.TwoPathSleepModel:
-        return models.TwoPathSleepModel(**self.to_dict())
+        return models.LocalGlobalLSTM(**asdict(self))
+
 
 
 @dataclass
