@@ -402,6 +402,8 @@ def mask_data(
     psg_dt: int = PSG_DT,  # seconds, the duration of each PSG sample
     minimum_accel_samples_per_psg: int = MINIMUM_ACCEL_SAMPLES_PER_PSG,
     psg_col: str = PSG_COL,  # column in psg_data to mask
+    mask_value: int = -2,
+    extra_mask_minutes = 1.5
 ) -> pd.DataFrame:
     """
     Mask accelerometer data based on PSG data.
@@ -414,11 +416,10 @@ def mask_data(
             & (accelerometer_data[timestamp_col] < psg_time + psg_dt)
         ]
         if len(accel_window) < minimum_accel_samples_per_psg:
-            extra_mask_minutes = 1.5
             extra_mask_idx = extra_mask_minutes * 60 // psg_dt
             start = max(0, tidx - extra_mask_idx)
             end = min(len(psg_data) - 1, tidx + extra_mask_idx)
-            psg_data.loc[start:end, psg_col] = PSG_MASK
+            psg_data.loc[start:end, psg_col] = mask_value
             masks_added += 1
     return psg_data
 

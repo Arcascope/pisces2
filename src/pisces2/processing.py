@@ -155,14 +155,23 @@ def load_data(
                 psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_DREAMT)
             if "hf" in data_set.name:
                 psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_NO_N4)
-            # MARK: align and mask
-            accel_df_aligned, psg_df_aligned = pds.align_trim(accel_df, psg_df)
-            psg_df_aligned = pds.mask_data(accel_df_aligned, psg_df_aligned)
             loaded_data.append(
                 NamedDF(subject_id=subject_id, data_set_name=data_set.name,
-                        accel_df=accel_df_aligned, psg_df=psg_df_aligned)
+                        accel_df=accel_df, psg_df=psg_df)
             )
     return loaded_data
+
+def align_and_mask(named_dfs: NamedDF) -> NamedDF:
+    accel_df, psg_df = named_dfs.accel_df, named_dfs.psg_df
+    accel_df_aligned, psg_df_aligned = pds.align_trim(accel_df, psg_df)
+    psg_df_aligned_masked = pds.mask_data(accel_df_aligned, psg_df_aligned)
+
+    return NamedDF(
+        subject_id=named_dfs.subject_id,
+        data_set_name=named_dfs.data_set_name,
+        accel_df=accel_df_aligned,
+        psg_df=psg_df_aligned_masked
+    )
 
 def prepare_io_spectrogram(
     data_tuples: List[NamedDF],
@@ -191,8 +200,6 @@ def prepare_io_spectrogram(
         feature_cache_dir.mkdir(parents=True, exist_ok=True)
     model_ios = []
     for named_df in data_tuples:
-        accel_df_aligned = named_df.accel_df
-        psg_df_aligned = named_df.psg_df
         subject_id = named_df.subject_id
         data_set_name = named_df.data_set_name
         feature_cache_name = get_features_cache_name(
@@ -217,6 +224,9 @@ def prepare_io_spectrogram(
             n_fft=window_length,
             hop_length=window_length - overlap,
         )
+        
+        #MARK: begin processing
+        accel_df_aligned, psg_df_aligned = align_and_mask(named_df)
         accel_np = accel_df_aligned.to_numpy()
         accel_resampled = resampler.transform(accel_np)
         jerk_result = jerk_computer.transform(accel_resampled)
@@ -285,8 +295,6 @@ def prepare_io_standard(
         feature_cache_dir.mkdir(parents=True, exist_ok=True)
     model_ios = []
     for named_df in data_tuples:
-        accel_df_aligned = named_df.accel_df
-        psg_df_aligned = named_df.psg_df
         subject_id = named_df.subject_id
         data_set_name = named_df.data_set_name
         feature_cache_name = get_features_cache_name(data_set_name, subject_id, "standard")
@@ -316,6 +324,9 @@ def prepare_io_standard(
                 "heart_rate",
             ]
         )
+
+        #MARK: begin processing
+        accel_df_aligned, psg_df_aligned = align_and_mask(named_df)
         accel_np = accel_df_aligned.to_numpy()
         accel_resampled = resampler.transform(accel_np)
         jerk_result = jerk_computer.transform(accel_resampled)
@@ -410,6 +421,10 @@ def prepare_io_standard(
         model_ios.append(this_io)
     combined_ios = ModelIOBundle.combine(model_ios)
     return combined_ios
+
+def normalize_by_data_set(model_io: ModelIOBundle) -> ModelIOBundle:
+    # TODO: pull this over from paper monolith
+    pass
 
 
 def prepare_io(
