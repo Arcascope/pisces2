@@ -155,7 +155,6 @@ def prepare_io(
         dataset_X = big_X_inputs[select]
         dataset_not_padded = big_X_data_select[select]
         dataset_to_normalize = dataset_X[dataset_not_padded]
-        # 2 is the freq sum axis
         INACTIVE_THRESHOLD = 4.0
         dataset_to_normalize = dataset_to_normalize.reshape(-1, dataset_X.shape[-1])
         inactive_sel = dataset_to_normalize[..., 0] < INACTIVE_THRESHOLD

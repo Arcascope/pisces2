@@ -1,7 +1,10 @@
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List
 import numpy as np
+
+from pisces2 import utils
 
 
 @dataclass
@@ -11,18 +14,20 @@ class ModelIOBundle:
     time: np.ndarray
     datasets: np.ndarray
     subject_ids: np.ndarray
+    feature_mask: np.ndarray | None = None
 
     @classmethod
     def from_npz(cls, npz_path: Path) -> "ModelIOBundle":
         input_bundle = np.load(npz_path, allow_pickle=True)
-        X, y, time, datasets, subids = (
+        X, y, time, datasets, subids, fmsk = (
             input_bundle["X"],
             input_bundle["y"],
             input_bundle["time"],
             input_bundle["datasets"],
             input_bundle["subject_ids"],
+            input_bundle["feature_mask"]
         )
-        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subids)
+        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subids, feature_mask=fmsk)
 
     def save_npz(self, npz_path: Path):
         np.savez_compressed(
@@ -32,7 +37,32 @@ class ModelIOBundle:
             time=self.time,
             datasets=self.datasets,
             subject_ids=self.subject_ids,
+            feature_mask=self.feature_mask
         )
+    
+    @staticmethod
+    def _ensure_batch(input: np.ndarray, expected_ndim: int) -> np.ndarray:
+        input = np.array(input)
+        if input.ndim > expected_ndim:
+            raise ValueError(f"You are trying to put an {input.ndim}-D array into {expected_ndim}. Array has shape {input.shape}.")
+        while input.ndim < expected_ndim:
+            input = input[np.newaxis, ...]
+        return input
+
+    
+    def __getitem__(self, key) -> 'ModelIOBundle':
+        return ModelIOBundle(
+            time=self.time,
+            X=self._ensure_batch(self.X[key], self.X.ndim),
+            y=self._ensure_batch(self.y[key], self.y.ndim),
+            datasets=self._ensure_batch(self.datasets[key], self.datasets.ndim),
+            subject_ids=self._ensure_batch(self.subject_ids[key], self.subject_ids.ndim),
+            feature_mask=(None 
+                          if self.feature_mask is None 
+                          else self._ensure_batch(
+                              self.feature_mask[key], self.feature_mask.ndim))
+        )
+    
 
     @classmethod
     def combine(cls, bundles: List["ModelIOBundle"]) -> "ModelIOBundle":
@@ -44,8 +74,83 @@ class ModelIOBundle:
         time = bundles[0].time
         datasets = np.concatenate([b.datasets for b in bundles], axis=0)
         subject_ids = np.concatenate([b.subject_ids for b in bundles], axis=0)
-        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subject_ids)
+        all_masked = all([(b.feature_mask is not None) for b in bundles])
+        feature_mask = None
+        if all_masked:
+            feature_mask = np.concatenate([b.feature_mask for b in bundles], axis=0)
+        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subject_ids,
+                   feature_mask=feature_mask)
     
+    @classmethod
+    def combine_and_normalize(cls,
+                              bundles: List["ModelIOBundle"],
+                              feature_index: int,
+                              normalize_below: float,
+                              target_X_length: int,
+                              target_y_length: int,
+                              y_padding_value: int = -2,
+                              ) -> "ModelIOBundle":
+        """Combines a list of bundles after normalizing the bundles[i].bundle.X[j] that all come from the same data set to be centered and have unit variance, based on times where the features on the given channel are below the given threshold.
+
+        We apply standard normalization, but only to the indices where: 
+        ```
+        .X[:, feature_channel_to_check] < normalize_below
+        ```
+        """
+        if len(bundles) == 0:
+            raise ValueError("No bundles to combine")
+        
+        unique_data_sets = np.unique(np.concatenate([b.datasets for b in bundles]))
+
+        data_by_data_set = defaultdict(List[ModelIOBundle])
+        for bundle in bundles:
+            for dataset_name in unique_data_sets :
+                bundle_from_data_set = bundle.datasets == dataset_name
+                if np.any(bundle_from_data_set):
+                    data_by_data_set[dataset_name].append(bundle[bundle_from_data_set])
+        
+        set_stats = {}
+        x_padding = np.zeros_like(bundles[0].X[0])
+        x_padding[feature_index] = normalize_below
+
+        normalized_bundles: List[ModelIOBundle] = []
+
+        for name, set_bundles in data_by_data_set.items():
+            # unbatch each set bundle, 
+            # (B_i, T_i, F_0, F_1, ....)
+            #   => (B_i * T_i, F_0, F_1, ...)
+            unbatched_X = np.concatenate(
+                [b._unbatched_X() for b in set_bundles], axis=0)
+            
+            normalization_region = unbatched_X[:, feature_index] < normalize_below
+            features_mean = np.mean(unbatched_X[normalization_region], axis=0)
+            features_std = np.mean(unbatched_X[normalization_region], axis=0)
+            set_stats[name] = {
+                "mean": features_mean,
+                "std": features_std
+            }
+
+            for i, bundle in enumerate(set_bundles):
+                bundle.X -= features_mean
+                bundle.X /= features_std + 1e-7
+                bundle.X = utils.pad_or_truncate(bundle.X,
+                                                 target_length=target_X_length,
+                                                 pad_value=x_padding)
+                bundle.y = utils.pad_or_truncate(bundle.y,
+                                                 target_length=target_y_length,
+                                                 pad_value=y_padding_value)
+                normalized_bundles.append(bundle)
+        
+
+        return ModelIOBundle.combine(normalized_bundles)
+
+    def _unbatched_X(self) -> np.ndarray:
+        shapeX = self.X.shape
+        reshaped = self.X.reshape(shapeX[0] * shapeX[1], *shapeX[2:])
+
+        return reshaped
+
+
     def plot(self, index: int, saveto: Path, spectrogram: bool = False):
         import matplotlib.pyplot as plt
 
@@ -74,3 +179,27 @@ class ModelIOBundle:
         plt.tight_layout()
         plt.savefig(saveto)
         plt.close(fig)
+
+    # def normalize_by_feature(self, 
+    #                          feature_index: int,
+    #                          normalize_below: float):
+    #     unique_data_sets = np.unique(self.datasets)
+
+    #     for dataset_name in unique_data_sets :
+    #         select = self.datasets == dataset_name
+    #         # Stack all sequences for this dataset
+    #         dataset_X = self.X[select]
+    #         if self.feature_mask is not None:
+    #             dataset_not_padded = self.feature_mask[select]
+    #             dataset_X = dataset_X[dataset_not_padded]
+                
+    #         # 2 is the freq sum axis
+    #         dataset_to_normalize = dataset_to_normalize.reshape(-1, dataset_X.shape[-1])
+    #         inactive_sel = dataset_to_normalize[..., feature_index] < normalize_below
+    #         mean_value = np.mean(dataset_to_normalize[inactive_sel], axis=0)
+    #         std_value = np.std(dataset_to_normalize[inactive_sel], axis=0)
+    #         dataset_X = (dataset_X - mean_value) / (std_value + 1e-7)
+    #         dataset_X[~dataset_not_padded] = 0.0  # zero out padding
+    #         dataset_X[~big_X_channel_0_select[select]] = 
+    #         big_X_inputs[select] = dataset_X
+

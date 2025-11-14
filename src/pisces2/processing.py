@@ -345,23 +345,32 @@ def prepare_io_standard(
         features[~unmasked_times] = features_mean
         features = (features - features_mean) / (features_std + 1e-7)
         # pad to fixed length
-        features = utils.pad_or_truncate(
+        features_padded = utils.pad_or_truncate(
             features, target_length=constants.MAX_INPUT_LEN,
             pad_value=[inactive_threshold, 0.0]
 
         )
-        labels = utils.pad_or_truncate(
+        labels_padded = utils.pad_or_truncate(
             labels, target_length=constants.MAX_INPUT_LEN // 2,
             pad_value=-2
         )
 
+        # records the regions we padded, for precise later selection
+        # an array of False (NOT padded) 
+        # expanded to match features_padded.shape with True
+        feature_mask = utils.pad_or_truncate(
+            np.zeros_like(features, dtype=bool), target_length=constants.MAX_INPUT_LEN,
+            pad_value=True
+        )
+
         # cache
         this_io = ModelIOBundle(
-            X=features[None, ...],
-            y=labels[None, ...],
+            X=features_padded[None, ...],
+            y=labels_padded[None, ...],
             time=spectrogram_result.times,
             datasets=np.array([data_set_name]),
             subject_ids=np.array([subject_id]),
+            feature_mask=feature_mask
         )
         if use_caching:
             this_io.save_npz(single_subject_io_path)
@@ -427,127 +436,127 @@ def normalize_by_data_set(model_io: ModelIOBundle) -> ModelIOBundle:
     pass
 
 
-def prepare_io(
-    data_sets: List[pds.DataSetObject],
-    feature_cache_dir: Optional[Path] = None,
-) -> ModelIOBundle:
-    """Prepare spectrograms from raw accelerometer data.
+# def prepare_io(
+#     data_sets: List[pds.DataSetObject],
+#     feature_cache_dir: Optional[Path] = None,
+# ) -> ModelIOBundle:
+#     """Prepare spectrograms from raw accelerometer data.
 
-    This implementation extracts motion features using spectrograms
-    as the input representation for sleep staging.
+#     This implementation extracts motion features using spectrograms
+#     as the input representation for sleep staging.
 
-    Args:
-        data_sets: List[DataSetObject] instances to process
-        feature_cache_dir: Optional directory for caching preprocessed features
+#     Args:
+#         data_sets: List[DataSetObject] instances to process
+#         feature_cache_dir: Optional directory for caching preprocessed features
 
-    Returns:
-        ModelIOBundle containing spectrogram features and labels
-    """
-    fs = 32.0  # Target resampling frequency
-    window_seconds = 32
-    window_step_seconds = 15
-    overlap_seconds = window_seconds - window_step_seconds
-    window_length = int(fs * window_seconds)
-    overlap = int(fs * overlap_seconds)
-    use_caching = feature_cache_dir is not None
-    if use_caching:
-        feature_cache_dir.mkdir(parents=True, exist_ok=True)
-    model_ios = []
-    for data_set in data_sets:
-        for subject_id in data_set.ids:
-            single_subject_io_path = (
-                feature_cache_dir
-                / self.get_features_cache_name(data_set.name, subject_id)
-                if use_caching
-                else None
-            )
-            if use_caching and single_subject_io_path.exists():
-                print(
-                    f"Loading cached features for {data_set.name} subject {subject_id} from {single_subject_io_path}"
-                )
-                this_io = ModelIOBundle.from_npz(single_subject_io_path)
-                model_ios.append(this_io)
-                continue
-            accel_df, psg_df = pds.get_subject_data(data_set, subject_id)
-            if accel_df is None or psg_df is None:
-                print(
-                    f"Skipping {data_set.name} subject {subject_id} due to missing data."
-                )
-                continue
-            # Handle dataset-specific preprocessing
-            # TODO: there should be a data set config for this
-            if "dreamt" in data_set.name:
-                psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_DREAMT)
-            if "hf" in data_set.name:
-                psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_NO_N4)
-            accel_df_aligned, psg_df_aligned = pds.align_trim(accel_df, psg_df)
-            psg_df = pds.mask_data(accel_df_aligned, psg_df_aligned)
+#     Returns:
+#         ModelIOBundle containing spectrogram features and labels
+#     """
+#     fs = 32.0  # Target resampling frequency
+#     window_seconds = 32
+#     window_step_seconds = 15
+#     overlap_seconds = window_seconds - window_step_seconds
+#     window_length = int(fs * window_seconds)
+#     overlap = int(fs * overlap_seconds)
+#     use_caching = feature_cache_dir is not None
+#     if use_caching:
+#         feature_cache_dir.mkdir(parents=True, exist_ok=True)
+#     model_ios = []
+#     for data_set in data_sets:
+#         for subject_id in data_set.ids:
+#             single_subject_io_path = (
+#                 feature_cache_dir
+#                 / self.get_features_cache_name(data_set.name, subject_id)
+#                 if use_caching
+#                 else None
+#             )
+#             if use_caching and single_subject_io_path.exists():
+#                 print(
+#                     f"Loading cached features for {data_set.name} subject {subject_id} from {single_subject_io_path}"
+#                 )
+#                 this_io = ModelIOBundle.from_npz(single_subject_io_path)
+#                 model_ios.append(this_io)
+#                 continue
+#             accel_df, psg_df = pds.get_subject_data(data_set, subject_id)
+#             if accel_df is None or psg_df is None:
+#                 print(
+#                     f"Skipping {data_set.name} subject {subject_id} due to missing data."
+#                 )
+#                 continue
+#             # Handle dataset-specific preprocessing
+#             # TODO: there should be a data set config for this
+#             if "dreamt" in data_set.name:
+#                 psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_DREAMT)
+#             if "hf" in data_set.name:
+#                 psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_NO_N4)
+#             accel_df_aligned, psg_df_aligned = pds.align_trim(accel_df, psg_df)
+#             psg_df = pds.mask_data(accel_df_aligned, psg_df_aligned)
 
-            accel_np = accel_df_aligned.to_numpy()
+#             accel_np = accel_df_aligned.to_numpy()
 
-            accel_resampled = senpy.resample_accelerometer(
-                timestamps=accel_np[:, 0],
-                x=accel_np[:, 1],
-                y=accel_np[:, 2],
-                z=accel_np[:, 3],
-                target_fs=fs,
-                ts_unit="s",
-            )
+#             accel_resampled = senpy.resample_accelerometer(
+#                 timestamps=accel_np[:, 0],
+#                 x=accel_np[:, 1],
+#                 y=accel_np[:, 2],
+#                 z=accel_np[:, 3],
+#                 target_fs=fs,
+#                 ts_unit="s",
+#             )
 
-            jerk_result = senpy.compute_jerk(
-                timestamps=accel_resampled.timestamps_us,
-                x=accel_resampled.x,
-                y=accel_resampled.y,
-                z=accel_resampled.z,
-            )
+#             jerk_result = senpy.compute_jerk(
+#                 timestamps=accel_resampled.timestamps_us,
+#                 x=accel_resampled.x,
+#                 y=accel_resampled.y,
+#                 z=accel_resampled.z,
+#             )
 
-            motion_result = senpy.compute_motion_features(
-                jerk_signal=jerk_result.jerk,
-                fs=fs,
-                window_size=window_length,
-                overlap=overlap,
-            )
-            # (time, features)
-            features = np.stack(
-                [
-                    motion_result.frequency_sum,
-                    motion_result.heart_rate,
-                    motion_result.heart_rate_std,
-                    motion_result.breathing_rate,
-                    motion_result.breathing_rate_std,
-                ],
-                axis=1,
-            )
+#             motion_result = senpy.compute_motion_features(
+#                 jerk_signal=jerk_result.jerk,
+#                 fs=fs,
+#                 window_size=window_length,
+#                 overlap=overlap,
+#             )
+#             # (time, features)
+#             features = np.stack(
+#                 [
+#                     motion_result.frequency_sum,
+#                     motion_result.heart_rate,
+#                     motion_result.heart_rate_std,
+#                     motion_result.breathing_rate,
+#                     motion_result.breathing_rate_std,
+#                 ],
+#                 axis=1,
+#             )
 
-            # pad to fixed length
-            features = utils.pad_or_truncate(
-                features, target_length=constants.MAX_INPUT_LEN, pad_value=4.0
-            )
-            labels = psg_df_aligned[pds.PSG_COL].to_numpy()
-            labels = utils.pad_or_truncate(
-                labels, target_length=constants.MAX_INPUT_LEN // 2, pad_value=-2
-            )
+#             # pad to fixed length
+#             features = utils.pad_or_truncate(
+#                 features, target_length=constants.MAX_INPUT_LEN, pad_value=4.0
+#             )
+#             labels = psg_df_aligned[pds.PSG_COL].to_numpy()
+#             labels = utils.pad_or_truncate(
+#                 labels, target_length=constants.MAX_INPUT_LEN // 2, pad_value=-2
+#             )
 
-            # cache
-            this_io = ModelIOBundle(
-                X=features[None, ...],
-                y=labels[None, ...],
-                time=motion_result.spectrogram.times,
-                datasets=np.array([data_set.name]),
-                subject_ids=np.array([subject_id]),
-            )
-            if use_caching:
-                this_io.save_npz(single_subject_io_path)
-                print(
-                    f"Saved cached features for {data_set.name} subject {subject_id} to {single_subject_io_path}"
-                )
+#             # cache
+#             this_io = ModelIOBundle(
+#                 X=features[None, ...],
+#                 y=labels[None, ...],
+#                 time=motion_result.spectrogram.times,
+#                 datasets=np.array([data_set.name]),
+#                 subject_ids=np.array([subject_id]),
+#             )
+#             if use_caching:
+#                 this_io.save_npz(single_subject_io_path)
+#                 print(
+#                     f"Saved cached features for {data_set.name} subject {subject_id} to {single_subject_io_path}"
+#                 )
 
-            model_ios.append(this_io)
-    combined_ios = ModelIOBundle.combine(model_ios)
-    if feature_cache_dir is not None:
-        feature_cache_dir.mkdir(parents=True, exist_ok=True)
-        cache_path = feature_cache_dir / f"{self.__class__.__name__}_features.npz"
-        combined_ios.save_npz(cache_path)
+#             model_ios.append(this_io)
+#     combined_ios = ModelIOBundle.combine(model_ios)
+#     if feature_cache_dir is not None:
+#         feature_cache_dir.mkdir(parents=True, exist_ok=True)
+#         cache_path = feature_cache_dir / f"{self.__class__.__name__}_features.npz"
+#         combined_ios.save_npz(cache_path)
 
-        print(f"Saved cached features to {cache_path}")
-    return combined_ios
+#         print(f"Saved cached features to {cache_path}")
+#     return combined_ios
