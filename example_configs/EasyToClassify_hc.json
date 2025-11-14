@@ -2,7 +2,7 @@
   "enable_plotting": true,
   "model_config": {
     "name": "etc",
-    "kernel_width": 15,
+    "kernel_width": 61,
     "mean_cutoff_scalar": 0.0,
     "num_classes": 2
   },
