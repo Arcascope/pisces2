@@ -1,7 +1,7 @@
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List
+from typing import Dict, List
 import numpy as np
 
 from pisces2 import utils
@@ -102,7 +102,7 @@ class ModelIOBundle:
         
         unique_data_sets = np.unique(np.concatenate([b.datasets for b in bundles]))
 
-        data_by_data_set = defaultdict(List[ModelIOBundle])
+        data_by_data_set: Dict[str, List[ModelIOBundle]] = defaultdict(list)
         for bundle in bundles:
             for dataset_name in unique_data_sets :
                 bundle_from_data_set = bundle.datasets == dataset_name
@@ -110,7 +110,7 @@ class ModelIOBundle:
                     data_by_data_set[dataset_name].append(bundle[bundle_from_data_set])
         
         set_stats = {}
-        x_padding = np.zeros_like(bundles[0].X[0])
+        x_padding = np.zeros_like(bundles[0].X[0, 0])
         x_padding[feature_index] = normalize_below
 
         normalized_bundles: List[ModelIOBundle] = []
@@ -135,10 +135,12 @@ class ModelIOBundle:
                 bundle.X /= features_std + 1e-7
                 bundle.X = utils.pad_or_truncate(bundle.X,
                                                  target_length=target_X_length,
-                                                 pad_value=x_padding)
+                                                 pad_value=x_padding,
+                                                 axis=1)
                 bundle.y = utils.pad_or_truncate(bundle.y,
                                                  target_length=target_y_length,
-                                                 pad_value=y_padding_value)
+                                                 pad_value=y_padding_value,
+                                                 axis=1)
                 normalized_bundles.append(bundle)
         
 

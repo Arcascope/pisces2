@@ -158,4 +158,31 @@ class TestModelIOCombining(unittest.TestCase):
         self.assertEqual(io_recombined.time.shape, io_both.time.shape)
         self.assertEqual(io_recombined.datasets.shape, io_both.datasets.shape)
         self.assertEqual(io_recombined.subject_ids.shape, io_both.subject_ids.shape)
+    
+    def test_mixed_combining(self):
+        io_orig = get_random(n_sets=2)
+        io_0 = io_orig[io_orig.datasets == "DATA_0"]
+        io_1 = io_orig[io_orig.datasets == "DATA_1"]
+
+
+        # move the mean of data set 0
+        features_mean = 2 + np.mean(io_0.X[0], axis=0)
+        io_0.X += features_mean
+        # indices_to_shift = np.random.default_rng().integers(0, io_0.X.shape[1])
+        # io_0.X[:, indices_to_shift, 0] = 100.0
+
+        norm_level = 99.0
+        io_recombined = mio.ModelIOBundle.combine_and_normalize(
+            [io_0, io_1],
+            feature_index=0,
+            normalize_below=norm_level,
+            target_X_length=io_orig.X.shape[1],
+            target_y_length=io_orig.y.shape[1]
+        )
+
+        x_mean = io_recombined.X.mean(axis=1)
+        batch_mean = x_mean.mean(axis=0)
+        self.assertAlmostEqual(np.max(batch_mean), 0.0, places=1)
+        # feature 0 should be almost the level
+
 
