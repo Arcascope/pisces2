@@ -173,100 +173,6 @@ def align_and_mask(named_dfs: NamedDF) -> NamedDF:
         psg_df=psg_df_aligned_masked
     )
 
-def prepare_io_spectrogram(
-    data_tuples: List[NamedDF],
-    feature_cache_dir: Optional[Path] = None,
-    plots: bool = True,
-    fs = 32.0,  # Target resampling frequency
-    window_seconds = 32,
-    window_step_seconds = 15,
-) -> ModelIOBundle:
-    """Prepare spectrograms from raw accelerometer data.
-
-    This implementation extracts motion features using spectrograms
-    as the input representation for sleep staging.
-
-    Args:
-        data_sets: List[DataSetObject] instances to process
-        feature_cache_dir: Optional directory for caching preprocessed features
-    Returns:
-        ModelIOBundle containing spectrogram features and labels
-    """
-    overlap_seconds = window_seconds - window_step_seconds
-    window_length = int(fs * window_seconds)
-    overlap = int(fs * overlap_seconds)
-    use_caching = feature_cache_dir is not None
-    if use_caching:
-        feature_cache_dir.mkdir(parents=True, exist_ok=True)
-    model_ios = []
-    for named_df in data_tuples:
-        subject_id = named_df.subject_id
-        data_set_name = named_df.data_set_name
-        feature_cache_name = get_features_cache_name(
-            data_set_name, subject_id, "spectrogram")
-        single_subject_io_path = (
-            feature_cache_dir / feature_cache_name
-            if use_caching
-            else None
-        )
-        if use_caching and single_subject_io_path.exists():
-            print(
-                f"Loading cached features for {data_set_name} subject {subject_id} from {single_subject_io_path}"
-            )
-            this_io = ModelIOBundle.from_npz(single_subject_io_path)
-            model_ios.append(this_io)
-            continue
-        # MARK: resample + jerk + spectrogram
-        resampler = Resampling(target_hz=fs)
-        jerk_computer = ComputeJerk()
-        spectrogram_computer = ComputeSpectrogram(
-            sample_rate_hz=fs,
-            n_fft=window_length,
-            hop_length=window_length - overlap,
-        )
-        
-        #MARK: begin processing
-        accel_df_aligned, psg_df_aligned = align_and_mask(named_df)
-        accel_np = accel_df_aligned.to_numpy()
-        accel_resampled = resampler.transform(accel_np)
-        jerk_result = jerk_computer.transform(accel_resampled)
-        spectrogram_result = spectrogram_computer.transform(jerk_result)
-        features = spectrogram_result.Sxx
-
-        labels = psg_df_aligned[pds.PSG_COL].to_numpy()
-
-        # pad to fixed length
-        features = utils.pad_with_reflection(
-            features, target_length=constants.MAX_INPUT_LEN
-        )
-        labels = utils.pad_with_reflection(
-            labels, target_length=constants.MAX_INPUT_LEN // 2
-        )
-
-        # cache
-        this_io = ModelIOBundle(
-            X=features[None, ...],
-            y=labels[None, ...],
-            time=spectrogram_result.times,
-            datasets=np.array([data_set_name]),
-            subject_ids=np.array([subject_id]),
-        )
-        if use_caching:
-            this_io.save_npz(single_subject_io_path)
-            print(
-                f"Saved cached features for {data_set_name} subject {subject_id} to {single_subject_io_path}"
-            )
-        if plots:
-            this_io.plot(
-                0,
-                saveto=feature_cache_dir
-                / f"{data_set_name}_subject_{subject_id}_features.png",
-                spectrogram=True,
-            )
-        model_ios.append(this_io)
-    combined_ios = ModelIOBundle.combine(model_ios)
-    return combined_ios
-
 def prepare_io_standard(
     data_tuples: List[NamedDF],
     feature_cache_dir: Optional[Path] = None,
@@ -326,7 +232,8 @@ def prepare_io_standard(
         )
 
         #MARK: begin processing
-        accel_df_aligned, psg_df_aligned = align_and_mask(named_df)
+        aligned_dfs = align_and_mask(named_df)
+        accel_df_aligned, psg_df_aligned = aligned_dfs.accel_df, aligned_dfs.psg_df
         accel_np = accel_df_aligned.to_numpy()
         accel_resampled = resampler.transform(accel_np)
         jerk_result = jerk_computer.transform(accel_resampled)
@@ -334,43 +241,13 @@ def prepare_io_standard(
         features = feature_extractor.transform(spectrogram_result)
         labels = psg_df_aligned[pds.PSG_COL].to_numpy()
 
-        # std normalize features
-        unmasked_y = labels >= 0
-        inactive_threshold = 4.0
-        unmasked_times = np.repeat(unmasked_y, 2)[: len(features)]
-        norm_select = (features[:, 0] < inactive_threshold) & unmasked_times
-        heart_rate_unnormed = features[:, 1]
-        features_mean = np.mean(features[norm_select], axis=0)
-        features_std = np.std(features[norm_select], axis=0)
-        features[~unmasked_times] = features_mean
-        features = (features - features_mean) / (features_std + 1e-7)
-        # pad to fixed length
-        features_padded = utils.pad_or_truncate(
-            features, target_length=constants.MAX_INPUT_LEN,
-            pad_value=[inactive_threshold, 0.0]
-
-        )
-        labels_padded = utils.pad_or_truncate(
-            labels, target_length=constants.MAX_INPUT_LEN // 2,
-            pad_value=-2
-        )
-
-        # records the regions we padded, for precise later selection
-        # an array of False (NOT padded) 
-        # expanded to match features_padded.shape with True
-        feature_mask = utils.pad_or_truncate(
-            np.zeros_like(features, dtype=bool), target_length=constants.MAX_INPUT_LEN,
-            pad_value=True
-        )
-
         # cache
         this_io = ModelIOBundle(
-            X=features_padded[None, ...],
-            y=labels_padded[None, ...],
+            X=features[None, ...],
+            y=labels[None, ...],
             time=spectrogram_result.times,
             datasets=np.array([data_set_name]),
             subject_ids=np.array([subject_id]),
-            feature_mask=feature_mask
         )
         if use_caching:
             this_io.save_npz(single_subject_io_path)
@@ -416,7 +293,7 @@ def prepare_io_standard(
             plt.plot(
                 feature_times,
                 utils.pad_with_reflection(
-                    heart_rate_unnormed / 60.0, target_length=len(feature_times)
+                    features[:, 1] / 60.0, target_length=len(feature_times)
                 ),
                 color="red",
                 label="Heart Rate (Hz)",
@@ -428,7 +305,9 @@ def prepare_io_standard(
             plt.close()
 
         model_ios.append(this_io)
-    combined_ios = ModelIOBundle.combine(model_ios)
+    combined_ios = ModelIOBundle.combine_and_normalize(
+        model_ios, feature_index=0, normalize_below=4.0,
+        target_X_length=constants.MAX_INPUT_LEN, target_y_length=constants.MAX_INPUT_LEN // 2)
     return combined_ios
 
 def normalize_by_data_set(model_io: ModelIOBundle) -> ModelIOBundle:

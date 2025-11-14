@@ -14,20 +14,18 @@ class ModelIOBundle:
     time: np.ndarray
     datasets: np.ndarray
     subject_ids: np.ndarray
-    feature_mask: np.ndarray | None = None
 
     @classmethod
     def from_npz(cls, npz_path: Path) -> "ModelIOBundle":
         input_bundle = np.load(npz_path, allow_pickle=True)
-        X, y, time, datasets, subids, fmsk = (
+        X, y, time, datasets, subids = (
             input_bundle["X"],
             input_bundle["y"],
             input_bundle["time"],
             input_bundle["datasets"],
-            input_bundle["subject_ids"],
-            input_bundle["feature_mask"]
+            input_bundle["subject_ids"]
         )
-        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subids, feature_mask=fmsk)
+        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subids)
 
     def save_npz(self, npz_path: Path):
         np.savez_compressed(
@@ -37,7 +35,6 @@ class ModelIOBundle:
             time=self.time,
             datasets=self.datasets,
             subject_ids=self.subject_ids,
-            feature_mask=self.feature_mask
         )
     
     @staticmethod
@@ -57,10 +54,6 @@ class ModelIOBundle:
             y=self._ensure_batch(self.y[key], self.y.ndim),
             datasets=self._ensure_batch(self.datasets[key], self.datasets.ndim),
             subject_ids=self._ensure_batch(self.subject_ids[key], self.subject_ids.ndim),
-            feature_mask=(None 
-                          if self.feature_mask is None 
-                          else self._ensure_batch(
-                              self.feature_mask[key], self.feature_mask.ndim))
         )
     
 
@@ -74,12 +67,7 @@ class ModelIOBundle:
         time = bundles[0].time
         datasets = np.concatenate([b.datasets for b in bundles], axis=0)
         subject_ids = np.concatenate([b.subject_ids for b in bundles], axis=0)
-        all_masked = all([(b.feature_mask is not None) for b in bundles])
-        feature_mask = None
-        if all_masked:
-            feature_mask = np.concatenate([b.feature_mask for b in bundles], axis=0)
-        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subject_ids,
-                   feature_mask=feature_mask)
+        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subject_ids)
     
     @classmethod
     def combine_and_normalize(cls,
