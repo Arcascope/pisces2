@@ -135,6 +135,7 @@ def prepare_io(
             constant_values=False,
         )
 
+        print(f"!!!! {big_X_inputs.shape}[i] = {X_seq_padded.shape}")
         big_X_inputs[i] = X_seq_padded
         big_X_data_select[i] = X_data_select_padded
         big_X_channel_0_select[i, :, 0] = channel_0_select_padded
@@ -453,6 +454,7 @@ def run_multi_dataset_analysis(
         return classifier, cv_results
 
     except Exception as e:
+        raise e
         print(f"Error during analysis: {e}")
         raise e
 
