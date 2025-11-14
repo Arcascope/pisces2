@@ -200,7 +200,10 @@ class CVOrchestrator:
         """Prepare features using model's preprocessing pipeline."""
 
         io_bundle: ModelIOBundle
-        loaded_sets = proc.load_data(self.data_sets)
+
+        loaded_sets = proc.load_data(self.data_sets,
+                                     cache_dir = self.cv_config.feature_cache_dir,
+                                     steps_name=self.processing_type)
 
         # Check for cached features
         if self.processing_type == "standard":

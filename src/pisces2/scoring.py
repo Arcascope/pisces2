@@ -301,12 +301,15 @@ def evaluate_predictions(
 
 class CSVLogger:
     def __init__(self, filepath: str, fieldnames: List[str]):
-        self.filepath = filepath
+        self.filepath = Path(filepath)
+
         self.fieldnames = fieldnames
         self.output_dir = Path(filepath).parent
-        with open(self.filepath, mode="w") as csvfile:
-            writer = csv.DictWriter(csvfile, fieldnames=self.fieldnames)
-            writer.writeheader()
+        if not self.filepath.exists():
+            # don't knock out existing records or add extra headers.
+            with open(self.filepath, mode="w") as csvfile:
+                writer = csv.DictWriter(csvfile, fieldnames=self.fieldnames)
+                writer.writeheader()
 
     def log(self, data: Dict[str, float | int | str]):
         with open(self.filepath, mode="a") as csvfile:

@@ -99,6 +99,12 @@ def leave_one_out_with_scorer(
             continue
 
         print(f"\nLeave-one-out iteration {i+1}/{n_subjects}: Testing {subject_id}")
+        fold_0_padded = str(i).zfill(3)
+        unique_run_id = f"LOO_{dataset_name}_{subject_id}_fold_{fold_0_padded}"
+        unique_key_suffix = f"LOO_fold_{fold_0_padded}"
+        if scorer.has_unique_suffix_records(unique_key_suffix):
+            print(f"Records found for this split. Skipping!")
+            continue
 
         # Create train/test split
         test_idx = i
@@ -133,9 +139,6 @@ def leave_one_out_with_scorer(
 
         # Create and train model
         print(f"Training on {len(train_idx)} subjects...")
-        fold_0_padded = str(i).zfill(3)
-        unique_run_id = f"LOO_{dataset_name}_{subject_id}_fold_{fold_0_padded}"
-        unique_key_suffix = f"LOO_fold_{fold_0_padded}"
         model = model_factory()
         callbacks = callbacks_factory(unique_run_id) if callbacks_factory is not None else []
         model.train_with_callbacks(

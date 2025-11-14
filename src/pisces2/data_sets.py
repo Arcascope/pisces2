@@ -993,11 +993,6 @@ def extract_motion(
 
     x_len = features.shape[0]
     y_len = 2 * aligned_labels.shape[0]
-    print(
-        "PSG TIME ends like:\t",
-        np.repeat(num_class_resolved_psg[TIMESTAMP_COL].iloc[-5:].to_numpy(), 2),
-    )
-    print("Feature time ends like:\t", results["t_spec"][-(9 + (x_len - y_len)) :])
 
     print(">>>>>> X features shape:", features.shape)
     print(">>>>>> y labels shape:", aligned_labels.shape)

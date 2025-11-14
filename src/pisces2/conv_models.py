@@ -506,7 +506,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
                 "kernel_width": self.kernel_width,
                 "base_dilation": self.base_dilation,
                 "dilation_multiplier": self.dilation_multiplier,
-                "regularization": self.layer_regularization,
+                "l1reg": self.layer_regularization,
                 "regularizer": self.regularizer,
                 "softmax_output": self.softmax_output,
             }

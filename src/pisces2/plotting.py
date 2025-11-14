@@ -1330,16 +1330,10 @@ def plot_subject_results(
         axes[0].set_ylabel("Acceleration", fontsize=10)
 
     # 2. Heart rate
-    hr_series = features[:, 3]
+    hr_series = features[:, 1]
     axes[1 - idx_adj].plot(feature_times, hr_series, "r-", linewidth=1.5)
     axes[1 - idx_adj].set_ylabel("Heart Rate\n(bpm)", fontsize=10)
     axes[1 - idx_adj].grid(True, alpha=0.3)
-
-    # 3. Breathing rate
-    br_series = features[:, 1]
-    axes[2 - idx_adj].plot(feature_times, br_series, "c-", linewidth=1.5)
-    axes[2 - idx_adj].set_ylabel("Breathing Rate\n(breaths/min)", fontsize=10)
-    axes[2 - idx_adj].grid(True, alpha=0.3)
 
     # 4. Frequency sum
     freq_sum_series = features[:, 0]
@@ -1347,20 +1341,9 @@ def plot_subject_results(
     axes[3 - idx_adj].set_ylabel("Frequency Sum\n(normalized)", fontsize=10)
     axes[3 - idx_adj].grid(True, alpha=0.3)
 
-    if features.shape[1] > 3:
-        # 5. Breathing rate standard deviation as a blue bar, like an error bar
-        br_std_series = features[:, 3]
-        axes[2 - idx_adj].fill_between(
-            feature_times,
-            br_series - br_std_series,
-            br_series + br_std_series,
-            color="blue",
-            alpha=0.3,
-            label="BR Std",
-        )
-
+    if features.shape[1] > 2:
         # 6. Heart rate standard deviation
-        hr_std_series = features[:, 4]
+        hr_std_series = features[:, 2]
         axes[1 - idx_adj].fill_between(
             feature_times,
             hr_series - hr_std_series,

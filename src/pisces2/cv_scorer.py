@@ -153,6 +153,17 @@ class CrossValidationScorer(CSVLogger):
             )
 
         self.results: pd.DataFrame = pd.DataFrame(columns=self.fieldnames)
+        if filepath.exists():
+            cached_results = pd.read_csv(filepath)
+            try:
+                for i, (cached_col, field_name) in enumerate(zip(cached_results.columns, self.fieldnames)):
+                    
+                    assert cached_col == field_name, f"Index {i} columns: cached {cached_col} wanted {field_name}"
+            except AssertionError as e:
+                print(f"{e}\nFound existing results at {str(filepath.resolve())} with columns:\n{cached_results.columns}\nbut was expecting:\n{self.fieldnames}")
+            self.results = cached_results
+            
+
         self.roc_curves: roca.ROCResultCollection = roca.ROCResultCollection([])
 
     def _get_class_info(self) -> Dict[int, str]:
@@ -391,6 +402,15 @@ class CrossValidationScorer(CSVLogger):
         metrics["pred_waso_count"] = metrics_train_thresh["pred_waso_count"]
 
         return metrics
+    
+    def has_unique_suffix_records(self, unique_suffix: str) -> bool:
+        key_col = self.results[self.unique_key_col]
+        return np.any(key_col.apply(lambda s: s.endswith(unique_suffix)))
+
+
+    @property
+    def unique_key_col(self):
+        return "unique_key"
 
     def evaluate(
         self,
@@ -538,7 +558,7 @@ class CrossValidationScorer(CSVLogger):
 
             # Prepare row data
             row_data = {
-                "unique_key": unique_key,
+                self.unique_key_col: unique_key,
                 "subject_id": subject_id,
                 "test_dataset": dataset_name,
                 "train_dataset": train_dataset_name,

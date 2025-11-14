@@ -132,6 +132,8 @@ class NamedDF:
 
 def load_data(
     data_sets: List[pds.DataSetObject],
+    cache_dir: Path | None = None,
+    steps_name: str | None = None,
 ) -> List[NamedDF]:
     """Load raw accelerometer and PSG data for given data sets.
 
@@ -143,6 +145,17 @@ def load_data(
     loaded_data = []
     for data_set in data_sets:
         for subject_id in data_set.ids:
+            if cache_dir is not None:
+                cache_name = cache_dir / get_features_cache_name(data_set, subject_id, steps_name=steps_name or "standard")
+                if cache_name.exists():
+                    print("Cached features found at:", str(cache_name.resolve()))
+                    loaded_data.append(NamedDF(
+                        subject_id=subject_id,
+                        data_set_name=data_set,
+                        accel_df=None,
+                        psg_df=None
+                    ))
+                    continue
             accel_df, psg_df = pds.get_subject_data(data_set, subject_id)
             if accel_df is None or psg_df is None:
                 print(
