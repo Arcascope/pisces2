@@ -969,14 +969,14 @@ def extract_motion(
         nfft=nfft,
         noverlap=noverlap,
     )
-    std_dict = calculate_motion_std(
-        results["HR_smooth"],
-        results["BR_smooth"],
-    )
+    # std_dict = calculate_motion_std(
+    #     results["HR_smooth"],
+    #     results["BR_smooth"],
+    # )
     features = np.column_stack(
         (
-            results["freq_sum"],
-            results["HR_smooth"],
+            results.frequency_sum,
+            results.heart_rate,
             # std_dict["HR_std"],
             # results["BR_smooth"],
             # std_dict["BR_std"],
@@ -985,7 +985,7 @@ def extract_motion(
     features = np.nan_to_num(features, nan=0.0)
     aligned_labels = align_labels(
         num_class_resolved_psg,
-        results["t_spec"],
+        results.spectrogram.times,
         num_classes=num_classes,
     )
     # missing last 2 PSG epochs, due to 1024 NFFT = 32 seconds, specgram skips non-full windows
@@ -1006,9 +1006,9 @@ def extract_motion(
         **{
             "features": features,
             "labels": aligned_labels,
-            "feature_time": results["t_spec"],
+            "feature_time": results.spectrogram.times,
             "psg_df": num_class_resolved_psg,
             "accel_df": resampled_accelerometer_data,
-            "jerk_spectrogram": results["p_full"] if return_specgram else None,
+            "jerk_spectrogram": results.spectrogram.Sxx if return_specgram else None,
         }
     )
