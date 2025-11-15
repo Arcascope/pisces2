@@ -9,7 +9,8 @@
   "cv_config": {
     "run_extn": "ETC-wake-hc",
     "training_sets": [
-      "walch_et_al"
+      "walch_et_al",
+      "hf_cleaned"
     ],
     "testing_sets": [
       "walch_et_al",

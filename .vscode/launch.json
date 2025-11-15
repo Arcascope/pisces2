@@ -5,6 +5,27 @@
     "version": "0.2.0",
     "configurations": [
         {
+            "name": "Combine ETC Experiments",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/src/pisces2/live_plotting.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--title-tag",
+                "Gaussian/ETC",
+                "-o",
+                "${workspaceFolder}/new_results/ETC/",
+                "-d",
+                "${workspaceFolder}/new_results/ETC-wake-healthy",
+                "-d",
+                "${workspaceFolder}/new_results/ETC-wake-hc",
+                "-d",
+                "${workspaceFolder}/new_results/ETC-wake-clinical",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+            ]
+        },
+        {
             "name": "Combine Log Reg Experiments",
             "type": "debugpy",
             "request": "launch",
@@ -233,7 +254,7 @@
             ]
         },
         {
-            "name": "Easy to classify wake: test healthy + osa",
+            "name": "ETC wake: healthy + clinical threshold",
             "type": "debugpy",
             "request": "launch",
             "program": "${workspaceFolder}/run_config.py",
@@ -241,6 +262,36 @@
             "args": [
                 "--json",
                 "${workspaceFolder}/example_configs/EasyToClassify_hc.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+            ]
+        },
+        {
+            "name": "ETC wake: healthy threshold",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/EasyToClassify_healthy.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+            ]
+        },
+        {
+            "name": "ETC wake: clinical threshold",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/EasyToClassify_clinical.json",
                 "--output-dir",
                 "${workspaceFolder}/new_results",
                 "--diagnosis-csv",
