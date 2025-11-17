@@ -423,7 +423,8 @@ class LiveCVPlotter:
     def adjust_legend(self, ax: plt.Axes, legend: bool,
                       title: str | None = None):
         if not legend:
-            ax.get_legend().remove()
+            if (ax_legend := ax.get_legend()) is not None:
+                ax_legend.remove()
         else:
             legend = ax.get_legend()
             handles, labels = ax.get_legend_handles_labels()
@@ -890,6 +891,11 @@ class LiveCVPlotter:
         )  # binary for plotting
         n_features = test_x.shape[-1]
         n_rows = 5 + n_features
+        spectrogram_plot = False
+        if n_rows > 10:
+            spectrogram_plot = True
+            n_rows = 5 + 1  # + 1 for .imshow
+
         fig, axes = plt.subplots(n_rows, 1, figsize=(15, 3 * n_rows), sharex=True)
         # Ax 0: predicted sleep probability
         axes[0].plot(time_indices, sleep_proba, label="Predicted Sleep Probability")
@@ -1030,18 +1036,26 @@ class LiveCVPlotter:
             "BR STD",
         ]
         feature_colors = ["black", "red", "blue", "orange", "purple"]
-        for f in range(n_features):
-            feature_name = (
-                feature_names[f] if f < len(feature_names) else f"Feature {f}"
+        if not spectrogram_plot:
+            for f in range(n_features):
+                feature_name = (
+                    feature_names[f] if f < len(feature_names) else f"Feature {f}"
+                )
+                axes[5 + f].plot(
+                    features_times,
+                    test_x[test_x_idx, :, f],
+                    color=feature_colors[f],
+                    label=feature_name,
+                )
+                axes[5 + f].set_ylabel(feature_name)
+                axes[5 + f].legend(loc="upper left")
+        else:
+            axes[5].imshow(
+                10 * np.log10(test_x[test_x_idx].T + 1e-7),
+                aspect="auto",
+                origin="lower",
             )
-            axes[5 + f].plot(
-                features_times,
-                test_x[test_x_idx, :, f],
-                color=feature_colors[f],
-                label=feature_name,
-            )
-            axes[5 + f].set_ylabel(feature_name)
-            axes[5 + f].legend(loc="upper left")
+
 
         axes[-1].set_xlim(0, features_times[-1])
         axes[-1].set_xlabel("Time Index")

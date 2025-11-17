@@ -9,6 +9,7 @@ SET_NAMES_PRETTY = {
     "chop": "CHOP",
 }
 
+DEFAULT_FEATURES = "frequency_sum,heart_rate"
 
 LOG_LEVEL = logging.INFO
 TIMESTAMP_COL = "TIMESTAMP"  # The name of the timestamp column in the data files

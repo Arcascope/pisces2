@@ -18,11 +18,14 @@ import senpy
 
 
 class ProcessingStep:
-    def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> "ProcessingStep":
-        raise NotImplementedError("Override fit method in subclass")
-
     def transform(self, X: np.ndarray) -> np.ndarray:
         raise NotImplementedError("Override transform method in subclass")
+    
+    def plot_transform(self, X: np.ndarray, saveto: Path) -> np.ndarray:
+        """Override this if you want this step to be plottable.
+        The definition of what it means to plot this step is defined here in subclasses. By default, it is identical to transform and ignores the plot_* part.
+        """
+        return self.transform(X)
 
 
 class Resampling(ProcessingStep):
@@ -31,9 +34,6 @@ class Resampling(ProcessingStep):
         target_hz: float,
     ):
         self.target_hz = target_hz
-
-    def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> "Resampling":
-        return self
 
     def transform(self, X: np.ndarray) -> senpy.AccelerometerData:
         accel_resampled = senpy.resample_accelerometer(
@@ -47,9 +47,6 @@ class Resampling(ProcessingStep):
 
 
 class ComputeJerk(ProcessingStep):
-    def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> "ComputeJerk":
-        return self
-
     def transform(self, accel: senpy.AccelerometerData) -> senpy.JerkData:
         jerk = senpy.compute_jerk(
             timestamps=accel.timestamps_us,
@@ -72,9 +69,6 @@ class ComputeSpectrogram(ProcessingStep):
         self.n_fft = n_fft
         self.hop_length = hop_length
 
-    def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> "ComputeSpectrogram":
-        return self
-
     def transform(self, jerk: senpy.JerkData) -> senpy.SpectrogramResult:
         spectrogram = senpy.compute_spectrogram(
             signal=jerk.jerk,
@@ -83,7 +77,53 @@ class ComputeSpectrogram(ProcessingStep):
             noverlap=self.n_fft - self.hop_length,
         )
         return spectrogram
+    
 
+class CompositeStep(ProcessingStep):
+    def __init__(
+        self,
+        substeps: List[ProcessingStep],
+    ):
+        self.substeps = substeps
+    
+    def transform(self, X):
+        x_out = X
+        for step in self.substeps:
+            x_out = step.transform(x_out)
+        return x_out
+
+
+def make_resampled_jerk_spectrogram(target_hz: float, n_fft: int, hop_length: int
+                                    ) -> CompositeStep:
+    resampler = Resampling(target_hz=target_hz)
+    cjerk = ComputeJerk()
+    cspec = ComputeSpectrogram(
+        sample_rate_hz=target_hz,
+        n_fft=n_fft,
+        hop_length=hop_length
+    )
+
+    return CompositeStep(substeps=[resampler, cjerk, cspec])
+
+def spectrogram_based_features(target_hz: float, n_fft: int, hop_length: int, features: List[str]) -> CompositeStep:
+    jerk_spec = make_resampled_jerk_spectrogram(target_hz=target_hz, n_fft=n_fft, hop_length=hop_length)
+    spec_feat = GetFeatures(features=features)
+
+    return CompositeStep(substeps=[jerk_spec, spec_feat])
+
+def spectrogram_features(target_hz: float, n_fft: int, hop_length: int) -> CompositeStep:
+    return spectrogram_based_features(
+        target_hz=target_hz,
+        n_fft=n_fft,
+        hop_length=hop_length,
+        features=["spectrogram"])
+
+def activity_and_heart_rate_features(target_hz: float, n_fft: int, hop_length: int) -> CompositeStep:
+    return spectrogram_based_features(
+        target_hz=target_hz,
+        n_fft=n_fft,
+        hop_length=hop_length,
+        features=["frequency_sum", "heart_rate"])
 
 class GetFeatures(ProcessingStep):
     def __init__(
@@ -101,11 +141,32 @@ class GetFeatures(ProcessingStep):
 
         self.feature_fns = feature_fns
 
-    def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> "FeatureExtraction":
-        return self
-
     def transform(self, spectrogram: senpy.SpectrogramResult) -> np.ndarray:
         features = [fn.compute(spectrogram) for fn in self.feature_fns]
+        features_stacked = np.stack(features, axis=-1)
+
+        if features_stacked.ndim > 2:
+            # reshape (T, F0, )
+            features_shape = features_stacked.shape
+            features_product = 1
+            for i in range(1, len(features_shape)):
+                features_product *= features_shape[i]
+            features_shape_new = [
+                features_shape[0],
+                features_product
+            ]
+
+            features_stacked = features_stacked.reshape(features_shape_new)
+        return features_stacked
+    
+    def plot_transform(self, spectrogram: senpy.SpectrogramResult, saveto: Path):
+        features = []
+        for fn in self.feature_fns:
+            saveto_extn = saveto.name.split(".")[-1]
+            feature_extn = saveto.parent / f"{saveto.name.removesuffix(saveto_extn)}_{fn}{saveto_extn}"
+
+            feature_computed = fn.plot_compute(spectrogram, saveto=feature_extn)
+            features.append(feature_computed)
         features_stacked = np.stack(features, axis=-1)
         return features_stacked
 
@@ -186,6 +247,86 @@ def align_and_mask(named_dfs: NamedDF) -> NamedDF:
         psg_df=psg_df_aligned_masked
     )
 
+def tuple_processing_with_caching(
+    data_tuples: List[NamedDF],
+    feature_cache_dir: Path,
+    steps_and_features: CompositeStep,
+    plots: bool = True,
+):
+    feature_cache_dir.mkdir(parents=True, exist_ok=True)
+    model_ios = []
+    for named_df in data_tuples:
+        subject_id = named_df.subject_id
+        data_set_name = named_df.data_set_name
+        feature_cache_name = get_features_cache_name(data_set_name, subject_id, "standard")
+        single_subject_io_path = feature_cache_dir / feature_cache_name
+        if single_subject_io_path.exists():
+            print(
+                f"Loading cached features for {data_set_name} subject {subject_id} from {single_subject_io_path}"
+            )
+            this_io = ModelIOBundle.from_npz(single_subject_io_path)
+            model_ios.append(this_io)
+            continue
+
+        aligned_dfs = align_and_mask(named_df)
+        accel_df_aligned, psg_df_aligned = aligned_dfs.accel_df, aligned_dfs.psg_df
+        accel_np = accel_df_aligned.to_numpy()
+        features = steps_and_features.transform(accel_np) \
+            if not plots else \
+                steps_and_features.plot_transform(accel_np, feature_cache_dir / f"{data_set_name}_subject_{subject_id}_spec.png")
+        labels = psg_df_aligned[pds.PSG_COL].to_numpy()
+        # cache
+        this_io = ModelIOBundle(
+            X=features[None, ...],
+            y=labels[None, ...],
+            time=None,
+            datasets=np.array([data_set_name]),
+            subject_ids=np.array([subject_id]),
+        )
+        this_io.save_npz(single_subject_io_path)
+        print(
+            f"Saved cached features for {data_set_name} subject {subject_id} to {single_subject_io_path}"
+        )
+        if plots:
+            this_io.plot(
+                0,
+                saveto=feature_cache_dir
+                / f"{data_set_name}_subject_{subject_id}_features.png",
+            )
+
+        model_ios.append(this_io)
+    combined_ios = ModelIOBundle.combine_and_normalize(
+        model_ios, feature_index=0, normalize_below=4.0,
+        target_X_length=constants.MAX_INPUT_LEN, target_y_length=constants.MAX_INPUT_LEN // 2)
+    return combined_ios
+
+def prepare_io(
+    processing_type: str,
+    data_tuples: List[NamedDF],
+    feature_cache_dir: Optional[Path] = None,
+    plots: bool = True,
+    fs = 32.0,  # Target resampling frequency
+    window_seconds = 32,
+    window_step_seconds = 15,
+) -> ModelIOBundle:
+    overlap_seconds = window_seconds - window_step_seconds
+    window_length = int(fs * window_seconds)
+    overlap = int(fs * overlap_seconds)
+    steps: CompositeStep = spectrogram_based_features(
+        target_hz=fs,
+        n_fft=window_length,
+        hop_length=window_length - overlap,
+        features=processing_type.split(","))
+
+    io_bundle = tuple_processing_with_caching(
+        data_tuples=data_tuples,
+        feature_cache_dir=feature_cache_dir,
+        steps_and_features=steps,
+        plots=plots
+    )
+
+    return io_bundle
+
 def prepare_io_standard(
     data_tuples: List[NamedDF],
     feature_cache_dir: Optional[Path] = None,
@@ -230,13 +371,7 @@ def prepare_io_standard(
             model_ios.append(this_io)
             continue
         # MARK: resample + jerk + spectrogram + features
-        resampler = Resampling(target_hz=fs)
-        jerk_computer = ComputeJerk()
-        spectrogram_computer = ComputeSpectrogram(
-            sample_rate_hz=fs,
-            n_fft=window_length,
-            hop_length=window_length - overlap,
-        )
+        jerk_spec = make_resampled_jerk_spectrogram(target_hz=fs, n_fft=window_length, hop_length=window_length - overlap)
         feature_extractor = GetFeatures(
             features=[
                 "frequency_sum",
@@ -248,9 +383,7 @@ def prepare_io_standard(
         aligned_dfs = align_and_mask(named_df)
         accel_df_aligned, psg_df_aligned = aligned_dfs.accel_df, aligned_dfs.psg_df
         accel_np = accel_df_aligned.to_numpy()
-        accel_resampled = resampler.transform(accel_np)
-        jerk_result = jerk_computer.transform(accel_resampled)
-        spectrogram_result = spectrogram_computer.transform(jerk_result)
+        spectrogram_result = jerk_spec.transform(accel_np)
         features = feature_extractor.transform(spectrogram_result)
         labels = psg_df_aligned[pds.PSG_COL].to_numpy()
 

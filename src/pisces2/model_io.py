@@ -166,7 +166,6 @@ class ModelIOBundle:
         ax[1].set_title(f"Labels for subject {self.subject_ids[index]}")
         ax[1].legend()
         plt.xlabel("Time")
-        plt.tight_layout()
         plt.savefig(saveto)
         plt.close(fig)
 

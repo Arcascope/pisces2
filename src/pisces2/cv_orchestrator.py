@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import keras
 
+from pisces2 import constants
 from pisces2.live_plotting import LiveCVPlotter
 import pisces2.processing as proc
 from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig
@@ -68,7 +69,7 @@ class CVOrchestrator:
         self.training_config = training_config
         self.data_sets = data_sets
         self.ignore_ids = ignore_ids or {}
-        self.processing_type = processing_type or "standard"
+        self.processing_type = processing_type or constants.DEFAULT_FEATURES 
 
         # Set up MaskedMetrics global configuration
         MaskedMetrics.num_classes = model_config.num_classes
@@ -89,6 +90,12 @@ class CVOrchestrator:
 
         # Initialize scorer
         self._setup_scorer()
+    
+    @property
+    def feature_cache_dir(self) -> Path | None:
+        if self.cv_config.feature_cache_dir is None:
+            return None
+        return self.cv_config.feature_cache_dir / self.processing_type
 
     def _setup_directories(self):
         """Create output directories based on configuration."""
@@ -101,10 +108,10 @@ class CVOrchestrator:
         # Set up feature cache if not specified
         if self.cv_config.feature_cache_dir is None:
             self.cv_config.feature_cache_dir = self.output_dir.parent / "feature_cache"
-        self.cv_config.feature_cache_dir.mkdir(parents=True, exist_ok=True)
+        self.feature_cache_dir.mkdir(parents=True, exist_ok=True)
 
         print(f"Output directory: {self.output_dir}")
-        print(f"Feature cache: {self.cv_config.feature_cache_dir}")
+        print(f"Feature cache: {self.feature_cache_dir}")
 
     def _build_output_path(self) -> Path:
         """Build output path from configs and metadata."""
@@ -202,20 +209,13 @@ class CVOrchestrator:
         io_bundle: ModelIOBundle
 
         loaded_sets = proc.load_data(self.data_sets,
-                                     cache_dir = self.cv_config.feature_cache_dir,
+                                     cache_dir = self.feature_cache_dir,
                                      steps_name=self.processing_type)
 
-        # Check for cached features
-        if self.processing_type == "standard":
-            io_bundle = proc.prepare_io_standard(
-                loaded_sets, feature_cache_dir=self.cv_config.feature_cache_dir
-            )
-        elif self.processing_type == "spectrogram":
-            io_bundle = proc.prepare_io_spectrogram(
-                loaded_sets, feature_cache_dir=self.cv_config.feature_cache_dir
-            )
-        else:
-            raise ValueError(f"Unknown processing type: {self.processing_type}")
+        io_bundle = proc.prepare_io(
+            processing_type=self.processing_type,
+            data_tuples=loaded_sets,
+            feature_cache_dir=self.feature_cache_dir)
 
         # map y values to the appropriate ones for the CV config
         io_bundle.y = self._prepare_y(io_bundle.y, self.model_config.num_classes)
@@ -249,7 +249,7 @@ class CVOrchestrator:
             for dataset_name in relevant_sets:
                 # Create a temporary mask and combine with OR
                 temp_mask = io_bundle.datasets == dataset_name
-                print("temp maks shape: ", temp_mask.shape)
+                print("temp mask shape: ", temp_mask.shape)
                 set_mask = set_mask | temp_mask  # Use regular OR, not in-place
         else:
             set_mask = np.ones(n_subjects, dtype=bool)

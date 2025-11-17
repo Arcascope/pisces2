@@ -57,9 +57,30 @@ def pad_or_truncate(
         return array[tuple(slices)]
     elif current_length < target_length:
         # Pad the array
-        pad_width = [(0, 0)] * array.ndim
-        pad_width[axis] = (0, target_length - current_length)
-        return np.pad(array, pad_width, mode="constant", constant_values=pad_value)
+        pad_amount = target_length - current_length
+        
+        # Handle per-feature padding values
+        if isinstance(pad_value, np.ndarray):
+            # Create padding array with the same shape as array except along the padding axis
+            pad_shape = list(array.shape)
+            pad_shape[axis] = pad_amount
+            
+            # Broadcast pad_value to match the feature dimensions
+            # Reshape pad_value to broadcast correctly
+            broadcast_shape = [1] * array.ndim
+            broadcast_shape[-1] = len(pad_value)  # Assuming features are on last axis
+            pad_value_reshaped = pad_value.reshape(broadcast_shape)
+            
+            # Create the padding array
+            padding = np.broadcast_to(pad_value_reshaped, pad_shape)
+            
+            # Concatenate along the specified axis
+            return np.concatenate([array, padding], axis=axis)
+        else:
+            # Scalar padding - use np.pad as before
+            pad_width = [(0, 0)] * array.ndim
+            pad_width[axis] = (0, pad_amount)
+            return np.pad(array, pad_width, mode="constant", constant_values=pad_value)
     else:
         return array
 

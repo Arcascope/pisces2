@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Callable
 from enum import Enum, auto
 
@@ -8,6 +9,51 @@ import senpy
 
 SpectrogramCallable = Callable[[senpy.SpectrogramResult], np.ndarray]
 
+def plot_output(spectrogram_result: senpy.SpectrogramResult,
+                freq_min: float | None,
+                freq_max: float | None,
+                saveto: Path,
+                comparison_feature: np.ndarray | None = None,
+                comparison_feature_label: str | None = None,
+                ):
+        import matplotlib.pyplot as plt
+
+        filt_min = freq_min if freq_min is not None else spectrogram_result.frequencies.min()
+        filt_max = freq_max if freq_max is not None else spectrogram_result.frequencies.max()
+        freq_mask = (spectrogram_result.frequencies >= filt_min) & (
+            spectrogram_result.frequencies <= filt_max
+        )
+        freq_plot = spectrogram_result.frequencies[freq_mask]
+        sxx_plot = spectrogram_result.Sxx[:, freq_mask]
+
+        plt.figure(figsize=(30, 6))
+        plt.imshow(
+            10 * np.log10(sxx_plot.T + 1e-10),
+            aspect="auto",
+            origin="lower",
+            extent=[
+                spectrogram_result.times[0],
+                spectrogram_result.times[-1],
+                freq_plot[0],
+                freq_plot[-1],
+            ],
+        )
+
+        if comparison_feature is not None:
+            feature_times = np.linspace(
+                spectrogram_result.times[0],
+                spectrogram_result.times[-1],
+                comparison_feature.shape[0],
+            )
+            plt.plot(
+                feature_times,
+                comparison_feature,
+                color="red",
+                label=comparison_feature_label,
+                alpha=0.6,
+            )
+            plt.savefig(saveto, dpi=300)
+            # feature_cache_dir / f"{data_set_name}_subject_{subject_id}_spec.png")
 
 def plot_peaks(
     sxx_plot,
@@ -57,6 +103,10 @@ class FrequencyFeature:
 
     def compute(self, spectrogram_result: senpy.SpectrogramResult) -> np.ndarray:
         raise NotImplementedError()
+    
+    def plot_compute(self, spectrogram_result: senpy.SpectrogramResult,
+                     saveto: Path) -> np.ndarray:
+        return self.compute(spectrogram_result)
 
 
 class FrequencyCallable(FrequencyFeature):
@@ -84,6 +134,11 @@ class SpectrogramFeature(FrequencyFeature):
         if self.max_freq is not None:
             frequency_filter &= spectrogram_result.frequencies <= self.max_freq
         return spectrogram_result.Sxx[:, frequency_filter]
+    
+    def plot_compute(self, spectrogram_result: senpy.SpectrogramResult, saveto: Path) -> np.ndarray:
+        computed_output = self.compute(spectrogram_result)
+        plot_output(spectrogram_result, freq_min=self.min_freq, freq_max=self.max_freq)
+        return computed_output
 
 
 class FrequencySum(FrequencyFeature):
@@ -125,9 +180,10 @@ class FrequencyIndex(FrequencyFeature):
 class FrequencyBandPeaks(FrequencyFeature):
     """Find the peak frequency within a specified band for each epoch."""
 
-    def __init__(self, fmin: float, fmax: float):
+    def __init__(self, fmin: float, fmax: float, peak_scalar: float = 1.0):
         self.fmin = fmin
         self.fmax = fmax
+        self.peak_scalar = peak_scalar
 
     def compute(self, spectrogram_result: senpy.SpectrogramResult) -> np.ndarray:
         # # Find indices corresponding to fmin and fmax
@@ -181,11 +237,24 @@ class FrequencyBandPeaks(FrequencyFeature):
         peaks = pds.smooth_spectrogram_peaks(
             peaks, sampling_rate=spec_dt, max_change_per_sec=15.0
         )
-        peaks *= 60.0
+        peaks *= self.peak_scalar
 
         # smooth_peak_freqs = senpy.gaussian_filter_1d(peak_freqs, sigma=2.0)
         # return smooth_peak_freqs
         return peaks
+
+    def get_feature_label(self) -> str:
+        return f"Frequency Band Peaks {self.fmin} -- {self.fmax} Hz"
+    
+    def plot_compute(self, spectrogram_result, saveto):
+        feature = self.compute(spectrogram_result)
+
+        plot_output(spectrogram_result,
+                    freq_min=self.fmin,
+                    freq_max=self.fmax,
+                    saveto=saveto,
+                    comparison_feature=feature,
+                    comparison_feature_label=self.get_feature_label())
 
 
 class HeartRateFeature(FrequencyBandPeaks):
@@ -193,7 +262,10 @@ class HeartRateFeature(FrequencyBandPeaks):
 
     def __init__(self):
         # Typical heart rate band: 30 BPM to 120 BPM
-        super().__init__(fmin=30 / 60, fmax=120 / 60)
+        super().__init__(fmin=30 / 60, fmax=120 / 60, peak_scalar=60.0)
+
+    def get_feature_label(self) -> str:
+        return f"Heart Rate, Beats/Second"
 
 
 def get_feature_by_name(name: str, **kwargs) -> FrequencyFeature | None:

@@ -149,51 +149,6 @@
             ]
         },
         {
-            "name": "2path: train healthy, test healthy + osa",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/run_config.py",
-            "console": "integratedTerminal",
-            "args": [
-                "--json",
-                "${workspaceFolder}/example_configs/loo_2class_train_healthy_test_hc.json",
-                "--output-dir",
-                "${workspaceFolder}/new_results",
-                "--diagnosis-csv",
-                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
-            ]
-        },
-        {
-            "name": "2path: train both, test both",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/run_config.py",
-            "console": "integratedTerminal",
-            "args": [
-                "--json",
-                "${workspaceFolder}/example_configs/loo_2class_train_hc_test_hc.json",
-                "--output-dir",
-                "${workspaceFolder}/new_results",
-                "--diagnosis-csv",
-                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
-            ]
-        },
-        {
-            "name": "2path: train OSA, test both",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/run_config.py",
-            "console": "integratedTerminal",
-            "args": [
-                "--json",
-                "${workspaceFolder}/example_configs/loo_2class_train_clinical_test_hc.json",
-                "--output-dir",
-                "${workspaceFolder}/new_results",
-                "--diagnosis-csv",
-                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
-            ]
-        },
-        {
             "name": "LSTM: Healthy",
             "type": "debugpy",
             "request": "launch",
@@ -247,6 +202,21 @@
             "args": [
                 "--json",
                 "${workspaceFolder}/example_configs/LSTM_train_clinical_test_hc.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+            ]
+        },
+        {
+            "name": "ETC wake: spectrogram",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/EasyToClassify_spectrogram.json",
                 "--output-dir",
                 "${workspaceFolder}/new_results",
                 "--diagnosis-csv",
