@@ -1050,10 +1050,20 @@ class LiveCVPlotter:
                 axes[5 + f].set_ylabel(feature_name)
                 axes[5 + f].legend(loc="upper left")
         else:
+            denormalized_spec = test_x[test_x_idx].T.copy() 
+            # >= 0
+            denormalized_spec -= denormalized_spec.min()
+            # >= 1e-7
+            denormalized_spec += 1e-8
             axes[5].imshow(
-                10 * np.log10(test_x[test_x_idx].T + 1e-7),
+                10 * np.log10(10 * denormalized_spec),
                 aspect="auto",
                 origin="lower",
+                extent=[
+                    features_times[0],
+                    features_times[-1],
+                    0, 1
+                ]
             )
 
 

@@ -18,6 +18,10 @@ import senpy
 
 
 class ProcessingStep:
+    @property
+    def name(self) -> str:
+        return "ProcessingStep"
+
     def transform(self, X: np.ndarray) -> np.ndarray:
         raise NotImplementedError("Override transform method in subclass")
     
@@ -34,6 +38,10 @@ class Resampling(ProcessingStep):
         target_hz: float,
     ):
         self.target_hz = target_hz
+    
+    @property
+    def name(self) -> str:
+        return f"resampling@{self.target_hz}Hz"
 
     def transform(self, X: np.ndarray) -> senpy.AccelerometerData:
         accel_resampled = senpy.resample_accelerometer(
@@ -47,6 +55,10 @@ class Resampling(ProcessingStep):
 
 
 class ComputeJerk(ProcessingStep):
+    @property
+    def name(self) -> str:
+        return "jerk"
+
     def transform(self, accel: senpy.AccelerometerData) -> senpy.JerkData:
         jerk = senpy.compute_jerk(
             timestamps=accel.timestamps_us,
@@ -69,6 +81,10 @@ class ComputeSpectrogram(ProcessingStep):
         self.n_fft = n_fft
         self.hop_length = hop_length
 
+    @property
+    def name(self) -> str:
+        return f"spectrogram({self.n_fft}+{self.hop_length})@{self.sample_rate_hz}"
+
     def transform(self, jerk: senpy.JerkData) -> senpy.SpectrogramResult:
         spectrogram = senpy.compute_spectrogram(
             signal=jerk.jerk,
@@ -85,6 +101,10 @@ class CompositeStep(ProcessingStep):
         substeps: List[ProcessingStep],
     ):
         self.substeps = substeps
+    
+    @property
+    def name(self) -> str:
+        return "+".join([s.name for s in self.substeps])
     
     def transform(self, X):
         x_out = X
@@ -171,8 +191,8 @@ class GetFeatures(ProcessingStep):
         return features_stacked
 
 
-def get_features_cache_name(data_set_name: str, subject_id: str | None, steps_name: str) -> str:
-    base_name = f"{steps_name}_{data_set_name}"
+def get_features_cache_name(data_set_name: str, subject_id: str | None) -> str:
+    base_name = f"{data_set_name}"
     if subject_id is not None:
         base_name += f"_subject_{subject_id}"
 
@@ -207,7 +227,7 @@ def load_data(
     for data_set in data_sets:
         for subject_id in data_set.ids:
             if cache_dir is not None:
-                cache_name = cache_dir / get_features_cache_name(data_set, subject_id, steps_name=steps_name or "standard")
+                cache_name = cache_dir / get_features_cache_name(data_set, subject_id)
                 if cache_name.exists():
                     print("Cached features found at:", str(cache_name.resolve()))
                     loaded_data.append(NamedDF(
@@ -258,7 +278,7 @@ def tuple_processing_with_caching(
     for named_df in data_tuples:
         subject_id = named_df.subject_id
         data_set_name = named_df.data_set_name
-        feature_cache_name = get_features_cache_name(data_set_name, subject_id, "standard")
+        feature_cache_name = get_features_cache_name(data_set_name, subject_id)
         single_subject_io_path = feature_cache_dir / feature_cache_name
         if single_subject_io_path.exists():
             print(
@@ -311,11 +331,12 @@ def prepare_io(
 ) -> ModelIOBundle:
     overlap_seconds = window_seconds - window_step_seconds
     window_length = int(fs * window_seconds)
+    window_hop = int(fs * window_step_seconds)
     overlap = int(fs * overlap_seconds)
     steps: CompositeStep = spectrogram_based_features(
         target_hz=fs,
         n_fft=window_length,
-        hop_length=window_length - overlap,
+        hop_length=window_hop,
         features=processing_type.split(","))
 
     io_bundle = tuple_processing_with_caching(
@@ -357,7 +378,7 @@ def prepare_io_standard(
     for named_df in data_tuples:
         subject_id = named_df.subject_id
         data_set_name = named_df.data_set_name
-        feature_cache_name = get_features_cache_name(data_set_name, subject_id, "standard")
+        feature_cache_name = get_features_cache_name(data_set_name, subject_id)
         single_subject_io_path = (
             feature_cache_dir / feature_cache_name
             if use_caching

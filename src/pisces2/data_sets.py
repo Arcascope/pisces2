@@ -384,8 +384,6 @@ def align_trim(
     psg_data = psg_data[
         (psg_data[timestamp_col] >= start_time) & (psg_data[timestamp_col] <= end_time)
     ]
-    psg_start_time = psg_data[timestamp_col].iloc[0]
-    psg_end_time = psg_data[timestamp_col].iloc[-1]
 
     accelerometer_data = accelerometer_data[
         (accelerometer_data[timestamp_col] >= start_time)
