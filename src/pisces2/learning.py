@@ -1,3 +1,7 @@
+"""DEPRECATED
+
+TODO: delete this file entirely, and all the scripts/*.py that depend on it.
+"""
 import os
 import json
 import sys

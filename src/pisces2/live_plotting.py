@@ -684,13 +684,9 @@ class LiveCVPlotter:
 
         for i, (combo, group) in enumerate(grouped_combos):
             train_set, test_set = combo
-            subset = df[
-                (df["train_dataset"] == train_set) &
-                (df["test_dataset"] == test_set)
-            ]
             # sleep accuracy
             sns.histplot(
-                data=subset,
+                data=group,
                 x=f"sleep_accuracy_{train_or_test}_threshold",
                 ax=ax[i, 0],
                 color=self.palette.get(test_set, "#333333"),
@@ -702,7 +698,7 @@ class LiveCVPlotter:
 
             # wake accuracy
             sns.histplot(
-                data=subset,
+                data=group,
                 x=f"wake_accuracy_{train_or_test}_threshold",
                 ax=ax[i, 1],
                 color=self.palette.get(test_set, "#333333"),
@@ -714,7 +710,7 @@ class LiveCVPlotter:
 
             # TST error
             sns.histplot(
-                data=subset,
+                data=group,
                 x=f"tst_error",
                 ax=ax[i, 2],
                 color=self.palette.get(test_set, "#333333"),
@@ -1053,10 +1049,11 @@ class LiveCVPlotter:
             denormalized_spec = test_x[test_x_idx].T.copy() 
             # >= 0
             denormalized_spec -= denormalized_spec.min()
+            denormalized_spec /= denormalized_spec.max()
             # >= 1e-7
             denormalized_spec += 1e-8
             axes[5].imshow(
-                10 * np.log10(10 * denormalized_spec),
+                10 * np.log10(10 * denormalized_spec[:, ::2]),
                 aspect="auto",
                 origin="lower",
                 extent=[

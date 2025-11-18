@@ -269,30 +269,33 @@ def align_and_mask(named_dfs: NamedDF) -> NamedDF:
 
 def tuple_processing_with_caching(
     data_tuples: List[NamedDF],
-    feature_cache_dir: Path,
+    feature_cache_dir: Path | None,
     steps_and_features: CompositeStep,
     plots: bool = True,
 ):
-    feature_cache_dir.mkdir(parents=True, exist_ok=True)
+    use_caching = feature_cache_dir is not None
+    if use_caching:
+        feature_cache_dir.mkdir(parents=True, exist_ok=True)
     model_ios = []
     for named_df in data_tuples:
         subject_id = named_df.subject_id
         data_set_name = named_df.data_set_name
-        feature_cache_name = get_features_cache_name(data_set_name, subject_id)
-        single_subject_io_path = feature_cache_dir / feature_cache_name
-        if single_subject_io_path.exists():
-            print(
-                f"Loading cached features for {data_set_name} subject {subject_id} from {single_subject_io_path}"
-            )
-            this_io = ModelIOBundle.from_npz(single_subject_io_path)
-            model_ios.append(this_io)
-            continue
+        if use_caching:
+            feature_cache_name = get_features_cache_name(data_set_name, subject_id)
+            single_subject_io_path = feature_cache_dir / feature_cache_name
+            if single_subject_io_path.exists():
+                print(
+                    f"Loading cached features for {data_set_name} subject {subject_id} from {single_subject_io_path}"
+                )
+                this_io = ModelIOBundle.from_npz(single_subject_io_path)
+                model_ios.append(this_io)
+                continue
 
         aligned_dfs = align_and_mask(named_df)
         accel_df_aligned, psg_df_aligned = aligned_dfs.accel_df, aligned_dfs.psg_df
         accel_np = accel_df_aligned.to_numpy()
         features = steps_and_features.transform(accel_np) \
-            if not plots else \
+            if (not plots) or (not use_caching) else \
                 steps_and_features.plot_transform(accel_np, feature_cache_dir / f"{data_set_name}_subject_{subject_id}_spec.png")
         labels = psg_df_aligned[pds.PSG_COL].to_numpy()
         # cache
@@ -303,21 +306,23 @@ def tuple_processing_with_caching(
             datasets=np.array([data_set_name]),
             subject_ids=np.array([subject_id]),
         )
-        this_io.save_npz(single_subject_io_path)
-        print(
-            f"Saved cached features for {data_set_name} subject {subject_id} to {single_subject_io_path}"
-        )
-        if plots:
-            this_io.plot(
-                0,
-                saveto=feature_cache_dir
-                / f"{data_set_name}_subject_{subject_id}_features.png",
+        if use_caching:
+            this_io.save_npz(single_subject_io_path)
+            print(
+                f"Saved cached features for {data_set_name} subject {subject_id} to {single_subject_io_path}"
             )
+            if plots:
+                this_io.plot(
+                    0,
+                    saveto=feature_cache_dir
+                    / f"{data_set_name}_subject_{subject_id}_features.png",
+                )
 
         model_ios.append(this_io)
     combined_ios = ModelIOBundle.combine_and_normalize(
         model_ios, feature_index=0, normalize_below=4.0,
-        target_X_length=constants.MAX_INPUT_LEN, target_y_length=constants.MAX_INPUT_LEN // 2)
+        target_X_length=constants.MAX_INPUT_LEN,
+        target_y_length=constants.MAX_INPUT_LEN // 2)
     return combined_ios
 
 def prepare_io(
