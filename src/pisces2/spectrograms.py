@@ -1,3 +1,6 @@
+"""DEPRECATED.
+
+TODO: Delete this module and those using it, or refactor. Use Senpy instead."""
 from dataclasses import dataclass
 import numpy as np
 from typing import List
