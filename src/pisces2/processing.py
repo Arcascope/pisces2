@@ -125,9 +125,9 @@ def make_resampled_jerk_spectrogram(target_hz: float, n_fft: int, hop_length: in
 
     return CompositeStep(substeps=[resampler, cjerk, cspec])
 
-def spectrogram_based_features(target_hz: float, n_fft: int, hop_length: int, features: List[str]) -> CompositeStep:
+def spectrogram_based_features(target_hz: float, n_fft: int, hop_length: int, features: List[str], feature_kwargs: dict = {}) -> CompositeStep:
     jerk_spec = make_resampled_jerk_spectrogram(target_hz=target_hz, n_fft=n_fft, hop_length=hop_length)
-    spec_feat = GetFeatures(features=features)
+    spec_feat = GetFeatures(features=features, feature_kwargs=feature_kwargs)
 
     return CompositeStep(substeps=[jerk_spec, spec_feat])
 
@@ -149,12 +149,13 @@ class GetFeatures(ProcessingStep):
     def __init__(
         self,
         features: list[str | pf.SpectrogramCallable],
+        feature_kwargs: dict = {}
     ):
         feature_fns: list[pf.FrequencyFeature] = []
         for feat in features:
             fn: pf.FrequencyFeature
             if isinstance(feat, str):
-                fn = pf.get_feature_by_name(name=feat)
+                fn = pf.get_feature_by_name(name=feat, **feature_kwargs)
             else:
                 fn = feat
             feature_fns.append(fn)
@@ -333,6 +334,7 @@ def prepare_io(
     fs = 32.0,  # Target resampling frequency
     window_seconds = 32,
     window_step_seconds = 15,
+    processing_kwargs: dict = {}
 ) -> ModelIOBundle:
     overlap_seconds = window_seconds - window_step_seconds
     window_length = int(fs * window_seconds)
@@ -342,7 +344,8 @@ def prepare_io(
         target_hz=fs,
         n_fft=window_length,
         hop_length=window_hop,
-        features=processing_type.split(","))
+        features=processing_type.split(","),
+        feature_kwargs=processing_kwargs)
 
     io_bundle = tuple_processing_with_caching(
         data_tuples=data_tuples,

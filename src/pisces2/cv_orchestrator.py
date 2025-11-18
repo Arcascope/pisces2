@@ -53,6 +53,7 @@ class CVOrchestrator:
         title_tag: Optional[str] = None,
         diagnosis_csv: str | Path | None = None,
         processing_type: Optional[str] = None,
+        processing_kwargs: dict = {}
     ):
         """Initialize the orchestrator.
 
@@ -70,6 +71,7 @@ class CVOrchestrator:
         self.data_sets = data_sets
         self.ignore_ids = ignore_ids or {}
         self.processing_type = processing_type or constants.DEFAULT_FEATURES 
+        self.processing_kwargs = processing_kwargs
 
         # Set up MaskedMetrics global configuration
         MaskedMetrics.num_classes = model_config.num_classes
@@ -214,6 +216,7 @@ class CVOrchestrator:
 
         io_bundle = proc.prepare_io(
             processing_type=self.processing_type,
+            processing_kwargs=self.processing_kwargs,
             data_tuples=loaded_sets,
             feature_cache_dir=self.feature_cache_dir)
 
