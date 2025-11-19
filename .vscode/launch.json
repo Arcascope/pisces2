@@ -269,6 +269,19 @@
             ]
         },
         {
+            "name": "ETC wake: LOOX healthy/hybrid",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/EasyToClassify_hybrid_loox.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results",
+            ]
+        },
+        {
             "name": "Log Reg: LOOX healthy/hybrid",
             "type": "debugpy",
             "request": "launch",
@@ -277,6 +290,19 @@
             "args": [
                 "--json",
                 "${workspaceFolder}/example_configs/LogReg_hybrid_loox.json",
+                "--output-dir",
+                "${workspaceFolder}/new_results",
+            ]
+        },
+        {
+            "name": "LSTM specgram LOOX healthy/hybrid",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/LSTM_spec_hybrid_loox.json",
                 "--output-dir",
                 "${workspaceFolder}/new_results",
             ]

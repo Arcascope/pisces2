@@ -322,6 +322,7 @@ def tuple_processing_with_caching(
         model_ios.append(this_io)
     combined_ios = ModelIOBundle.combine_and_normalize(
         model_ios, feature_index=0, normalize_below=4.0,
+        # target_X_length=constants.MAX_INPUT_LEN // 2,
         target_X_length=constants.MAX_INPUT_LEN,
         target_y_length=constants.MAX_INPUT_LEN // 2)
     return combined_ios
@@ -339,7 +340,6 @@ def prepare_io(
     overlap_seconds = window_seconds - window_step_seconds
     window_length = int(fs * window_seconds)
     window_hop = int(fs * window_step_seconds)
-    overlap = int(fs * overlap_seconds)
     steps: CompositeStep = spectrogram_based_features(
         target_hz=fs,
         n_fft=window_length,

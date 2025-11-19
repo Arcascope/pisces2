@@ -1,7 +1,12 @@
 {
   "enable_plotting": true,
   "processing_config": {
-    "type": "spectrogram"
+    "type": "spectrogram",
+    "kwargs": {
+      "fmin": 0.0,
+      "fmax": 2.0,
+      "time_downsample_rate": 2
+    }
   },
   "model_config": {
     "name": "etc",

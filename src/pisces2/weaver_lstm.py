@@ -18,6 +18,7 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         local_hidden_dim=128,
         global_hidden_dim=256,
         dropout=0.1,
+        time_downsample_rate: int = 1
     ):
         super(LocalGlobalLSTM, self).__init__()
 
@@ -27,6 +28,7 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         self.global_hidden_dim = global_hidden_dim
         self.dropout_rate = dropout
         self.num_classes = num_classes
+        self.time_downsample_rate = time_downsample_rate
 
         # Local LSTM - bidirectional
         self.local_lstm = layers.Bidirectional(
@@ -84,7 +86,10 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         output = self.fc(global_lstm_out)
 
         # Match input to output ratio
-        output = keras.layers.MaxPool1D(pool_size=2, strides=2)(output)
+        if self.time_downsample_rate > 1:
+            output = keras.layers.MaxPool1D(
+                pool_size=self.time_downsample_rate,
+                strides=self.time_downsample_rate)(output)
 
         return output
     
