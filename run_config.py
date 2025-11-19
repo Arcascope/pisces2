@@ -130,7 +130,7 @@ def run_from_json(json_dict: dict):
     processing_type = None
     if "processing_config" in json_dict:
         processing_type = json_dict["processing_config"]["type"]
-        processing_kwargs = json_dict["processing_config"].get("kwargs")
+        processing_kwargs = json_dict["processing_config"].get("kwargs", {})
 
     if cv_config.run_extn is None:
         cv_config.run_extn = f"CV_{num_classes}_classes_{run_time_str}"
