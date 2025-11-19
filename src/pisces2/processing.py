@@ -349,9 +349,8 @@ def tuple_processing_with_caching(
 
         model_ios.append(this_io)
     combined_ios = ModelIOBundle.combine_and_normalize(
-        model_ios,
-        feature_index=0,
-        normalize_below=4.0,
+        model_ios, feature_index=0, normalize_below=4.0,
+        # target_X_length=constants.MAX_INPUT_LEN // 2,
         target_X_length=constants.MAX_INPUT_LEN,
         target_y_length=constants.MAX_INPUT_LEN // 2,
     )

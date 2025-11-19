@@ -1,12 +1,19 @@
 {
   "enable_plotting": true,
-  "pipeline_config": {
-    "type": "spectrogram"
+  "processing_config": {
+    "type": "spectrogram",
+    "kwargs": {
+      "fmin": 0,
+      "fmax": 3.0,
+      "time_downsample_rate": 2
+    }
   },
   "model_config": {
     "name": "lstm",
     "num_classes": 2,
-    "feature_channels": 1
+    "feature_channels": 1,
+    "local_hidden_dim": 48,
+    "global_hidden_dim": 96
   },
   "cv_config": {
     "run_extn": "LSTM-spec-loox-hybrid",
@@ -23,7 +30,7 @@
   },
   "training_config": {
     "run_seed": 123,
-    "epochs": 50,
+    "epochs": 200,
     "batch_size": 16,
     "lr": 0.00445,
     "weight_decay": 0.003

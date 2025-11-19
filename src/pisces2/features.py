@@ -128,7 +128,7 @@ class SpectrogramFeature(FrequencyFeature):
     def __init__(self, fmin: float | None = None, fmax: float | None = None, time_downsample_rate: int = 1, **kwargs):
         self.fmin = fmin
         self.fmax = fmax
-        self.time_downsample_rate = time_downsample_rate
+        self.time_downsample_rate = int(time_downsample_rate)
 
     def compute(self, spectrogram_result: senpy.SpectrogramResult) -> np.ndarray:
         # Apply frequency band filtering if min_freq and max_freq are specified
