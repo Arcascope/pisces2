@@ -671,64 +671,84 @@ class LiveCVPlotter:
         2) wake accuracy at train threshold
         3) TST error at train threshold
         """
+        custom_renaming = {
+            "Healthy": "Stationary",
+            "Hybrid": "Hybrid"
+        }
+        df["test_dataset"] = df["test_dataset"].apply(lambda s: custom_renaming[s])
+        df["train_dataset"] = df["train_dataset"].apply(lambda s: custom_renaming[s])
+
         grouped_combos = df.groupby([f"train_dataset",
                                      f"test_dataset"])
         sub_moscaic = []
         threshold_types = ["Train", "Test"]
         for (key, group) in grouped_combos:
-            train_set, test_set = key
+            _, test_set = key
             for tt in threshold_types:
-                sub_moscaic.append([f"{key[1]}_{tt}_sleep", f"{key[1]}_{tt}_wake", f"{key[1]}_{tt}_tst"])
+                sub_moscaic = [[f"{key[1]}_{tt}_sleep", f"{key[1]}_{tt}_wake", f"{key[1]}_{tt}_tst"]] + sub_moscaic
         
         n_combos = len(sub_moscaic)
         print(sub_moscaic)
 
         fig, ax = plt.subplot_mosaic(
             mosaic=sub_moscaic,
-            figsize=(n_combos * 10, 10)
+            figsize=(n_combos * 4, 10)
         )
+
+        custom_palette = {
+            "Stationary_Test":"#1BB472",
+            "Stationary_Train":  "#CD2F2F",
+            "Hybrid_Test": "#1BB472",
+            "Hybrid_Train": "#1B37B4",
+        }
 
         for i, (combo, group) in enumerate(grouped_combos):
             train_set, test_set = combo
 
             # sleep accuracy
             for threshold_set in threshold_types:
-                sleep_acc_plot = f"{test_set}_{threshold_set}_sleep"
+                palette_str = f"{test_set}_{threshold_set}"
+                sleep_acc_plot = f"{palette_str}_sleep"
+                descr_str = f"on {test_set} data, using {threshold_set}ing set threshold"
                 sns.histplot(
                     data=group,
                     x=f"sleep_accuracy_{threshold_set}_threshold".lower(),
                     ax=ax[sleep_acc_plot],
-                    color=self.palette.get(test_set, "#333333"),
+                    color=custom_palette.get(palette_str, "#333333"),
                 )
                 ax[sleep_acc_plot].set_title(
-                    f"Sleep Accuracy {test_set},  {threshold_set} threshold"
+                    f"Sleep Accuracy {descr_str}"
                 )
                 ax[sleep_acc_plot].set_xlim(0, 1)
 
                 # wake accuracy
-                wake_acc_plot = f"{test_set}_{threshold_set}_wake"
+                wake_acc_plot = f"{palette_str}_wake"
                 sns.histplot(
                     data=group,
                     x=f"wake_accuracy_{threshold_set}_threshold".lower(),
                     ax=ax[wake_acc_plot],
-                    color=self.palette.get(test_set, "#333333"),
+                    color=custom_palette.get(palette_str, "#333333"),
                 )
                 ax[wake_acc_plot].set_title(
-                    f"Wake Accuracy {test_set},  {threshold_set} threshold"
+                    f"Wake Accuracy {descr_str}"
                 )
                 ax[wake_acc_plot].set_xlim(0, 1)
 
                 # TST error
-                tst_error_plot = f"{test_set}_{threshold_set}_tst"
+                tst_error_plot = f"{palette_str}_tst"
                 sns.histplot(
                     data=group,
                     x=f"tst_error",
                     ax=ax[tst_error_plot],
-                    color=self.palette.get(test_set, "#333333"),
+                    color=custom_palette.get(palette_str, "#333333"),
                 )
                 ax[tst_error_plot].set_title(
-                    f"TST Error (minutes) {test_set},  {threshold_set} threshold"
+                    f"TST Error (minutes) {descr_str}"
                 )
+        for key in ax:
+            ax[key].set_xlabel("")
+            plotting.make_plot_pretty(ax[key])
+        fig.suptitle(self.title_tag)
         fig.tight_layout()
         fig.savefig(
             self.fig_dir / f"tri_plot_histograms.png",
