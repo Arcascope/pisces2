@@ -665,62 +665,73 @@ class LiveCVPlotter:
         )
     
     def create_tri_plot_histograms(self,
-                            df: pd.DataFrame,
-                            train_or_test: str = "test"):
+                            df: pd.DataFrame):
         """Tri plot = histograms of:
-        1) sleep accuracy at test threshold
-        2) wake accuracy at test threshold
-        3) TST error at test threshold
+        1) sleep accuracy at train threshold
+        2) wake accuracy at train threshold
+        3) TST error at train threshold
         """
         grouped_combos = df.groupby([f"train_dataset",
                                      f"test_dataset"])
-        counted_combos = grouped_combos.count()
-        n_combos = len(counted_combos)
-        fig, ax = plt.subplots(
-            nrows=n_combos,
-            ncols=3,
+        sub_moscaic = []
+        threshold_types = ["Train", "Test"]
+        for (key, group) in grouped_combos:
+            train_set, test_set = key
+            for tt in threshold_types:
+                sub_moscaic.append([f"{key[1]}_{tt}_sleep", f"{key[1]}_{tt}_wake", f"{key[1]}_{tt}_tst"])
+        
+        n_combos = len(sub_moscaic)
+        print(sub_moscaic)
+
+        fig, ax = plt.subplot_mosaic(
+            mosaic=sub_moscaic,
             figsize=(n_combos * 10, 10)
         )
 
         for i, (combo, group) in enumerate(grouped_combos):
             train_set, test_set = combo
+
             # sleep accuracy
-            sns.histplot(
-                data=group,
-                x=f"sleep_accuracy_{train_or_test}_threshold",
-                ax=ax[i, 0],
-                color=self.palette.get(test_set, "#333333"),
-            )
-            ax[i, 0].set_title(
-                f"Sleep Accuracy - Train: {train_set} | Test: {test_set}"
-            )
-            ax[i, 0].set_xlim(0, 1)
+            for threshold_set in threshold_types:
+                sleep_acc_plot = f"{test_set}_{threshold_set}_sleep"
+                sns.histplot(
+                    data=group,
+                    x=f"sleep_accuracy_{threshold_set}_threshold".lower(),
+                    ax=ax[sleep_acc_plot],
+                    color=self.palette.get(test_set, "#333333"),
+                )
+                ax[sleep_acc_plot].set_title(
+                    f"Sleep Accuracy {test_set},  {threshold_set} threshold"
+                )
+                ax[sleep_acc_plot].set_xlim(0, 1)
 
-            # wake accuracy
-            sns.histplot(
-                data=group,
-                x=f"wake_accuracy_{train_or_test}_threshold",
-                ax=ax[i, 1],
-                color=self.palette.get(test_set, "#333333"),
-            )
-            ax[i, 1].set_title(
-                f"Wake Accuracy - Train: {train_set} | Test: {test_set}"
-            )
-            ax[i, 1].set_xlim(0, 1)
+                # wake accuracy
+                wake_acc_plot = f"{test_set}_{threshold_set}_wake"
+                sns.histplot(
+                    data=group,
+                    x=f"wake_accuracy_{threshold_set}_threshold".lower(),
+                    ax=ax[wake_acc_plot],
+                    color=self.palette.get(test_set, "#333333"),
+                )
+                ax[wake_acc_plot].set_title(
+                    f"Wake Accuracy {test_set},  {threshold_set} threshold"
+                )
+                ax[wake_acc_plot].set_xlim(0, 1)
 
-            # TST error
-            sns.histplot(
-                data=group,
-                x=f"tst_error",
-                ax=ax[i, 2],
-                color=self.palette.get(test_set, "#333333"),
-            )
-            ax[i, 2].set_title(
-                f"TST Error (minutes) - Train: {train_set} | Test: {test_set}"
-            )
+                # TST error
+                tst_error_plot = f"{test_set}_{threshold_set}_tst"
+                sns.histplot(
+                    data=group,
+                    x=f"tst_error",
+                    ax=ax[tst_error_plot],
+                    color=self.palette.get(test_set, "#333333"),
+                )
+                ax[tst_error_plot].set_title(
+                    f"TST Error (minutes) {test_set},  {threshold_set} threshold"
+                )
         fig.tight_layout()
         fig.savefig(
-            self.fig_dir / f"tri_plot_histograms_{train_or_test}.png",
+            self.fig_dir / f"tri_plot_histograms.png",
             dpi=250,
             bbox_inches="tight"
         )
