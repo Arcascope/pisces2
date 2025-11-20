@@ -146,11 +146,8 @@ class CrossValidationScorer(CSVLogger):
         # Initialize batch logger if requested
         self.batch_logger = None
         if config.log_batch:
-            batch_filepath = batch_filepath or self._get_batch_filepath(filepath)
-            batch_fieldnames = self._build_batch_fieldnames()
-            self.batch_logger = CSVLogger(
-                filepath=batch_filepath, fieldnames=batch_fieldnames
-            )
+            # This is not supported ATM
+            pass
 
         self.results: pd.DataFrame = pd.DataFrame(columns=self.fieldnames)
         if filepath.exists():
@@ -202,61 +199,20 @@ class CrossValidationScorer(CSVLogger):
                 "wake_accuracy_train_threshold",  # Wake acc on test using train threshold
                 "sleep_accuracy_test_threshold",  # Sleep acc on test using test threshold
                 "wake_accuracy_test_threshold",  # Wake acc on test using test threshold
-                "overall_accuracy",
-                TST_ERROR_COL,
-                TRUE_SLEEP_COL,
-                PRED_SLEEP_COL,
+                "overall_accuracy_train_threshold",
+                "overall_accuracy_test_threshold",
                 TRUE_WAKE_COL,
-                PRED_WAKE_COL,
+                TRUE_SLEEP_COL,
+                f"{TST_ERROR_COL}_train_threshold",
+                f"{PRED_SLEEP_COL}_train_threshold",
+                f"{PRED_WAKE_COL}_train_threshold",
+                f"{TST_ERROR_COL}_test_threshold",
+                f"{PRED_SLEEP_COL}_test_threshold",
+                f"{PRED_WAKE_COL}_test_threshold",
                 "true_waso_minutes",
                 "pred_waso_minutes",
                 "true_waso_count",
                 "pred_waso_count",
-                "kappa",
-            ]
-        )
-
-        # Add custom metrics
-        for metric_spec in self.custom_metrics:
-            fieldnames.append(metric_spec.name)
-
-        return fieldnames
-
-    def _build_batch_fieldnames(self) -> List[str]:
-        """Build fieldnames for batch-level logging."""
-        fieldnames = [
-            "unique_key",
-            "subject_ids",  # Comma-separated list
-            "test_datasets",  # Comma-separated list
-            "train_dataset",
-            "batch_size",
-            "train_threshold",
-            "test_threshold",
-        ]
-
-        # Add per-class metrics
-        for class_name in self.class_names:
-            fieldnames.append(f"{class_name.lower()}_accuracy")
-            fieldnames.append(f"{class_name.lower()}_count")
-
-        # Add aggregated metrics
-        fieldnames.extend(
-            [
-                "sleep_accuracy_train_threshold",
-                "wake_accuracy_train_threshold",
-                "sleep_accuracy_test_threshold",
-                "wake_accuracy_test_threshold",
-                "overall_accuracy",
-                TST_ERROR_COL,
-                TRUE_SLEEP_COL,
-                PRED_SLEEP_COL,
-                TRUE_WAKE_COL,
-                PRED_WAKE_COL,
-                "true_waso_minutes",
-                "pred_waso_minutes",
-                "true_waso_count",
-                "pred_waso_count",
-                "kappa",
             ]
         )
 
@@ -360,11 +316,13 @@ class CrossValidationScorer(CSVLogger):
             Dictionary of metrics including both threshold results
         """
         # Evaluate with train threshold
+        print("!!!... on training threshold")
         metrics_train_thresh = self.evaluate_with_threshold(
             y_true, y_pred_proba, train_threshold
         )
 
         # Evaluate with test threshold
+        print("!!!... on testing threshold")
         metrics_test_thresh = self.evaluate_with_threshold(
             y_true, y_pred_proba, test_threshold
         )
@@ -390,12 +348,16 @@ class CrossValidationScorer(CSVLogger):
         metrics["wake_accuracy_test_threshold"] = metrics_test_thresh["wake_accuracy"]
 
         # Use train threshold results for other metrics (primary)
-        metrics["overall_accuracy"] = metrics_train_thresh["overall_accuracy"]
-        metrics[TST_ERROR_COL] = metrics_train_thresh[TST_ERROR_COL]
+        metrics["overall_accuracy_train_threshold"] = metrics_train_thresh["overall_accuracy"]
+        metrics["overall_accuracy_test_threshold"] = metrics_test_thresh["overall_accuracy"]
         metrics[TRUE_SLEEP_COL] = metrics_train_thresh[TRUE_SLEEP_COL]
-        metrics[PRED_SLEEP_COL] = metrics_train_thresh[PRED_SLEEP_COL]
         metrics[TRUE_WAKE_COL] = metrics_train_thresh[TRUE_WAKE_COL]
-        metrics[PRED_WAKE_COL] = metrics_train_thresh[PRED_WAKE_COL]
+        metrics[f"{PRED_SLEEP_COL}_train_threshold"] = metrics_train_thresh[PRED_SLEEP_COL]
+        metrics[f"{TST_ERROR_COL}_train_threshold"] = metrics_train_thresh[TST_ERROR_COL]
+        metrics[f"{PRED_SLEEP_COL}_test_threshold"] = metrics_test_thresh[PRED_SLEEP_COL]
+        metrics[f"{TST_ERROR_COL}_test_threshold"] = metrics_test_thresh[TST_ERROR_COL]
+        metrics[f"{PRED_WAKE_COL}_train_threshold"] = metrics_train_thresh[PRED_WAKE_COL]
+        metrics[f"{PRED_WAKE_COL}_test_threshold"] = metrics_train_thresh[PRED_WAKE_COL]
         metrics["true_waso_minutes"] = metrics_train_thresh["true_waso_minutes"]
         metrics["pred_waso_minutes"] = metrics_train_thresh["pred_waso_minutes"]
         metrics["true_waso_count"] = metrics_train_thresh["true_waso_count"]
@@ -527,6 +489,7 @@ class CrossValidationScorer(CSVLogger):
             y_pred_proba_subj = test_pred_proba[i]
 
             # Evaluate with both thresholds
+            print(f"!!! EVALUATING {subject_id}")
             metrics = self.evaluate_single_subject(
                 y_true=y_true_subj,
                 y_pred_proba=y_pred_proba_subj,
@@ -585,7 +548,7 @@ class CrossValidationScorer(CSVLogger):
                     y_pred_proba_subj=y_pred_proba_subj,
                     test_x=test_x,
                     test_x_idx=i,
-                    test_threshold=test_threshold,
+                    test_threshold=0.8,
                     unique_key_suffix=unique_key_suffix,
                     row_data=row_data,
                     output_dir=Path(self.filepath).parent,

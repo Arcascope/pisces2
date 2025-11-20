@@ -94,6 +94,14 @@ class ComputeSpectrogram(ProcessingStep):
         )
         return spectrogram
     
+    def plot_transform(self, X, saveto):
+        output = self.transform(X)
+        pf.plot_output(output,
+                       freq_min=0.0,
+                       freq_max=None,
+                       saveto=saveto)
+        return output
+    
 
 class CompositeStep(ProcessingStep):
     def __init__(
@@ -110,6 +118,12 @@ class CompositeStep(ProcessingStep):
         x_out = X
         for step in self.substeps:
             x_out = step.transform(x_out)
+        return x_out
+    
+    def plot_transform(self, X, saveto):
+        x_out = X
+        for step in self.substeps:
+            x_out = step.plot_transform(x_out, saveto=saveto)
         return x_out
 
 
@@ -184,7 +198,8 @@ class GetFeatures(ProcessingStep):
         features = []
         for fn in self.feature_fns:
             saveto_extn = saveto.name.split(".")[-1]
-            feature_extn = saveto.parent / f"{saveto.name.removesuffix(saveto_extn)}_{fn}{saveto_extn}"
+            feature_extn = (saveto.parent 
+                            / f"{saveto.name.removesuffix(f".{saveto_extn}")}_{fn.name}.{saveto_extn}")
 
             feature_computed = fn.plot_compute(spectrogram, saveto=feature_extn)
             features.append(feature_computed)
