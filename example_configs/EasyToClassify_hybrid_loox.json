@@ -1,16 +1,17 @@
 {
   "enable_plotting": true,
   "processing_config": {
-    "type": "frequency_sum,heart_rate"
+    "type": "frequency_sum"
   },
   "model_config": {
     "name": "etc",
-    "kernel_width": 61,
+    "kernel_width": 51,
     "mean_cutoff_scalar": 0.0,
     "num_classes": 2
   },
   "cv_config": {
     "run_extn": "ETC-wake-loox-hybrid",
+    "target_sleep_accuracy": 0.99,
     "training_sets": [
       "walch_et_al"
     ],
