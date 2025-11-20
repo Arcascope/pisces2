@@ -698,16 +698,10 @@ class LiveCVPlotter:
 
         fig, ax = plt.subplot_mosaic(
             mosaic=sub_moscaic,
-            figsize=(17, n_combos * 5)
+            figsize=(20, n_combos * 5)
         )
 
         custom_palette = {
-            "Stationary_Stationary_Test":"#1BB472",
-            "Stationary_Stationary_Train":  "#CD2F2F",
-            "Stationary_Clinical_Test":self.palette.get("Clinical"),
-            "Stationary_Clinical_Train":  self.palette.get("Clinical"),
-            "Stationary_Hybrid_Test": "#1BB472",
-            "Stationary_Hybrid_Train": "#1B37B4",
             "Clinical": self.palette.get("Clinical"),
             "Stationary": self.palette.get("Healthy"),
             "Hybrid": "#1B37B4"
@@ -751,7 +745,7 @@ class LiveCVPlotter:
                 tst_error_plot = f"{ax_key}_tst"
                 sns.histplot(
                     data=group,
-                    x=f"tst_error",
+                    x=f"tst_error_{threshold_set}_threshold".lower(),
                     ax=ax[tst_error_plot],
                     color=custom_palette.get(test_set, "#333333"),
                 )
