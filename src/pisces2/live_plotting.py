@@ -747,6 +747,7 @@ class LiveCVPlotter:
                 )
         for key in ax:
             ax[key].set_xlabel("")
+            ax[key].set_ylim(0, 10)
             plotting.make_plot_pretty(ax[key])
         fig.suptitle(self.title_tag)
         fig.tight_layout()
