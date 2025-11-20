@@ -22,7 +22,8 @@
                 "-d",
                 "${workspaceFolder}/new_results/ETC-wake-clinical",
                 "--diagnosis-csv",
-                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv",
+                "-3"
             ]
         },
         {
@@ -43,7 +44,8 @@
                 "-d",
                 "${workspaceFolder}/new_results/LogReg-tr-clinical",
                 "--diagnosis-csv",
-                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv",
+                "-3"
             ]
         },
         {
@@ -64,7 +66,8 @@
                 "-d",
                 "${workspaceFolder}/new_results/2path-tr-clinical",
                 "--diagnosis-csv",
-                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv",
+                "-3"
             ]
         },
         {
@@ -85,7 +88,8 @@
                 "-d",
                 "${workspaceFolder}/new_results/LSTM-tr-clinical",
                 "--diagnosis-csv",
-                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv",
+                "-3"
             ]
         },
         {
