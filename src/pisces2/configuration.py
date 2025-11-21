@@ -9,6 +9,7 @@ from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from typing import List, Optional
 
+from pisces2 import constants
 import pisces2.models as models
 
 
@@ -29,6 +30,8 @@ def get_config_by_name(model_name: str):
 @dataclass
 class ModelConfig:
     num_classes: int
+    x_length: int = constants.MAX_INPUT_LEN
+    y_length: int = constants.MAX_INPUT_LEN // 2
 
     def make_model(self) -> models.CVModel:
         raise NotImplementedError("Subclasses must override this method.")
@@ -154,9 +157,9 @@ class EasyToClassifyWakeConfig(ModelConfig):
         mean_cutoff_scalar: Scalar to multiply the time-averaged signal
     """
     
-    kernel_width: int = 5
-    mean_cutoff_scalar: float = 1.0
     num_classes: int = 2
+    kernel_width: int = 31
+    mean_cutoff_scalar: float = 1.0
 
     def make_model(self) -> models.EasyToClassifyWakeClassifier:
         return models.EasyToClassifyWakeClassifier(**asdict(self))
