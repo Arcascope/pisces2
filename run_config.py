@@ -43,15 +43,12 @@ from pisces2.data_sets import DataSetObject
 PISCES_DIR = Path(__file__).parent
 RESULTS_BASE_DIR = PISCES_DIR / "modular_cv_results"
 
-dataset_configs = [
-    ("walch_et_al", PISCES_DIR / "data" / "walch_et_al"),
-    ("hf_cleaned", PISCES_DIR / "data" / "hf_cleaned"),
-    ("dreamt", PISCES_DIR / "data" / "dreamt"),
-    ("hybrid_motion", PISCES_DIR / "data" / "hybrid_motion"),
-    ("chop", PISCES_DIR / "data" / "chop"),
-]
+def expected_data_dir(data_set_name: str) -> Path:
+    return PISCES_DIR / "data" / data_set_name
+
 
 dataset_ignore_ids = {
+    "buzz_walch_et_al": ["7749105", "8258170", "5383425"],
     "walch_et_al": ["7749105", "8258170", "5383425"],
     "dreamt": ["S098", "S092", "S088", "S079", "S070", "S069", "S052", "S049", "S046"],
     "hf_cleaned": [
@@ -78,17 +75,18 @@ dataset_ignore_ids = {
 def load_datasets(dataset_names: List[str]) -> List[DataSetObject]:
     """Load and parse specified datasets."""
     datasets = []
-    for name, path in dataset_configs:
-        if name in dataset_names:
-            print(f"Loading dataset {name} from {path}")
-            all_sets = DataSetObject.find_data_sets(path)
-            dataset = all_sets.get(name)
-            if dataset:
-                dataset.parse_data()
-                print(f"  Loaded {len(dataset.ids)} subjects")
-                datasets.append(dataset)
-            else:
-                print(f"  WARNING: Dataset {name} not found at {path}")
+    data_set_paths = [(name, expected_data_dir(name)) for name in dataset_names]
+    for name, path in data_set_paths:
+        print(f"Loading dataset {name} from {path}")
+        all_sets = DataSetObject.find_data_sets(path)
+        dataset = all_sets.get(name)
+        if dataset:
+            dataset.parse_data()
+            print(f"  Loaded {len(dataset.ids)} subjects")
+            datasets.append(dataset)
+        else:
+            raise ValueError(f"  WARNING: Dataset {name} not found at {path}")
+
     return datasets
 
 

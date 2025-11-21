@@ -13,16 +13,19 @@
     "num_classes": 2,
     "feature_channels": 1,
     "local_hidden_dim": 48,
-    "global_hidden_dim": 96
+    "global_hidden_dim": 96,
+    "x_length": 1024,
+    "y_length": 1024
   },
   "cv_config": {
-    "run_extn": "LSTM-spec-loox-hybrid",
+    "run_extn": "LSTM-buzz-loox-hybrid",
+    "target_sleep_accuracy": 0.99,
     "training_sets": [
       "walch_et_al"
     ],
     "testing_sets": [
-      "walch_et_al",
-      "hybrid_motion"
+      "buzz_walch_et_al",
+      "walch_et_al"
     ],
     "cv_type": "LOO",
     "leave_k_out": null,

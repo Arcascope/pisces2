@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Tuple
 import numpy as np
-from pisces2.live_plotting import LiveCVPlotter
+from pisces2.live_plotting import LiveCVPlotter, load_results_from_dirs
 import tensorflow as tf
 from sklearn.metrics import cohen_kappa_score
 import pandas as pd
@@ -143,6 +143,7 @@ class CrossValidationScorer(CSVLogger):
         # Initialize parent CSVLogger
         super().__init__(filepath=filepath, fieldnames=fieldnames)
 
+
         # Initialize batch logger if requested
         self.batch_logger = None
         if config.log_batch:
@@ -150,18 +151,14 @@ class CrossValidationScorer(CSVLogger):
             pass
 
         self.results: pd.DataFrame = pd.DataFrame(columns=self.fieldnames)
-        if filepath.exists():
-            cached_results = pd.read_csv(filepath)
-            try:
-                for i, (cached_col, field_name) in enumerate(zip(cached_results.columns, self.fieldnames)):
-                    
-                    assert cached_col == field_name, f"Index {i} columns: cached {cached_col} wanted {field_name}"
-            except AssertionError as e:
-                print(f"{e}\nFound existing results at {str(filepath.resolve())} with columns:\n{cached_results.columns}\nbut was expecting:\n{self.fieldnames}")
-            self.results = cached_results
-            
-
         self.roc_curves: roca.ROCResultCollection = roca.ROCResultCollection([])
+
+        if filepath.exists():
+            cached_results, cached_roc = load_results_from_dirs([output_dir])
+            self.results = cached_results
+            if cached_roc is not None:
+                self.roc_curves = cached_roc 
+            print(f"Loaded {len(cached_results)} existing split records and {len(self.roc_curves.roc_list)} ROC curves")
 
     def _get_class_info(self) -> Dict[int, str]:
         """Get class index to name mapping based on num_classes."""

@@ -177,6 +177,8 @@ class StackedNormedConvBlocks(layers.Layer):
 class TwoPathSleepModel(keras.Model, CVModel):
     def __init__(
         self,
+        x_length: int,
+        y_length: int,
         num_classes: int = 2,
         kernel_width: int = 61,
         base_filters: int = 4,
@@ -186,7 +188,6 @@ class TwoPathSleepModel(keras.Model, CVModel):
         l1reg: float = 1e-5,
         regularizer: str | None = "l1",  # "l1" or "l1l2" or None
         softmax_output: bool = False,
-        max_pool_size: int = 2,
         channels: int | None = None,
         n_dilated_layers: int = 3,
         n_main_layers: int = 3,
@@ -202,6 +203,14 @@ class TwoPathSleepModel(keras.Model, CVModel):
         self.layer_regularization = l1reg
         self.regularizer = regularizer
         self.channels = channels
+
+
+        self.x_length = x_length
+        self.y_length = y_length
+        self.time_downsample_rate = x_length // y_length
+
+        if (self.x_length != self.y_length * self.time_downsample_rate):
+            raise ValueError(f"{type(self)} requires `x_length` ({x_length}) to be an integer multiple of `y_length` ({y_length}) but got x_length = {x_length / y_length:0.2f} y_length")
 
         self.softmax_output = softmax_output
 
@@ -259,8 +268,8 @@ class TwoPathSleepModel(keras.Model, CVModel):
             activation=None,
         )
         self.max_pool = layers.MaxPool1D(
-            pool_size=max_pool_size, strides=max_pool_size, name="final_maxpool"
-        )
+            pool_size=self.time_downsample_rate, strides=self.time_downsample_rate, name="final_maxpool"
+        ) if self.time_downsample_rate > 1 else layers.Identity()
         self.output_layer = (
             layers.Softmax(name="softmax") if self.softmax_output else layers.Identity()
         )

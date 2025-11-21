@@ -13,12 +13,21 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
 
     def __init__(
         self,
+        x_length: int,
+        y_length: int,
         kernel_width: int = 5,
         mean_cutoff_scalar=1.0,
         num_classes: int = 2,
         **kwargs,
     ):
         super(EasyToClassifyWakeClassifier, self).__init__(**kwargs)
+        self.x_length = x_length
+        self.y_length = y_length
+        self.time_downsample_rate = x_length // y_length
+
+        if (self.x_length != self.y_length * self.time_downsample_rate):
+            raise ValueError(f"{type(self)} requires `x_length` ({x_length}) to be an integer multiple of `y_length` ({y_length}) but got x_length = {x_length / y_length:0.2f} y_length")
+
         self.kernel_width = kernel_width
         self.smoother = self._generate_gaussian_kernel()
         self.mean_cutoff_scalar = mean_cutoff_scalar
@@ -69,7 +78,7 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
     def call(self, inputs, training=False):
         smooth_freq_sum = self._smooth_frequency_sum(inputs)
         # reduce time resolution by factor of 2
-        n_pool = 2
+        n_pool = self.time_downsample_rate
         smooth_freq_sum = n_pool * keras.layers.AveragePooling1D(
             pool_size=n_pool, strides=n_pool)(smooth_freq_sum)
         smooth_freq_sum = keras.ops.squeeze(smooth_freq_sum, axis=-1)  # Shape: (B, T)

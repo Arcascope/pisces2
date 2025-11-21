@@ -698,7 +698,7 @@ class LiveCVPlotter:
 
         fig, ax = plt.subplot_mosaic(
             mosaic=sub_moscaic,
-            figsize=(20, n_combos * 5)
+            figsize=(20, n_combos * 5),
         )
 
         custom_palette = {
@@ -706,22 +706,30 @@ class LiveCVPlotter:
             "Stationary": self.palette.get("Healthy"),
             "Hybrid": "#1B37B4"
         }
-        # custom_palette = self.palette
+        # +/- "infinity"
+        tst_max = -1e5
+        tst_min = 1e5
+
+        for tt in threshold_types:
+            tst_max = max(tst_max, df[f"tst_error_{tt}_threshold".lower()].max())
+            tst_min = min(tst_min, df[f"tst_error_{tt}_threshold".lower()].min())
 
         for i, (combo, group) in enumerate(grouped_combos):
             train_set, test_set = combo
 
             # sleep accuracy
-            for threshold_set in threshold_types:
-                ax_key = f"{train_set}_{test_set}_{threshold_set}"
+            for tt in threshold_types:
+                ax_key = f"{train_set}_{test_set}_{tt}"
                 # palette_str = test_set
                 sleep_acc_plot = f"{ax_key}_sleep"
-                descr_str = f"on {test_set} data, using {threshold_set}ing set threshold"
+                descr_str = f"on {test_set} data, using {tt}ing set threshold"
                 sns.histplot(
                     data=group,
-                    x=f"sleep_accuracy_{threshold_set}_threshold".lower(),
+                    x=f"sleep_accuracy_{tt}_threshold".lower(),
                     ax=ax[sleep_acc_plot],
                     color=custom_palette.get(test_set, "#333333"),
+                    binwidth=0.05,
+                    binrange=[0.0, 1.0]
                 )
                 ax[sleep_acc_plot].set_title(
                     f"Sleep Accuracy {descr_str}"
@@ -732,9 +740,11 @@ class LiveCVPlotter:
                 wake_acc_plot = f"{ax_key}_wake"
                 sns.histplot(
                     data=group,
-                    x=f"wake_accuracy_{threshold_set}_threshold".lower(),
+                    x=f"wake_accuracy_{tt}_threshold".lower(),
                     ax=ax[wake_acc_plot],
                     color=custom_palette.get(test_set, "#333333"),
+                    binwidth=0.05,
+                    binrange=[0.0, 1.0]
                 )
                 ax[wake_acc_plot].set_title(
                     f"Wake Accuracy {descr_str}"
@@ -745,16 +755,17 @@ class LiveCVPlotter:
                 tst_error_plot = f"{ax_key}_tst"
                 sns.histplot(
                     data=group,
-                    x=f"tst_error_{threshold_set}_threshold".lower(),
+                    x=f"tst_error_{tt}_threshold".lower(),
                     ax=ax[tst_error_plot],
                     color=custom_palette.get(test_set, "#333333"),
                 )
                 ax[tst_error_plot].set_title(
                     f"TST Error (minutes) {descr_str}"
                 )
+                ax[tst_error_plot].set_xlim(tst_min, tst_max)
         for key in ax:
             ax[key].set_xlabel("")
-            ax[key].set_ylim(0, 10)
+            ax[key].set_ylim(0, 15)
             plotting.make_plot_pretty(ax[key])
         fig.suptitle(self.title_tag)
         fig.tight_layout()
@@ -941,6 +952,7 @@ class LiveCVPlotter:
             label=f"{100 * row_data['wake_accuracy_test_threshold']:.2f}% wake acc @ test threshold",
         )
         axes[0].set_ylabel("Sleep Probability")
+        axes[0].set_ylim(-0.05, 1.05)
         axes[0].legend()
 
         # Ax 1: predicted sleep/wake boxes
@@ -1110,7 +1122,7 @@ class LiveCVPlotter:
         debug_plot_path = (
             output_dir
             / "live_figures"
-            / f"{unique_key_suffix}_debug_plot_{subject_id}.png"
+            / f"{dataset_name}_{unique_key_suffix}_debug_plot_{subject_id}.png"
         )
         fig.savefig(debug_plot_path, dpi=250)
         print(f"Saved debug plot to {debug_plot_path}")
