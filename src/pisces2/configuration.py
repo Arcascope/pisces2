@@ -9,7 +9,10 @@ from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from typing import List, Optional
 
-import pisces2.models as models
+from pisces2.models import (
+    CVModel, TwoPathSleepModel,
+    EasyToClassifyWakeClassifier, LocalGlobalLSTM
+)
 
 
 def get_config_by_name(model_name: str):
@@ -30,7 +33,7 @@ def get_config_by_name(model_name: str):
 class ModelConfig:
     num_classes: int
 
-    def make_model(self) -> models.CVModel:
+    def make_model(self) -> CVModel:
         raise NotImplementedError("Subclasses must override this method.")
 
 @dataclass
@@ -59,8 +62,8 @@ class TwoPathModelConfig(ModelConfig):
     n_dilated_layers: int = 2
     l1reg: float = 3e-5
 
-    def make_model(self) -> models.TwoPathSleepModel:
-        return models.TwoPathSleepModel(**asdict(self))
+    def make_model(self) -> TwoPathSleepModel:
+        return TwoPathSleepModel(**asdict(self))
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -103,8 +106,8 @@ class LocalGlobalLSTMConfig(ModelConfig):
     local_hidden_dim: int = 128
     global_hidden_dim: int = 256
 
-    def make_model(self) -> models.LocalGlobalLSTM:
-        return models.LocalGlobalLSTM(**asdict(self))
+    def make_model(self) -> LocalGlobalLSTM:
+        return LocalGlobalLSTM(**asdict(self))
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -158,8 +161,8 @@ class EasyToClassifyWakeConfig(ModelConfig):
     mean_cutoff_scalar: float = 1.0
     num_classes: int = 2
 
-    def make_model(self) -> models.EasyToClassifyWakeClassifier:
-        return models.EasyToClassifyWakeClassifier(**asdict(self))
+    def make_model(self) -> EasyToClassifyWakeClassifier:
+        return EasyToClassifyWakeClassifier(**asdict(self))
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""

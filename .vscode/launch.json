@@ -22,7 +22,8 @@
                 "-d",
                 "${workspaceFolder}/new_results/ETC-wake-clinical",
                 "--diagnosis-csv",
-                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv",
+                "-3"
             ]
         },
         {
