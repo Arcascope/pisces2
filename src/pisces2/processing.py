@@ -112,8 +112,8 @@ class CompositeStep(ProcessingStep):
 
     @property
     def name(self) -> str:
-        return "+".join([s.name for s in self.substeps])
-
+        return "+".join([f"({s.name})" for s in self.substeps])
+    
     def transform(self, X):
         x_out = X
         for step in self.substeps:
@@ -193,7 +193,24 @@ class GetFeatures(ProcessingStep):
 
     def transform(self, spectrogram: senpy.SpectrogramResult) -> np.ndarray:
         features = [fn.compute(spectrogram) for fn in self.feature_fns]
-        features_stacked = np.stack(features, axis=-1)
+        features_stacked = self._collect_features(feature_list=features)
+        return features_stacked
+    
+    def plot_transform(self, spectrogram: senpy.SpectrogramResult, saveto: Path):
+        features = []
+        for fn in self.feature_fns:
+            saveto_extn = saveto.name.split(".")[-1]
+            feature_extn = (saveto.parent 
+                            / f"{saveto.name.removesuffix(f".{saveto_extn}")}_{fn.name}.{saveto_extn}")
+
+            feature_computed = fn.plot_compute(spectrogram, saveto=feature_extn)
+            features.append(feature_computed)
+        
+        features_stacked = self._collect_features(feature_list=features)
+        return features_stacked
+    
+    def _collect_features(self, feature_list: List[np.ndarray]):
+        features_stacked = np.stack(feature_list, axis=-1)
 
         if features_stacked.ndim > 2:
             # reshape (T, F0, )
@@ -204,18 +221,6 @@ class GetFeatures(ProcessingStep):
             features_shape_new = [features_shape[0], features_product]
 
             features_stacked = features_stacked.reshape(features_shape_new)
-        return features_stacked
-
-    def plot_transform(self, spectrogram: senpy.SpectrogramResult, saveto: Path):
-        features = []
-        for fn in self.feature_fns:
-            saveto_extn = saveto.name.split(".")[-1]
-            feature_extn = (saveto.parent 
-                            / f"{saveto.name.removesuffix(f".{saveto_extn}")}_{fn.name}.{saveto_extn}")
-
-            feature_computed = fn.plot_compute(spectrogram, saveto=feature_extn)
-            features.append(feature_computed)
-        features_stacked = np.stack(features, axis=-1)
         return features_stacked
 
 
@@ -308,7 +313,11 @@ def tuple_processing_with_caching(
     feature_cache_dir: Path | None,
     steps_and_features: CompositeStep,
     plots: bool = True,
+    target_x_length: int = constants.MAX_INPUT_LEN,
+    target_y_length: int | None = None
 ):
+    if target_y_length is None:
+        target_y_length = target_x_length // 2
     use_caching = feature_cache_dir is not None
     if use_caching:
         feature_cache_dir.mkdir(parents=True, exist_ok=True)
@@ -362,10 +371,8 @@ def tuple_processing_with_caching(
         model_ios.append(this_io)
     combined_ios = ModelIOBundle.combine_and_normalize(
         model_ios, feature_index=0, normalize_below=4.0,
-        # target_X_length=constants.MAX_INPUT_LEN // 2,
-        target_X_length=constants.MAX_INPUT_LEN,
-        target_y_length=constants.MAX_INPUT_LEN // 2,
-    )
+        target_X_length=target_x_length,
+        target_y_length=target_y_length)
     return combined_ios
 
 
@@ -374,10 +381,12 @@ def prepare_io(
     data_tuples: List[NamedDF],
     feature_cache_dir: Optional[Path] = None,
     plots: bool = True,
-    fs=32.0,  # Target resampling frequency
-    window_seconds=32,
-    window_step_seconds=15,
-    processing_kwargs: dict = {},
+    fs = 32.0,  # Target resampling frequency
+    window_seconds = 32,
+    window_step_seconds = 15,
+    target_x_length: int = constants.MAX_INPUT_LEN,
+    target_y_length: int | None = None,
+    processing_kwargs: dict = {}
 ) -> ModelIOBundle:
     window_length = int(fs * window_seconds)
     window_hop = int(fs * window_step_seconds)
@@ -394,6 +403,8 @@ def prepare_io(
         feature_cache_dir=feature_cache_dir,
         steps_and_features=steps,
         plots=plots,
+        target_x_length=target_x_length,
+        target_y_length=target_y_length
     )
 
     return io_bundle

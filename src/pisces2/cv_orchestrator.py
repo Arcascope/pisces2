@@ -218,7 +218,9 @@ class CVOrchestrator:
             processing_type=self.processing_type,
             processing_kwargs=self.processing_kwargs,
             data_tuples=loaded_sets,
-            feature_cache_dir=self.feature_cache_dir)
+            feature_cache_dir=self.feature_cache_dir,
+            target_x_length=self.model_config.x_length,
+            target_y_length=self.model_config.y_length)
 
         # map y values to the appropriate ones for the CV config
         io_bundle.y = self._prepare_y(io_bundle.y, self.model_config.num_classes)
