@@ -60,6 +60,7 @@ def leave_one_out_with_scorer(
     batch_size: int = 32,
     callbacks_factory: Callable[[str], List[keras.callbacks.Callback]] | None = None,
     verbose: int = 0,
+    allow_cache: bool = False,
     fit_seed: int | None = None,
 ) -> CrossValidationScorer:
     """Leave-one-out cross-validation with CrossValidationScorer integration.
@@ -88,21 +89,35 @@ def leave_one_out_with_scorer(
     n_subjects = len(X_data)
     all_results = []
 
+    subject_ids = np.array(subject_ids)
+    dataset_names = np.array(dataset_names)
+
+    # sort by subject ID, then data set name.
+    # This gives an exciting zipper in LOOX, you can see static and noisy predictions right after one another.
+    sort_key = np.lexsort((dataset_names, subject_ids))
+
+    subject_ids = subject_ids[sort_key]
+    dataset_names = dataset_names[sort_key]
+    X_data = X_data[sort_key]
+    y_data = y_data[sort_key]
+
     #MARK: LOO
+    # Optimization: Cache models for test datasets not in training sets
+    cached_models = {}  # key: (test_dataset, fit_seed), value: trained_model
     for i in range(n_subjects):
         subject_id = subject_ids[i]
-        dataset_name = dataset_names[i]
+        data_set_i = dataset_names[i]
 
         # Check if this subject should be tested
-        if testing_sets is not None and dataset_name not in testing_sets:
-            print(f"Skipping {subject_id} (not in testing_sets)")
+        id_str = f"{subject_id} ({data_set_i})"
+        if testing_sets is not None and data_set_i not in testing_sets:
+            print(f"Skipping {id_str} (not in testing_sets)")
             continue
-
-        print(f"\nLeave-one-out iteration {i+1}/{n_subjects}: Testing {subject_id}")
+        print(f"\nLeave-one-out iteration {i+1}/{n_subjects}: Testing {id_str}")
         fold_0_padded = str(i).zfill(3)
-        unique_run_id = f"LOO_{dataset_name}_{subject_id}_fold_{fold_0_padded}"
+        unique_run_id = f"LOO_{data_set_i}_{subject_id}_fold_{fold_0_padded}"
         unique_key_suffix = f"LOO_fold_{fold_0_padded}"
-        if scorer.has_unique_suffix_records(unique_key_suffix):
+        if scorer.has_unique_suffix_records(unique_run_id):
             print(f"Records found for this split. Skipping!")
             continue
 
@@ -134,24 +149,36 @@ def leave_one_out_with_scorer(
         ]
         train_dataset_name = "+".join(train_datasets_pretty)
 
-        pretty_test_set = constants.SET_NAMES_PRETTY.get(dataset_name, dataset_name)
+        pretty_test_set = constants.SET_NAMES_PRETTY.get(data_set_i, data_set_i)
 
+        test_dataset_not_in_training = training_sets and data_set_i not in np.unique(training_sets)
+        cache_key = (data_set_i, fit_seed)
+        
+        # Use cached model if available, otherwise train once for this dataset
+        model: CVModel
+        if allow_cache and test_dataset_not_in_training and (cache_key in cached_models):
+            print(f"Using cached model for dataset {data_set_i} (seed {fit_seed})")
+            model = cached_models[cache_key]
+        else:
+            # Create and train model
+            print(f"Training on {len(train_idx)} subjects...")
+            model = model_factory()
+            callbacks = callbacks_factory(unique_run_id) if callbacks_factory is not None else []
+            model.train_with_callbacks(
+                train_x=X_train,
+                train_y=y_train,
+                initial_lr=initial_lr,
+                weight_decay=weight_decay,
+                epochs=epochs,
+                batch_size=batch_size,
+                callbacks=callbacks,
+                train_verbose=verbose,
+                fit_seed=fit_seed,
+            )
 
-        # Create and train model
-        print(f"Training on {len(train_idx)} subjects...")
-        model = model_factory()
-        callbacks = callbacks_factory(unique_run_id) if callbacks_factory is not None else []
-        model.train_with_callbacks(
-            train_x=X_train,
-            train_y=y_train,
-            initial_lr=initial_lr,
-            weight_decay=weight_decay,
-            epochs=epochs,
-            batch_size=batch_size,
-            callbacks=callbacks,
-            train_verbose=verbose,
-            fit_seed=fit_seed,
-        )
+            if allow_cache and test_dataset_not_in_training:
+                print("Caching trained model for later test subjects from disjoing data set.")
+                cached_models[cache_key] = model
 
         # Evaluate and log using scorer
         results = scorer.evaluate(

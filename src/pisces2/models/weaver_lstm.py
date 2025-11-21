@@ -13,12 +13,13 @@ from pisces2.models.cv_model import CVModel
 class LocalGlobalLSTM(keras.Model, CVModel):
     def __init__(
         self,
+        x_length: int,
+        y_length: int,
         num_classes=2,
         feature_channels=3,
         local_hidden_dim=128,
         global_hidden_dim=256,
         dropout=0.1,
-        time_downsample_rate: int = 1
     ):
         super(LocalGlobalLSTM, self).__init__()
 
@@ -28,7 +29,12 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         self.global_hidden_dim = global_hidden_dim
         self.dropout_rate = dropout
         self.num_classes = num_classes
-        self.time_downsample_rate = time_downsample_rate
+        self.x_length = x_length
+        self.y_length = y_length
+        self.time_downsample_rate = x_length // y_length
+
+        if (self.x_length != self.y_length * self.time_downsample_rate):
+            raise ValueError(f"{type(self)} requires `x_length` ({x_length}) to be an integer multiple of `y_length` ({y_length}) but got x_length = {x_length / y_length:0.2f} y_length")
 
         # Local LSTM - bidirectional
         self.local_lstm = layers.Bidirectional(

@@ -30,8 +30,8 @@ def get_config_by_name(model_name: str):
 @dataclass
 class ModelConfig:
     num_classes: int
-    x_length: int = constants.MAX_INPUT_LEN
-    y_length: int = constants.MAX_INPUT_LEN // 2
+    x_length: int
+    y_length: int
 
     def make_model(self) -> CVModel:
         raise NotImplementedError("Subclasses must override this method.")
@@ -61,6 +61,8 @@ class TwoPathModelConfig(ModelConfig):
     n_main_layers: int = 2
     n_dilated_layers: int = 2
     l1reg: float = 3e-5
+    x_length: int = constants.MAX_INPUT_LEN
+    y_length: int = constants.MAX_INPUT_LEN // 2
 
     def make_model(self) -> TwoPathSleepModel:
         return TwoPathSleepModel(**asdict(self))
@@ -102,9 +104,11 @@ class TwoPathModelConfig(ModelConfig):
 
 @dataclass
 class LocalGlobalLSTMConfig(ModelConfig):
-    feature_channels: int
+    feature_channels: int = 1
     local_hidden_dim: int = 128
     global_hidden_dim: int = 256
+    x_length: int = constants.MAX_INPUT_LEN
+    y_length: int = constants.MAX_INPUT_LEN // 2
 
     def make_model(self) -> LocalGlobalLSTM:
         return LocalGlobalLSTM(**asdict(self))
@@ -160,6 +164,8 @@ class EasyToClassifyWakeConfig(ModelConfig):
     num_classes: int = 2
     kernel_width: int = 31
     mean_cutoff_scalar: float = 1.0
+    x_length: int = constants.MAX_INPUT_LEN
+    y_length: int = constants.MAX_INPUT_LEN // 2
 
     def make_model(self) -> EasyToClassifyWakeClassifier:
         return EasyToClassifyWakeClassifier(**asdict(self))
