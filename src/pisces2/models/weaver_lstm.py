@@ -6,7 +6,7 @@ from keras import layers
 import tensorflow as tf
 
 from pisces2.masked_metrics import MaskedMetrics
-from pisces2.cv_model import CVModel
+from pisces2.models.cv_model import CVModel
 
 
 @keras.saving.register_keras_serializable()
