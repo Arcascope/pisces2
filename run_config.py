@@ -126,6 +126,7 @@ def run_from_json(json_dict: dict):
     training_config = TrainingConfig(**training_cfg_json)
 
     processing_type = None
+    processing_kwargs = {}
     if "processing_config" in json_dict:
         processing_type = json_dict["processing_config"]["type"]
         processing_kwargs = json_dict["processing_config"].get("kwargs", {})

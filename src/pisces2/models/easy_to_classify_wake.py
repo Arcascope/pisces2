@@ -4,7 +4,7 @@ import keras
 import numpy as np
 from keras import layers
 
-from pisces2.cv_model import CVModel
+from pisces2.models.cv_model import CVModel
 
 class EasyToClassifyWakeClassifier(keras.Model, CVModel):
     """For spectrogram inputs.

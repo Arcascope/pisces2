@@ -8,7 +8,7 @@ import keras
 from pathlib import Path
 
 from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig, MetricSpec
-from pisces2.models import TwoPathSleepModel
+from pisces2.models.conv_models import TwoPathSleepModel
 
 
 def create_test_model(time_steps, n_features, num_classes):

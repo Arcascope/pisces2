@@ -10,7 +10,10 @@ from pathlib import Path
 from typing import List, Optional
 
 from pisces2 import constants
-import pisces2.models as models
+from pisces2.models import (
+    CVModel, TwoPathSleepModel,
+    EasyToClassifyWakeClassifier, LocalGlobalLSTM
+)
 
 
 def get_config_by_name(model_name: str):
@@ -33,7 +36,7 @@ class ModelConfig:
     x_length: int
     y_length: int
 
-    def make_model(self) -> models.CVModel:
+    def make_model(self) -> CVModel:
         raise NotImplementedError("Subclasses must override this method.")
 
 @dataclass
@@ -64,8 +67,8 @@ class TwoPathModelConfig(ModelConfig):
     x_length: int = constants.MAX_INPUT_LEN
     y_length: int = constants.MAX_INPUT_LEN // 2
 
-    def make_model(self) -> models.TwoPathSleepModel:
-        return models.TwoPathSleepModel(**asdict(self))
+    def make_model(self) -> TwoPathSleepModel:
+        return TwoPathSleepModel(**asdict(self))
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -110,8 +113,8 @@ class LocalGlobalLSTMConfig(ModelConfig):
     x_length: int = constants.MAX_INPUT_LEN
     y_length: int = constants.MAX_INPUT_LEN // 2
 
-    def make_model(self) -> models.LocalGlobalLSTM:
-        return models.LocalGlobalLSTM(**asdict(self))
+    def make_model(self) -> LocalGlobalLSTM:
+        return LocalGlobalLSTM(**asdict(self))
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -167,8 +170,8 @@ class EasyToClassifyWakeConfig(ModelConfig):
     x_length: int = constants.MAX_INPUT_LEN
     y_length: int = constants.MAX_INPUT_LEN // 2
 
-    def make_model(self) -> models.EasyToClassifyWakeClassifier:
-        return models.EasyToClassifyWakeClassifier(**asdict(self))
+    def make_model(self) -> EasyToClassifyWakeClassifier:
+        return EasyToClassifyWakeClassifier(**asdict(self))
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
