@@ -132,7 +132,7 @@ class MatrixKLExpansionLogSpace:
 
 
 class LogSpaceRegimeSwitchingSimulator:
-    def __init__(self, sxx, num_regimes=4):
+    def __init__(self, sxx, num_regimes=4, smoothing_sigma=5.0):
         """
         Args:
             sxx: The raw spectrogram (T, F). Must be positive.
@@ -145,21 +145,23 @@ class LogSpaceRegimeSwitchingSimulator:
         self.K = num_regimes
 
         self.alphas_ = None
+        self.kmeans_ = None
         self.regime_solvers_ = []
+        self.smoothing_sigma = smoothing_sigma
 
-    def fit(self, smoothing_sigma=5.0):
+    def fit(self):
         print("Clustering in Log-Space...")
 
         # 1. Cluster the log-vectors directly
         # This groups timeframes with similar spectral shapes (magnitude included)
         kmeans = KMeans(n_clusters=self.K, n_init=10, random_state=42)
         labels = kmeans.fit_predict(self.sxx_log)
+        self.kmeans_ = kmeans
 
         # 2. Compute Alphas (Switching Coefficients)
-        one_hot = np.eye(self.K)[labels]
-        self.alphas_ = gaussian_filter1d(one_hot, sigma=smoothing_sigma, axis=0)
-        self.alphas_ /= self.alphas_.sum(axis=1, keepdims=True)
-        self.alphas_ = tf.cast(self.alphas_, dtype=tf.float64)
+        self.alphas_ = self._labels_to_alpha(
+            labels, smoothing_sigma=self.smoothing_sigma
+        )
 
         # 3. Fit Local Solvers (Mean + Covariance) for each regime
         self.regime_solvers_ = []
@@ -177,6 +179,26 @@ class LogSpaceRegimeSwitchingSimulator:
             self.regime_solvers_.append(solver)
 
         return self.alphas_
+
+    def predict_alpha(self, sxx: np.ndarray) -> np.ndarray:
+        if self.kmeans_ is None:
+            raise Exception(".kmeans_ is none. Call .fit() first")
+        labels = self.kmeans_.predict(sxx)
+        return self._labels_to_alpha(
+            labels=labels, smoothing_sigma=self.smoothing_sigma
+        )
+
+    def _labels_to_alpha(
+        self, labels: np.ndarray, smoothing_sigma: float | None = None
+    ) -> np.ndarray:
+        if smoothing_sigma is None:
+            smoothing_sigma = self.smoothing_sigma
+        one_hot = np.eye(self.K)[labels]
+        alphas_ = gaussian_filter1d(one_hot, sigma=smoothing_sigma, axis=0)
+        alphas_ /= alphas_.sum(axis=1, keepdims=True)
+        alphas_ = tf.cast(alphas_, dtype=tf.float64)
+
+        return alphas_
 
     def simulate(self, correlation_phi=0.98):
         """
@@ -214,8 +236,10 @@ class LogSpaceRegimeSwitchingSimulator:
 
 def _analyze(sxx_original, num_regimes, smoothing_sigma, temporal_phi):
     # Fit Simulator (using Log Space class)
-    sim = LogSpaceRegimeSwitchingSimulator(sxx_original, num_regimes=num_regimes)
-    alphas = sim.fit(smoothing_sigma=smoothing_sigma)
+    sim = LogSpaceRegimeSwitchingSimulator(
+        sxx_original, num_regimes=num_regimes, smoothing_sigma=smoothing_sigma
+    )
+    alphas = sim.fit()
 
     # Simulate
     sxx_sim = sim.simulate(correlation_phi=temporal_phi)
@@ -296,7 +320,11 @@ def analyze_and_plot(
 
 
 def train_refinement(
-    mixing_alpha: np.ndarray, y_true: np.ndarray, num_classes: int | None = None
+    training_alpha: np.ndarray,
+    training_y_true: np.ndarray,
+    testing_alpha: np.ndarray,
+    testing_y_true: np.ndarray,
+    num_classes: int | None = None,
 ) -> keras.Model:
     import pisces2.masked_metrics as mm
     import pisces2.models as models
@@ -305,10 +333,10 @@ def train_refinement(
     import seaborn as sns
 
     if num_classes is None:
-        num_classes = y_true.max() + 1
+        num_classes = max(training_y_true.max() + 1, testing_y_true.max() + 1)
     class_names = constants.get_class_names(num_classes)
-    mixing_alpha = tf.cast(mixing_alpha, dtype=tf.float32)
-    input = keras.layers.Input(shape=mixing_alpha.shape)
+    training_alpha = tf.cast(training_alpha, dtype=tf.float32)
+    input = keras.layers.Input(shape=training_alpha.shape)
     lr_block = conv_models.StackedNormedConvBlocks(
         n_layers=1,
         kernel_size=15,
@@ -343,28 +371,36 @@ def train_refinement(
     )
 
     # returns a dict with keys "loss" and one for each metric in the metrics list of .compile
-    hist = model.fit(mixing_alpha[None, ...], y_true[None, ...], epochs=1000, verbose=0)
+    hist = model.fit(
+        training_alpha[None, ...],
+        training_y_true[None, ...],
+        validation_data=(testing_alpha[None, ...], testing_y_true[None, ...]),
+        epochs=1000,
+        verbose=0,
+    )
     hist_dict: dict = hist.history
     hd_keys = list(hist_dict.keys())
+    hd_keys = [hdk for hdk in hd_keys if hdk.startswith("val")]
     n_keys = len(hd_keys)
     sp_mosaic = [hd_keys] + [["alpha_in"] * n_keys, ["alpha_out"] * n_keys]
     hfig, hax = plt.subplot_mosaic(mosaic=sp_mosaic, figsize=(20, 10))
-    for key, metric in hist_dict.items():
+    for key in hd_keys:
+        metric = hist_dict[key]
         hax[key].plot(metric)
         hax[key].set_title(key)
 
-    alpha_fitted_logits = model(mixing_alpha[None, ...], training=False)
+    alpha_fitted_logits = model(testing_alpha[None, ...], training=False)
     alpha_fitted_softmax = tf.nn.softmax(alpha_fitted_logits)
     alpha_fitted_softmax = tf.squeeze(alpha_fitted_softmax)
-    time_steps = np.arange(mixing_alpha.shape[0])
+    time_steps = np.arange(testing_alpha.shape[0])
 
-    if isinstance(mixing_alpha, tf.Tensor):
-        mixing_alpha = mixing_alpha.numpy()
+    if isinstance(testing_alpha, tf.Tensor):
+        testing_alpha = testing_alpha.numpy()
 
-    hax["alpha_in"].stackplot(time_steps, mixing_alpha.T, alpha=0.8)
+    hax["alpha_in"].stackplot(time_steps, testing_alpha.T, alpha=0.8)
     hax["alpha_out"].stackplot(time_steps, alpha_fitted_softmax.numpy().T, alpha=0.8)
-    y_time_steps = np.arange(y_true.shape[0])
-    y_plot = y_true / (num_classes - 1)
+    y_time_steps = np.arange(testing_y_true.shape[0])
+    y_plot = testing_y_true / (num_classes - 1)
     y_plot[y_plot < 0] = np.nan
 
     hax["alpha_out"].step(y_time_steps, y_plot, color="black", where="post")
@@ -388,43 +424,37 @@ def main():
     psg_map = np.vectorize(lambda x: psg_mapping.get(x, x))
 
     file_dir = Path(__file__).parent
-    subject_id = "1818471"
-    # subject_id = "2638030"
+    subject_ids = ["1818471", "2638030"]
+    set_name = "walch_et_al"
 
-    walch_base = Path(file_dir.parent / "data/walch_et_al")
+    walch_base = Path(file_dir.parent / f"data/{set_name}")
     accel_base = walch_base / "cleaned_accelerometer"
     psg_base = walch_base / "cleaned_psg"
 
-    df = pd.read_csv(
-        accel_base / f"{subject_id}_cleaned_motion.out", sep=" ", header=None
-    )
-    df.columns = [pds.TIMESTAMP_COL, pds.X_COL, pds.Y_COL, pds.Z_COL]
-    psg = pd.read_csv(psg_base / f"{subject_id}_cleaned_psg.out", sep=" ", header=None)
-    psg.columns = [pds.TIMESTAMP_COL, pds.PSG_COL]
+    named_dfs = []
+    for sid in subject_ids:
+        df = pd.read_csv(accel_base / f"{sid}_cleaned_motion.out", sep=" ", header=None)
+        df.columns = [pds.TIMESTAMP_COL, pds.X_COL, pds.Y_COL, pds.Z_COL]
+        psg = pd.read_csv(psg_base / f"{sid}_cleaned_psg.out", sep=" ", header=None)
+        psg.columns = [pds.TIMESTAMP_COL, pds.PSG_COL]
+        named_dfs.append(pproc.NamedDF(sid, set_name, df, psg))
 
     psg_seconds = 30
     step_seconds = 30
+    repeat_times = psg_seconds // step_seconds
     model_io = pproc.prepare_io(
         "spectrogram",
-        [
-            pproc.NamedDF(
-                subject_id=subject_id,
-                data_set_name="walch_et_al",
-                accel_df=df,
-                psg_df=psg,
-            )
-        ],
+        named_dfs,
         feature_cache_dir=None,
         fs=HZ,
-        window_seconds=32,  # Hardcoded from your constants
+        window_seconds=32,
         window_step_seconds=step_seconds,
-        target_x_length=None,
-        target_y_length=None,
+        target_x_length=repeat_times * 1024,
+        target_y_length=1024,
     )
     sxx = model_io.X[0]  # (Time, Freq)
     y = model_io.y[0]
     psg_wldr = psg_map(y)
-    repeat_times = psg_seconds // step_seconds
     if repeat_times > 1:
         psg_wldr = np.repeat(psg_wldr, repeat_times)
     scoring_trim_len = min(len(psg_wldr), len(sxx))
@@ -435,7 +465,7 @@ def main():
     # Note: We pass 'sxx' directly. We do NOT need the expensive autocov_tensor anymore.
     sim = analyze_and_plot(
         sxx_original=sxx - sxx.min(),
-        saveto=Path(file_dir / f"{subject_id}_improved_regimes.png"),
+        saveto=Path(file_dir / f"{subject_ids[0]}_improved_regimes.png"),
         num_regimes=num_clusters,
         smoothing_sigma=smoothing_sigma,
         temporal_phi=t_phi,
@@ -469,7 +499,13 @@ def main():
     for i, p in enumerate(k_most_likely_cluster):
         print(f"{i} → {p}")
 
-    train_refinement(mixing_alpha=sim_alpha, y_true=psg_wldr, num_classes=num_classes)
+    train_refinement(
+        training_alpha=sim_alpha,
+        training_y_true=psg_wldr,
+        testing_alpha=sim.predict_alpha(model_io.X[1]),
+        testing_y_true=psg_map(model_io.y[1]),
+        num_classes=num_classes,
+    )
 
 
 if __name__ == "__main__":
