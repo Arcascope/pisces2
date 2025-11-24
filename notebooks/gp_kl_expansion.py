@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 import pandas as pd
 from sklearn.cluster import KMeans
-import tqdm
+import keras
 from scipy.ndimage import gaussian_filter1d
 
 from pisces2 import utils
@@ -212,14 +212,7 @@ class LogSpaceRegimeSwitchingSimulator:
         return sxx_simulated
 
 
-def analyze_and_plot_improved(
-    sxx_original,
-    saveto: Path | None,
-    num_regimes=4,
-    smoothing_sigma: float = 20.0,  # Increased for smoother regime transitions
-    temporal_phi: float = 0.98,
-    additional_scatter: np.ndarray | None = None,
-):
+def _analyze(sxx_original, num_regimes, smoothing_sigma, temporal_phi):
     # Fit Simulator (using Log Space class)
     sim = LogSpaceRegimeSwitchingSimulator(sxx_original, num_regimes=num_regimes)
     alphas = sim.fit(smoothing_sigma=smoothing_sigma)
@@ -227,6 +220,10 @@ def analyze_and_plot_improved(
     # Simulate
     sxx_sim = sim.simulate(correlation_phi=temporal_phi)
 
+    return sim, sxx_sim, alphas
+
+
+def _plot(alphas, num_regimes, additional_scatter, sxx_original, sxx_sim, saveto):
     # --- Plotting ---
     nrows = 3
     fig, axes = plt.subplots(
@@ -242,10 +239,12 @@ def analyze_and_plot_improved(
         alpha=0.8,
     )
     if additional_scatter is not None:
+
         pad_scatter = utils.pad_or_truncate(
-            additional_scatter, target_length=len(time_steps), pad_value=np.nan
+            additional_scatter, target_length=len(time_steps), pad_value=-1.0
         )
-        axes[0].scatter(time_steps, pad_scatter)
+        pad_scatter[pad_scatter < 0] = np.nan
+        axes[0].scatter(time_steps, pad_scatter, color="black", marker="x")
 
     axes[0].set_title("Inferred Regime Weights (Log-Space Clustering)")
     axes[0].set_xlim(0, len(time_steps))
@@ -272,11 +271,113 @@ def analyze_and_plot_improved(
         fig.show()
 
 
+def analyze_and_plot(
+    sxx_original,
+    saveto: Path | None,
+    num_regimes=4,
+    smoothing_sigma: float = 20.0,  # Increased for smoother regime transitions
+    temporal_phi: float = 0.98,
+    additional_scatter: np.ndarray | None = None,
+):
+    sim, sxx_sim, alphas = _analyze(
+        sxx_original, num_regimes, smoothing_sigma, temporal_phi
+    )
+
+    _plot(
+        alphas=alphas,
+        num_regimes=num_regimes,
+        additional_scatter=additional_scatter,
+        sxx_original=sxx_original,
+        sxx_sim=sxx_sim,
+        saveto=saveto,
+    )
+
+    return sim
+
+
+def train_refinement(
+    mixing_alpha: np.ndarray, y_true: np.ndarray, num_classes: int | None = None
+) -> keras.Model:
+    import pisces2.masked_metrics as mm
+    import pisces2.models as models
+    from pisces2.models import conv_models
+    import pisces2.constants as constants
+    import seaborn as sns
+
+    if num_classes is None:
+        num_classes = y_true.max() + 1
+    class_names = constants.get_class_names(num_classes)
+    mixing_alpha = tf.cast(mixing_alpha, dtype=tf.float32)
+    input = keras.layers.Input(shape=mixing_alpha.shape)
+    lr_block = conv_models.StackedNormedConvBlocks(
+        n_layers=1,
+        kernel_size=15,
+        base_filters=5,
+        filters_multiplier=2,
+        channels_in=False,
+        channels_out=False,
+    )
+    final = keras.layers.Conv1D(
+        filters=num_classes,
+        kernel_size=5,
+        kernel_regularizer=keras.regularizers.l1(),
+        padding="same",
+    )
+
+    x = lr_block(input)
+    output = final(x)
+    model = keras.Model(input, output)
+    mm.MaskedMetrics.num_classes = num_classes
+    # alpha gives relative preference for 1 class over another.
+    # balancing is handled by the gamma
+    mm.MaskedMetrics.focal_alpha = np.ones(num_classes, dtype=np.float32)
+    mm.MaskedMetrics.focal_alpha[0] *= 3.0
+
+    model.compile(
+        optimizer=keras.optimizers.Adam(),
+        loss=mm.MaskedMetrics.masked_focal_loss,
+        metrics=[
+            mm.MaskedMetrics.get_class_accuracy(i, class_name=class_names[i])
+            for i in range(num_classes)
+        ],
+    )
+
+    # returns a dict with keys "loss" and one for each metric in the metrics list of .compile
+    hist = model.fit(mixing_alpha[None, ...], y_true[None, ...], epochs=1000, verbose=0)
+    hist_dict: dict = hist.history
+    hd_keys = list(hist_dict.keys())
+    n_keys = len(hd_keys)
+    sp_mosaic = [hd_keys] + [["alpha_in"] * n_keys, ["alpha_out"] * n_keys]
+    hfig, hax = plt.subplot_mosaic(mosaic=sp_mosaic, figsize=(20, 10))
+    for key, metric in hist_dict.items():
+        hax[key].plot(metric)
+        hax[key].set_title(key)
+
+    alpha_fitted_logits = model(mixing_alpha[None, ...], training=False)
+    alpha_fitted_softmax = tf.nn.softmax(alpha_fitted_logits)
+    alpha_fitted_softmax = tf.squeeze(alpha_fitted_softmax)
+    time_steps = np.arange(mixing_alpha.shape[0])
+
+    if isinstance(mixing_alpha, tf.Tensor):
+        mixing_alpha = mixing_alpha.numpy()
+
+    hax["alpha_in"].stackplot(time_steps, mixing_alpha.T, alpha=0.8)
+    hax["alpha_out"].stackplot(time_steps, alpha_fitted_softmax.numpy().T, alpha=0.8)
+    y_time_steps = np.arange(y_true.shape[0])
+    y_plot = y_true / (num_classes - 1)
+    y_plot[y_plot < 0] = np.nan
+
+    hax["alpha_out"].step(y_time_steps, y_plot, color="black", where="post")
+
+    hfig.savefig("training_hist.png")
+
+
 def main():
     # --- LOAD DATA (Reusing your logic) ---
-    n_freqs = 256  # sxx.shape[1]
-    num_classes = 4
-    num_clusters = 10
+    num_classes = 3
+    num_clusters = 15
+    t_phi = 0.1  # Adjust this for more/less waviness (0.0 to 0.99)
+    smoothing_sigma = 5.0
     psg_mapping = {}
     if num_classes == 2:
         psg_mapping = PSG_MAPPING_WS
@@ -287,15 +388,13 @@ def main():
     psg_map = np.vectorize(lambda x: psg_mapping.get(x, x))
 
     file_dir = Path(__file__).parent
-    # Assuming the script is in the same folder as data or paths are correct
     subject_id = "1818471"
+    # subject_id = "2638030"
 
-    # Try to load mock data if specific paths unavailable for this run
     walch_base = Path(file_dir.parent / "data/walch_et_al")
     accel_base = walch_base / "cleaned_accelerometer"
     psg_base = walch_base / "cleaned_psg"
 
-    # NOTE: Using your exact loading logic
     df = pd.read_csv(
         accel_base / f"{subject_id}_cleaned_motion.out", sep=" ", header=None
     )
@@ -303,6 +402,8 @@ def main():
     psg = pd.read_csv(psg_base / f"{subject_id}_cleaned_psg.out", sep=" ", header=None)
     psg.columns = [pds.TIMESTAMP_COL, pds.PSG_COL]
 
+    psg_seconds = 30
+    step_seconds = 30
     model_io = pproc.prepare_io(
         "spectrogram",
         [
@@ -316,26 +417,59 @@ def main():
         feature_cache_dir=None,
         fs=HZ,
         window_seconds=32,  # Hardcoded from your constants
-        window_step_seconds=30,
+        window_step_seconds=step_seconds,
         target_x_length=None,
         target_y_length=None,
     )
     sxx = model_io.X[0]  # (Time, Freq)
     y = model_io.y[0]
-    psg_wldr = psg_map(y) / (num_classes - 1)
-    psg_wldr[psg_wldr < 0] = np.nan
+    psg_wldr = psg_map(y)
+    repeat_times = psg_seconds // step_seconds
+    if repeat_times > 1:
+        psg_wldr = np.repeat(psg_wldr, repeat_times)
+    scoring_trim_len = min(len(psg_wldr), len(sxx))
 
     print(f"Data Shape: {sxx.shape}, Range: [{sxx.min():.2e}, {sxx.max():.2e}]")
 
     # Run Improved Analysis
     # Note: We pass 'sxx' directly. We do NOT need the expensive autocov_tensor anymore.
-    analyze_and_plot_improved(
+    sim = analyze_and_plot(
         sxx_original=sxx - sxx.min(),
-        saveto=Path(f"{subject_id}_improved_regimes.png"),
-        num_regimes=4,
-        temporal_phi=0.98,  # Adjust this for more/less waviness (0.0 to 0.99)
-        additional_scatter=psg_wldr,
+        saveto=Path(file_dir / f"{subject_id}_improved_regimes.png"),
+        num_regimes=num_clusters,
+        smoothing_sigma=smoothing_sigma,
+        temporal_phi=t_phi,
+        additional_scatter=psg_wldr / (num_classes - 1),
     )
+
+    sim_alpha = sim.alphas_._numpy()
+    sim_alpha = sim_alpha[:scoring_trim_len]
+    psg_wldr = psg_wldr[:scoring_trim_len]
+    sim_max_llh = np.argmax(sim_alpha, axis=-1)
+    k_accs = np.zeros(num_classes)
+    k_most_likely_cluster = np.zeros(num_classes)
+    for k in range(num_classes):
+        true_k = psg_wldr == k
+        print(f"# true {k}: {np.sum(true_k)}")
+        most_likely_p = 0
+        max_k_acc = 0.0
+        for p in range(num_clusters):
+            pred_k = sim_max_llh == p
+
+            k_acc = np.mean(pred_k[true_k]) if np.sum(true_k) > 0 else 0.0
+
+            if k_acc > max_k_acc:
+                most_likely_p = p
+                max_k_acc = k_acc
+
+        k_accs[k] = max_k_acc
+        k_most_likely_cluster[k] = most_likely_p
+    print("Highest shuffled-index accuracy:", k_accs)
+    print("Most likely mapping:")
+    for i, p in enumerate(k_most_likely_cluster):
+        print(f"{i} → {p}")
+
+    train_refinement(mixing_alpha=sim_alpha, y_true=psg_wldr, num_classes=num_classes)
 
 
 if __name__ == "__main__":
