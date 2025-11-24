@@ -1,5 +1,8 @@
 {
   "enable_plotting": true,
+  "processing_config": {
+    "type": "frequency_sum,heart_rate"
+  },
   "model_config": {
     "name": "2path",
     "num_classes": 2,
