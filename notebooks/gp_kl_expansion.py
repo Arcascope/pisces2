@@ -176,19 +176,26 @@ class RegimeSwitchingSimulator:
         )
 
         for k in range(self.K):
-            # 1. Generate Raw Paths: (F, T)
+            # 1. Generate Raw Paths: (F, T * N)
             # The class generates num_paths independent samples.
             # We use T as num_paths to get a time series.
-            raw_paths = self.regime_solvers_[k].simulate_paths(num_paths=self.T)
+            raw_paths = self.regime_solvers_[k].simulate_paths(
+                num_paths=self.T * running_avg_window
+            )
+            # raw_paths = raw_paths.reshape(
+            #     [*raw_paths.shape[:-1], self.T, running_avg_window]
+            # )
 
-            # Transpose to (T, F) for filtering
-            # Shape: (1, T, F) for conv1d batch dimension
+            # Transpose to (T * N, F) for filtering
+            # Shape: (1, T * N, F) for conv1d batch dimension
             path_reshaped = tf.transpose(raw_paths)[None, :, :]
 
             # 2. Apply Running Average (Temporal Smoothing)
-            # This turns the white noise (uncorrelated in time) into colored noise (correlated)
             smoothed_path = tf.nn.avg_pool1d(
-                path_reshaped, ksize=running_avg_window, strides=1, padding="SAME"
+                path_reshaped,
+                ksize=running_avg_window,
+                strides=running_avg_window,
+                padding="SAME",
             )
 
             # Remove batch dim: (T, F)
@@ -204,68 +211,32 @@ class RegimeSwitchingSimulator:
         return sxx_simulated
 
 
-# --- 3. Execution and Visualization ---
-def analyze_and_plot(autocov_tensor, num_regimes=4):
-    # Fit Simulator
-    sim = RegimeSwitchingSimulator(autocov_tensor, num_regimes=num_regimes)
-    alphas = sim.fit(smoothing_sigma=5.0)
-
-    # Simulate (with running average for continuity)
-    sxx = sim.simulate(running_avg_window=3)
-
-    # Plotting
-    fig, axes = plt.subplots(
-        2, 1, figsize=(12, 8), gridspec_kw={"height_ratios": [1, 2]}
-    )
-
-    # Plot Alphas
-    time_steps = np.arange(alphas.shape[0])
-    axes[0].stackplot(
-        time_steps,
-        alphas.numpy().T,
-        labels=[f"Regime {i}" for i in range(num_regimes)],
-        alpha=0.8,
-    )
-    axes[0].set_title("Inferred Regime Weights $\\alpha_k(t)$")
-    axes[0].set_ylabel("Probability")
-    axes[0].legend(loc="upper right", fontsize="small")
-    axes[0].set_xlim(0, len(time_steps))
-
-    # Plot Simulated Sxx
-    sxx_transposed = tf.transpose(sxx).numpy()
-    im = axes[1].imshow(
-        sxx_transposed, aspect="auto", cmap="RdBu_r", interpolation="nearest"
-    )
-    axes[1].set_title(
-        f"Simulated Non-Stationary Process $S_{{xx}}$ (Smoothed & Blended)"
-    )
-    axes[1].set_ylabel("Features (F)")
-    axes[1].set_xlabel("Time")
-    plt.colorbar(im, ax=axes[1], orientation="horizontal", pad=0.2, label="Amplitude")
-
-    plt.tight_layout()
-    plt.show()
-    return sxx
-
-
 def analyze_and_plot(
     autocov_tensor,
     sxx_min: float,
     sxx_vspan: float,
     saveto: Path | None,
     num_regimes=4,
+    smoothing_sigma: float = 5.0,
+    running_avg_window: int = 1,
     additional_scatter: np.ndarray | None = None,
+    original_sxx: np.ndarray | None = None,
 ):
     # Fit Simulator
     sim = RegimeSwitchingSimulator(autocov_tensor, num_regimes=num_regimes)
-    alphas = sim.fit(smoothing_sigma=2.0)
+    alphas = sim.fit(smoothing_sigma=smoothing_sigma)
 
     # Simulate (with running average for continuity)
-    sxx = sim.simulate(running_avg_window=2)
+    sxx = sim.simulate(running_avg_window=running_avg_window)
 
     # Plotting
+    nrows = 2
+    height_ratios = [1, nrows]
+    if original_sxx is not None:
+        nrows = nrows + 1
+        height_ratios = height_ratios + [1.9]
     fig, axes = plt.subplots(
-        2, 1, figsize=(12, 8), gridspec_kw={"height_ratios": [1, 2]}
+        nrows, 1, figsize=(12, 8), gridspec_kw={"height_ratios": height_ratios}
     )
 
     # Plot Alphas
@@ -287,12 +258,13 @@ def analyze_and_plot(
     axes[0].set_xlim(0, len(time_steps))
 
     # Plot Simulated Sxx
+    sxx_eps = 1e-8
     sxx_np = sxx.numpy()
     sxx_transposed = sxx_np.T
     sxx_min = sxx_np.min()
     sxx_vspan = sxx_np.max() - sxx_np.min()
     im = axes[1].imshow(
-        (sxx_transposed - sxx_min) / sxx_vspan,
+        (sxx_transposed - sxx_min) / sxx_vspan + sxx_eps,
         aspect="auto",
         origin="lower",
         cmap="viridis",
@@ -303,7 +275,15 @@ def analyze_and_plot(
     )
     axes[1].set_ylabel("Features (F)")
     axes[1].set_xlabel("Time")
-    fig.colorbar(im, ax=axes[1], orientation="horizontal", pad=0.2, label="Amplitude")
+    if original_sxx is not None:
+        axes[2].imshow(
+            np.log10(original_sxx.T[: sxx_transposed.shape[0]] + sxx_eps),
+            aspect="auto",
+            origin="lower",
+            cmap="viridis",
+            interpolation="none",
+        )
+    fig.colorbar(im, ax=axes[-1], orientation="horizontal", pad=0.2, label="Amplitude")
 
     fig.tight_layout()
     if saveto is not None:
@@ -314,7 +294,22 @@ def analyze_and_plot(
     return sxx
 
 
+# def plot_covariance_centers(rgs: RegimeSwitchingSimulator):
+#     for k in rgs.autocov
+
+
 def main():
+    n_freqs = 256  # sxx.shape[1]
+    num_classes = 4
+    num_clusters = 10
+    psg_mapping = {}
+    if num_classes == 2:
+        psg_mapping = PSG_MAPPING_WS
+    elif num_classes == 3:
+        psg_mapping = PSG_MAPPING_WNR
+    elif num_classes == 4:
+        psg_mapping = PSG_MAPPING_WLDR
+    psg_map = np.vectorize(lambda x: psg_mapping.get(x, x))
 
     file_dir = Path(__file__).parent
     subject_id = "1818471"
@@ -357,49 +352,46 @@ def main():
     sxx_plot /= sxx_vspan
 
     n_t = sxx.shape[0]
-    n_freqs = 32  # sxx.shape[1]
     all_t_freq_autocov = np.zeros((n_t, n_freqs, n_freqs))
-    for t_idx in tqdm.tqdm(range(n_t)):
-        for i in range(n_freqs):
-            for j in range(n_freqs):
-                ij_product = sxx[t_idx, i] * sxx[t_idx, j]
-                all_t_freq_autocov[t_idx, i, j] = ij_product
+    # for t_idx in tqdm.tqdm(range(n_t)):
+    #     for i in range(n_freqs):
+    #         for j in range(n_freqs):
+    #             ij_product = sxx[t_idx, i] * sxx[t_idx, j]
+    #             all_t_freq_autocov[t_idx, i, j] = ij_product
 
-                all_t_freq_autocov[t_idx, j, i] = all_t_freq_autocov[t_idx, i, j]
+    #             all_t_freq_autocov[t_idx, j, i] = all_t_freq_autocov[t_idx, i, j]
 
-    # savez_fn = file_dir / f"{subject_id}_autocorr_tensor.npz"
-    # savez_path = Path(savez_fn)
+    savez_fn = file_dir / f"{subject_id}_autocorr_tensor.npz"
+    savez_path = Path(savez_fn)
 
-    # if savez_path.exists():
-    #     all_t_freq_autocov = np.load(savez_fn, allow_pickle=True)["arr_0"]
-    # else:
-    #     for t_idx in tqdm.tqdm(range(n_t)):
-    #         for i in range(n_freqs):
-    #             for j in range(n_freqs):
-    #                 ij_product = sxx[t_idx, i] * sxx[t_idx, j]
-    #                 all_t_freq_autocov[t_idx, i, j] = ij_product
+    if savez_path.exists():
+        print(f"Loading from {savez_path.resolve()}")
+        all_t_freq_autocov = np.load(savez_fn, allow_pickle=True)["arr_0"]
+        print("...loaded!")
+    else:
+        print(f"Computing autocovariance and saving to: {savez_path.resolve()}")
+        for t_idx in tqdm.tqdm(range(n_t)):
+            for i in range(n_freqs):
+                for j in range(n_freqs):
+                    ij_product = sxx[t_idx, i] * sxx[t_idx, j]
+                    all_t_freq_autocov[t_idx, i, j] = ij_product
 
-    #                 all_t_freq_autocov[t_idx, j, i] = all_t_freq_autocov[t_idx, i, j]
-    #     np.savez_compressed(savez_fn, all_t_freq_autocov)
+                    all_t_freq_autocov[t_idx, j, i] = all_t_freq_autocov[t_idx, i, j]
+        np.savez_compressed(savez_fn, all_t_freq_autocov)
+        print("...saved!")
 
-    num_classes = 3
-    psg_mapping = {}
-    if num_classes == 2:
-        psg_mapping = PSG_MAPPING_WS
-    elif num_classes == 3:
-        psg_mapping = PSG_MAPPING_WNR
-    elif num_classes == 4:
-        psg_mapping = PSG_MAPPING_WLDR
-    psg_map = np.vectorize(lambda x: psg_mapping.get(x, x))
     psg_wldr = psg_map(y)
 
     analyze_and_plot(
         autocov_tensor=all_t_freq_autocov,
         sxx_min=sxx_min,
         sxx_vspan=sxx_vspan,
-        num_regimes=num_classes,
-        saveto=file_dir / f"{subject_id}_regimes.png",
+        num_regimes=num_clusters,
+        smoothing_sigma=1.0,
+        running_avg_window=10,
+        saveto=file_dir / f"{subject_id}_{num_clusters}_regimes.png",
         additional_scatter=psg_wldr / (num_classes - 1),
+        original_sxx=sxx_plot,
     )
 
 
