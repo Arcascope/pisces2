@@ -10,7 +10,12 @@ from pathlib import Path
 from typing import List, Optional
 
 from pisces2 import constants
-import pisces2.models as models
+from pisces2.models import (
+    CVModel,
+    TwoPathSleepModel,
+    EasyToClassifyWakeClassifier,
+    LocalGlobalLSTM,
+)
 
 
 def get_config_by_name(model_name: str):
@@ -24,7 +29,9 @@ def get_config_by_name(model_name: str):
     if easy_to_classify_model:
         return EasyToClassifyWakeConfig
     else:
-        raise NotImplementedError("This model is not understood at this time. To implement a new model, follow the example of TwoPathModelConfig")
+        raise NotImplementedError(
+            "This model is not understood at this time. To implement a new model, follow the example of TwoPathModelConfig"
+        )
 
 
 @dataclass
@@ -35,6 +42,7 @@ class ModelConfig:
 
     def make_model(self) -> CVModel:
         raise NotImplementedError("Subclasses must override this method.")
+
 
 @dataclass
 class TwoPathModelConfig(ModelConfig):
@@ -160,7 +168,7 @@ class EasyToClassifyWakeConfig(ModelConfig):
         kernel_width: Width of the Gaussian kernel for smoothing
         mean_cutoff_scalar: Scalar to multiply the time-averaged signal
     """
-    
+
     num_classes: int = 2
     kernel_width: int = 31
     mean_cutoff_scalar: float = 1.0
@@ -204,6 +212,7 @@ class EasyToClassifyWakeConfig(ModelConfig):
             data = json.load(f)
         return cls.from_dict(data)
 
+
 @dataclass
 class CrossValidationConfig:
     """Configuration for cross-validation strategy and training.
@@ -235,6 +244,7 @@ class CrossValidationConfig:
     cv_type: str = "LOO"
     training_sets: Optional[List[str]] = None
     testing_sets: Optional[List[str]] = None
+    validation_sets: Optional[List[str]] = None
 
     # Paths
     results_base_dir: Optional[Path] = None
