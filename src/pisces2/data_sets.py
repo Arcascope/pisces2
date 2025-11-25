@@ -8,7 +8,7 @@ from pathlib import Path
 from dataclasses import dataclass
 from scipy import signal, ndimage
 from collections import defaultdict
-from pisces2.arcana import IdExtractor
+from pisces2.utils import IdExtractor
 from typing import DefaultDict, Dict, Iterable, List, Optional, Tuple
 
 import pandas as pd
