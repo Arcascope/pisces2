@@ -16,15 +16,24 @@ from pisces2.configuration import (
 
 def get_model_factory_from_config(config: ModelConfig) -> Callable[[], CVModel]:
     ModelClass = None
-    if isinstance(ModelConfig, EasyToClassifyWakeConfig):
+    if isinstance(config, EasyToClassifyWakeConfig):
+        print("ETC")
         ModelClass = EasyToClassifyWakeClassifier
-    elif isinstance(ModelConfig, TwoPathModelConfig):
+    elif isinstance(config, TwoPathModelConfig):
+        print("2path")
         ModelClass = TwoPathSleepModel
-    elif isinstance(ModelConfig, LocalGlobalLSTMConfig):
+    elif isinstance(config, LocalGlobalLSTMConfig):
+        print("lstm")
         ModelClass = LocalGlobalLSTM
-    elif isinstance(ModelConfig, TimePCAClassifierConfig):
+    elif isinstance(config, TimePCAClassifierConfig):
+        print("tpca")
         ModelClass = TimePCAClassifier
+    else:
+        raise ValueError(f"Unknown model config type? {type(config)}")
     
+    print(f"`config` ModelConfig has type: {type(config)}")
     def model_factory() -> CVModel:
         return ModelClass(**asdict(config))
+    
+    return model_factory
     

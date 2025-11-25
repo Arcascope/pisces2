@@ -257,13 +257,23 @@ class TimePCAClassifier(CVModel):
         train_verbose: int = 1,
         fit_seed: int | None = None,
     ):
-        train_coeffs = self.mixing_coefficient_model.fit(train_x)
-        val_coeffs = self.mixing_coefficient_model.predict_alpha(val_coeffs)
+        train_x_batches = train_x.ndim > 2
+        val_x_batches = val_x.ndim > 2
+        train_batch = train_x.shape[0]
+        n_train_time = train_x.shape[1]
+        val_batch = val_x.shape[0]
+        n_val_time = val_x.shape[1]
+        unbatched_train_x = self._unbatch_x(train_x)
+        unbatched_val_x = self._unbatch_x(val_x)
+        unbatched_train_x -= tf.reduce_min(unbatched_train_x)
+        unbatched_val_x -= tf.reduce_min(unbatched_val_x)
+        train_coeffs = self.mixing_coefficient_model.fit(unbatched_train_x)
+        val_coeffs, labels = self.mixing_coefficient_model.predict_alpha(unbatched_val_x)
 
         history = self.coeff_classifier.train_with_callbacks(
-            train_x=train_coeffs,
+            train_x=self._rebatch_x(train_coeffs, n_train_time),
             train_y=train_y,
-            val_x=val_coeffs,
+            val_x=self._rebatch_x(val_coeffs, n_val_time),
             val_y=val_y,
             initial_lr=initial_lr,
             weight_decay=weight_decay,
@@ -275,5 +285,33 @@ class TimePCAClassifier(CVModel):
         )
 
         return history
+    
+    @classmethod
+    def _unbatch_x(cls, x: np.ndarray | tf.Tensor):
+        if x.ndim < 3:
+            return x
+        x_batch = x.shape[0]
+        x_t = x.shape[1]
 
+        x_unbatched = tf.reshape(x, [x_batch * x_t, *x.shape[2:]])
+        return x_unbatched
+    
+    @classmethod
+    def _rebatch_x(cls, x: np.ndarray | tf.Tensor, n_t: int):
+        return tf.reshape(x, [x.shape[0] // n_t, n_t, *x.shape[1:]])
         
+        
+    def call(self, input, training=False):
+        return self.__call__(input, training=training)
+
+    def __call__(self, input, training=False):
+        input_t = input.shape[1]
+        input_unbatched = self._unbatch_x(input)
+        input_unbatched -= tf.reduce_min(input_unbatched)
+
+        input_coeffs, _ = self.mixing_coefficient_model.predict_alpha(input_unbatched)
+
+        return self.coeff_classifier(
+            self._rebatch_x(input_coeffs, n_t=input_t),
+            training=training)
+

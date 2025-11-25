@@ -561,6 +561,8 @@ class CrossValidationScorer(CSVLogger):
             self.plotter.create_summary_figure(
                 df=self.results, roc_curves=self.roc_curves
             )
+            if self.config.num_classes > 2:
+                self.plotter.create_stages_accuracy(df=self.results)
         return results
 
     @property
