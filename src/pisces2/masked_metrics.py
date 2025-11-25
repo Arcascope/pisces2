@@ -1,5 +1,7 @@
 from typing import List
 import tensorflow as tf
+import numpy as np
+import sklearn
 
 class MaskedMetrics:
     """Custom metrics that handle -1 (masked) labels correctly."""
@@ -57,6 +59,62 @@ class MaskedMetrics:
         )
 
         return accuracy
+    
+    @staticmethod
+    def masked_balanced_accuracy(y_true, y_pred_logits):
+        """Balanced accuracy ignoring -1 labels."""
+        if MaskedMetrics.num_classes == 1:
+            raise NotImplementedError("Not implemented, use num_classes=2 for binary.")
+        # Multi-class
+        y_pred_prob = tf.nn.softmax(y_pred_logits, axis=-1)
+        y_pred_class = tf.argmax(y_pred_prob, axis=-1)
+        y_true = tf.cast(y_true, tf.float32)
+        y_true = tf.reshape(y_true, tf.shape(y_pred_class))
+        mask = tf.greater_equal(y_true, 0)
+        mask = tf.cast(mask, tf.float32)
+
+        y_true_filtered = tf.boolean_mask(y_true, tf.cast(mask, tf.bool))
+        y_pred_filtered = tf.boolean_mask(y_pred_class, tf.cast(mask, tf.bool))
+
+        class_weights = sklearn.utils.class_weight.compute_class_weight(
+            "balanced",
+            classes=np.unique(y_true_filtered.numpy()),
+            y=y_true_filtered.numpy()
+        )
+        class_weights_tensor = tf.constant(class_weights, dtype=tf.float32)
+        y_true_one_hot = tf.one_hot(
+            tf.cast(y_true_filtered, tf.int32),
+            depth=MaskedMetrics.num_classes,
+            dtype=tf.float32
+        )
+        y_pred_one_hot = tf.one_hot(
+            tf.cast(y_pred_filtered, tf.int32),
+            depth=MaskedMetrics.num_classes,
+            dtype=tf.float32
+        )
+        weights = tf.reduce_sum(class_weights_tensor * y_true_one_hot, axis=-1)
+        correct = tf.cast(tf.equal(y_true_filtered, y_pred_filtered), tf.float32)
+        weighted_correct = correct * weights
+        balanced_accuracy = tf.reduce_sum(weighted_correct) / tf.reduce_sum(weights)
+        return balanced_accuracy
+    
+    @staticmethod
+    def masked_kappa(y_true, y_pred_logits) -> float:
+        """Cohen's kappa ignoring -1 labels."""
+        if MaskedMetrics.num_classes == 1:
+            raise NotImplementedError("Not implemented, use num_classes=2 for binary.")
+        # Multi-class
+        y_pred_prob = tf.nn.softmax(y_pred_logits, axis=-1)
+        y_pred_class = tf.argmax(y_pred_prob, axis=-1).numpy()
+
+        y_true_np = y_true if isinstance(y_true, np.ndarray) else y_true.numpy()
+        mask = y_true_np >= 0
+        y_true_filtered = y_true_np[mask]
+        y_pred_filtered = y_pred_class[mask]
+        kappa = sklearn.metrics.cohen_kappa_score(
+            y_true_filtered, y_pred_filtered
+        )
+        return float(kappa)
 
     @staticmethod
     def masked_focal_loss(y_true, y_pred_logits):

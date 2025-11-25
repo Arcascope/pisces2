@@ -271,9 +271,6 @@ class SleepClassifier(plearn.LOOClassifier):
 
         output = two_path(main_input)
 
-        # add Pool with input width 2, stride 2, to halve the output time (axis 1)
-        output = layers.MaxPooling1D(pool_size=2, strides=2)(output)
-
         model = keras.Model(inputs=main_input, outputs=output, name=name)
 
         return model
@@ -455,7 +452,7 @@ class SleepClassifier(plearn.LOOClassifier):
             thresholds = [None]  # hacky way to turn off threshold, just argmax
         # optimal_threshold.thresholds = tf.constant(thresholds, dtype=tf.float32)
 
-        y_train_pred, y_train_proba, metrics_train = plearn.evaluate_predictions(
+        y_train_pred, y_train_proba, metrics_train = pscore.evaluate_predictions(
             y_test=y_train_from_test_set,
             y_pred=y_train_pred_proba,
             class_info=get_class_info(self.config.num_classes),
@@ -472,7 +469,7 @@ class SleepClassifier(plearn.LOOClassifier):
         X_eval = X_test[None, ...] if X_test.ndim < X_train.ndim else X_test
         y_test_logits = model(X_eval, training=False)
         y_test_proba = tf.nn.softmax(y_test_logits, axis=-1).numpy()
-        y_pred_class, y_pred_prob, metrics = plearn.evaluate_predictions(
+        y_pred_class, y_pred_prob, metrics = pscore.evaluate_predictions(
             y_test=y_test,
             y_pred=y_test_proba,
             class_info=get_class_info(self.config.num_classes),

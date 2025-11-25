@@ -1,0 +1,1226 @@
+"""Live visualization during cross-validation experiments.
+
+This module provides real-time plotting of CV results, generating
+figures similar to those in make_all_figures_training_set_section.py
+with consistent colors and styling.
+"""
+
+import argparse
+import sys
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+from collections import defaultdict
+
+import matplotlib.pyplot as plt
+import matplotlib.colors as mcolors
+import numpy as np
+import pandas as pd
+import scipy
+import seaborn as sns
+from scipy import stats
+
+import pisces2.roc_analysis as roca
+import pisces2.plotting as plotting
+from pisces2.stats import quick_ci95
+
+class LiveCVPlotter:
+    """Create and update plots during CV experiments.
+
+    This class generates visualizations that match the style and colors
+    of make_all_figures_training_set_section.py for consistency across
+    experiments.
+    """
+
+    def __init__(
+        self,
+        output_dir: Path,
+        palette: Optional[Dict[str, str]] = None,
+        pretty_set_names: Optional[Dict[str, str]] = None,
+        diagnosis_csv: Optional[Path] = None,
+        title_tag: Optional[str] = None,
+    ):
+        """Initialize the plotter.
+
+        Args:
+            output_dir: Directory to save figures
+            palette: Optional custom color palette (dataset_name -> color)
+            pretty_set_names: Optional mapping of dataset names to display names
+            diagnosis_csv: Optional path to clinical diagnosis CSV file
+        """
+        plotting.set_global_plotting_style()
+        plotting.set_colorblind_friendly_colors()
+        self.output_dir = output_dir
+        self.palette = palette or plotting.DEFAULT_PALETTE
+        self.pretty_set_names = pretty_set_names
+        self.diagnosis_csv = diagnosis_csv
+        self.diagnosis_df = None
+        self.title_tag = title_tag
+
+        # Load diagnosis data if provided
+        if self.diagnosis_csv is not None and self.diagnosis_csv.exists():
+            self.diagnosis_df = pd.read_csv(diagnosis_csv)
+
+        # Set up figure directory
+        self.fig_dir = output_dir / "live_figures"
+        self.fig_dir.mkdir(exist_ok=True)
+
+        # Configure matplotlib style
+        self._setup_style()
+
+        print(f"Live plots will be saved to: {self.fig_dir}")
+
+    def _setup_style(self):
+        """Configure matplotlib styling for consistent appearance."""
+        plt.rcParams["font.family"] = "sans-serif"
+        plt.rcParams["font.sans-serif"] = ["Arial", "Helvetica", "DejaVu Sans"]
+        plt.rcParams["font.size"] = 10
+        plt.rcParams["axes.labelsize"] = 11
+        plt.rcParams["axes.titlesize"] = 12
+        plt.rcParams["xtick.labelsize"] = 9
+        plt.rcParams["ytick.labelsize"] = 9
+        plt.rcParams["legend.fontsize"] = 9
+
+    def update_plots_from_csv(self, csv_path: Path):
+        if not csv_path.exists():
+            print(f"CSV file not found: {csv_path}")
+            return
+
+        df = pd.read_csv(csv_path)
+        self.update_plots(df)
+
+    def update_plots_from_multiple_csvs(self, csv_paths: List[Path]):
+        df_list = []
+        columns_found = []
+        for csv_path in csv_paths:
+            try:
+                df = pd.read_csv(csv_path)
+            except:
+                # TODO: add logging
+                print(f"Error loading CSV: {csv_path}")
+                continue
+            if not columns_found:
+                columns_found = df.columns
+                continue
+            try:
+                n_col = len(df.columns)
+                assert n_col == len(columns_found)
+                assert np.all([df.columns[i] == columns_found[i] for i in range(n_col)])
+            except AssertionError:
+                print(
+                    "CSVs do not all have the same columns!\n"
+                    f"Expected:\t{columns_found}\n"
+                    f"Found:\t{df.columns}"
+                )
+        self.update_plots(df_list)
+
+    def update_plots(
+        self,
+        df: pd.DataFrame | List[pd.DataFrame],
+        roc_curves: roca.ROCResultCollection | None = None,
+    ):
+        """Read CSV and regenerate all plots.
+
+        Args:
+            csv_path: Path to CSV file with CV results
+        """
+        if isinstance(df, list):
+            df = pd.concat(df, ignore_index=True)
+
+        if len(df) == 0:
+            print("No data in CSV yet")
+            return
+
+        print(f"\nUpdating live plots ({len(df)} results)...")
+
+        # Generate each plot type
+        try:
+            self.create_summary_figure(df, roc_curves)
+            print(f"  Plots saved to {self.fig_dir}")
+
+        except Exception as e:
+            print(f"Error generating plots: {e}")
+
+    def get_pretty_set_name(self, combined_set_name: str, delimiter: str = "+") -> str:
+        if self.pretty_set_names is None:
+            return combined_set_name
+        individual_sets = combined_set_name.split(delimiter)
+
+        pretty_sets = map(lambda s: self.pretty_set_names.get(s, s), individual_sets)
+        return "+".join(list(pretty_sets))
+
+    def _enrich_df(self, df: pd.DataFrame, pretty_x_col: str, pretty_hue_col: str):
+        df_copy = df.copy()
+        x_col = "test_dataset" if "test_dataset" in df.columns else "dataset"
+        hue_col = "train_dataset" if "train_dataset" in df.columns else None
+        df_copy[pretty_x_col] = df_copy[x_col].apply(self.get_pretty_set_name)
+        df_copy[pretty_hue_col] = df_copy[hue_col].apply(self.get_pretty_set_name)
+        return df_copy
+
+    def _plot_sleep_vs_wake_tradeoff(self, df: pd.DataFrame):
+        """Plot sleep accuracy vs wake accuracy tradeoff."""
+        fig, ax = plt.subplots(figsize=(8, 8))
+
+        wake_col = (
+            "wake_accuracy_train_threshold"
+            if "wake_accuracy_train_threshold" in df.columns
+            else "class_0_accuracy"
+        )
+        sleep_col = (
+            "sleep_accuracy_train_threshold"
+            if "sleep_accuracy_train_threshold" in df.columns
+            else "class_1_accuracy"
+        )
+
+        if wake_col not in df.columns or sleep_col not in df.columns:
+            plt.close(fig)
+            return
+
+        # Group by dataset
+        dataset_col = "test_dataset" if "test_dataset" in df.columns else "dataset"
+
+        for dataset_name in df[dataset_col].unique():
+            subset = df[df[dataset_col] == dataset_name]
+            color = self.palette.get(dataset_name, "#333333")
+
+            ax.scatter(
+                subset[wake_col],
+                subset[sleep_col],
+                alpha=0.6,
+                s=50,
+                color=color,
+                label=dataset_name,
+                edgecolors="white",
+                linewidth=0.5,
+            )
+
+        # Add reference lines
+        ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.3, linewidth=1)
+        ax.axvline(x=0.95, color="gray", linestyle="--", alpha=0.3, linewidth=1)
+        ax.plot([0, 1], [0, 1], "k--", alpha=0.2, linewidth=1)
+
+        ax.set_xlabel("Wake Accuracy", fontweight="bold")
+        ax.set_ylabel("Sleep Accuracy", fontweight="bold")
+        ax.set_title(
+            f"Sleep vs Wake Tradeoff",
+            fontweight="bold",
+        )
+        ax.set_xlim(0, 1.05)
+        ax.set_ylim(0, 1.05)
+        ax.legend(loc="lower right")
+        ax.set_aspect("equal")
+
+        plotting.make_plot_pretty(ax)
+        fig.tight_layout()
+        fig.savefig(
+            self.fig_dir / "sleep_wake_tradeoff.png", dpi=150, bbox_inches="tight"
+        )
+        plt.close(fig)
+
+    def plot_roc_curves(
+        self,
+        roc_curves: roca.ROCResultCollection,
+        ax: plt.Axes,
+        average_axis: str = "y",
+        average: str = "mean",
+        mean_curves_only: bool = True,
+        add_ci_shading: bool = False,
+    ):
+        curves_by_legend_key = defaultdict(list)
+
+        for curve in roc_curves.roc_list:
+            curves_by_legend_key[curve.legend_key].append(curve)
+
+        data_set_curve_list: List[Tuple[str, List[roca.ROCResult]]] = list(
+            curves_by_legend_key.items()
+        )
+        data_set_curve_list = sorted(data_set_curve_list, key=lambda x: x[0])
+        # Common threshold points for interpolation (for averaging)
+        # _prs = _tprs or _fprs depending on average_axis
+        common_pr = np.linspace(0, 1, 1001)
+        mean_prs = np.zeros((len(curves_by_legend_key), common_pr.shape[0]))
+
+        def interp(tpr, fpr):
+            y = tpr if average_axis == "y" else fpr
+            x = fpr if average_axis == "y" else tpr
+            return np.interp(common_pr, x, y)
+
+        # Process each dataset
+        for dataset_idx, (dataset, curves) in enumerate(data_set_curve_list):
+            n_curves = len(curves)
+            dataset_color = mcolors.to_rgba(plotting.roc_color_mapper(dataset))
+            interpolated_prs = np.zeros((n_curves, common_pr.shape[0]))
+            interpolated_thresholds = np.zeros((n_curves, common_pr.shape[0]))
+            training_thresholds = np.full(n_curves, np.nan)
+            aucs = []
+
+            # Plot individual curves for this dataset
+            for i, roc_data in enumerate(curves):
+                roc_data: roca.ROCResult
+                fpr = roc_data.fpr
+                tpr = roc_data.tpr
+                auc = roc_data.auroc
+
+                # Calculate AUC
+                aucs.append(auc)
+
+                # # Interpolate TPR at common FPR points for averaging
+
+                interpolated_pr = interp(fpr=fpr, tpr=tpr)
+                interpolated_threshold = interp(fpr=fpr, tpr=tpr)
+                interpolated_pr[0] = 0
+                interpolated_prs[i] = interpolated_pr
+
+                interpolated_thresholds[i] = interpolated_threshold
+
+                # Plot individual curve with lighter version of dataset color
+                if not mean_curves_only:
+                    print(f"Plotting ROC for {roc_data.legend_key} with AUC {auc:.3f}")
+                    ax.plot(
+                        fpr,
+                        tpr,
+                        color=dataset_color,
+                        ls=plotting.roc_style_mapper(dataset),
+                        alpha=0.3,
+                        linewidth=1,
+                        label=None,
+                    )
+
+            # Calculate and plot average ROC curve for this dataset
+            mean_pr: np.ndarray
+            mean_fpr: np.ndarray
+            if len(interpolated_prs) > 1:
+                avg_func = np.mean if average == "mean" else np.median
+                mean_pr = avg_func(interpolated_prs, axis=0)
+                mean_y = mean_pr if average_axis == "y" else common_pr
+                mean_x = common_pr if average_axis == "y" else mean_pr
+                mean_prs[dataset_idx] = mean_pr
+                std_tpr = np.std(interpolated_prs, axis=0)
+                mean_auc = scipy.integrate.trapezoid(mean_y, mean_x)
+                ci = quick_ci95(aucs)
+
+                # Plot mean curve for this dataset
+                ax.plot(
+                    mean_x,
+                    mean_y,
+                    color=dataset_color,
+                    linewidth=3,
+                    ls=plotting.roc_style_mapper(dataset),
+                    label=f"{dataset} AUC CI: ({mean_auc-ci:3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
+                )
+
+                # Add confidence interval for this dataset
+                if add_ci_shading:
+                    ax.fill_between(
+                        mean_x,
+                        np.clip(mean_y - std_tpr, 0, 1),
+                        np.clip(mean_y + std_tpr, 0, 1),
+                        alpha=0.15,
+                        color=dataset_color,
+                    )
+            elif len(interpolated_prs) == 1:
+                # Single curve for this dataset
+                mean_tpr = interpolated_prs[0]
+                mean_fpr = common_pr
+                mean_auc = aucs[0]
+                ax.plot(
+                    mean_fpr,
+                    mean_tpr,
+                    color=dataset_color,
+                    ls=plotting.roc_style_mapper(dataset),
+                    linewidth=3,
+                    alpha=0.9,
+                    label=f"{dataset} (AUC = {mean_auc:.2f})",
+                )
+
+        # Add diagonal line for random classifier
+        ax.plot(
+            [0, 1], [0, 1], "k--", alpha=0.5, linewidth=1, label="Random Classifier"
+        )
+
+        # Formatting
+        ax.set_xlabel("Wake scored as Sleep (FPR)")
+        ax.set_ylabel("Sleep scored as Sleep (TPR)")
+
+        ax.legend(loc="lower right")
+
+        ax.set_xlim([0, 1])
+        ax.set_ylim([0, 1])
+        plotting.make_plot_pretty(ax)
+
+    def create_summary_figure_from_csv(self, csv_path: Path):
+        if not csv_path.exists():
+            return
+
+        df = pd.read_csv(csv_path)
+        self.create_summary_figure(df)
+
+    def create_summary_figure(
+        self,
+        df: pd.DataFrame,
+        roc_curves: roca.ROCResultCollection | None = None,
+    ):
+        """Create a comprehensive summary figure with multiple subplots.
+
+        This creates a figure similar to make_all_figures_training_set_section.py
+        with multiple panels showing different aspects of performance.
+
+        Args:
+            df: DataFrame with CV results
+            roc_curves: Optional ROC curves collection
+        """
+        if len(df) == 0:
+            return
+
+        # Create figure with subplots
+        fig = plt.figure(figsize=(16, 10))
+        gs = fig.add_gridspec(2, 2, hspace=0.3, wspace=0.3)
+
+        # Top left: Wake accuracy boxenplot
+        ax1 = fig.add_subplot(gs[0, 0])
+        # Top right: Sleep accuracy boxenplot
+        ax2 = fig.add_subplot(gs[0, 1])
+        try:
+            self._add_wake_accuracy_subplot(df, ax1)
+            self._add_sleep_accuracy_subplot(df, ax2)
+
+        except Exception as e:
+            print(f"Could not create boxenplot: {e}")
+
+        # Bottom left: diagnosis subplot or summary stats
+        ax3 = fig.add_subplot(gs[1, 0])
+        if self.diagnosis_df is not None:
+            self._add_diagnosis_subplot(df, ax3)
+        else:
+            self._add_summary_stats(df, ax3)
+
+
+        # Bottom right: ROC or sleep-wake trade off.
+        ax4 = fig.add_subplot(gs[1, 1])
+        if roc_curves is not None:
+            self.plot_roc_curves(roc_curves=roc_curves, ax=ax4)
+        else:
+            self._add_tradeoff_subplot(df, ax4)
+
+        fig.suptitle(
+            f"Cross-Validation Summary{f' - {self.title_tag}' if self.title_tag else ''}",
+            fontsize=14,
+            fontweight="bold",
+        )
+
+        plotting.add_subplot_title(ax1, "A.")
+        plotting.add_subplot_title(ax2, "B.")
+        plotting.add_subplot_title(ax3, "C.")
+        plotting.add_subplot_title(ax4, "D.")
+
+        fig.savefig(self.fig_dir / "cv_summary.png", dpi=250, bbox_inches="tight")
+        plt.close(fig)
+    def x_col(self) -> str:
+        return "Test Subject Data Set"
+    
+    def hue_col(self) -> str:
+        return "Training Data Set"
+    
+    def adjust_legend(self, ax: plt.Axes, legend: bool,
+                      title: str | None = None):
+        if not legend:
+            if (ax_legend := ax.get_legend()) is not None:
+                ax_legend.remove()
+        else:
+            legend = ax.get_legend()
+            handles, labels = ax.get_legend_handles_labels()
+            if title is None:
+                title = self.hue_col()
+            ax.legend(
+                handles=handles,
+                labels=labels,
+                ncol=len(handles),
+                title=title,
+                loc="lower center",
+            )
+
+    
+    def _get_boxen_kws(self, all_sets: List[str]):
+        palette_used = {ds: self.palette.get(ds, "#333333") for ds in all_sets}
+        return {
+            "palette": palette_used,
+            "hue_order": sorted(palette_used.keys(),
+                                key=lambda x: plotting.set_order_mapper(x)),
+        }
+
+    def _add_diagnosis_subplot(self, df: pd.DataFrame, ax: plt.Axes,
+                               legend: bool = False):
+        """Add diagnosis-stratified performance plot to existing axes."""
+        if self.diagnosis_df is None:
+            ax.text(0.5, 0.5, "No diagnosis data available")
+            return
+
+        # Merge with diagnosis data
+        df_with_diag = df.merge(
+            self.diagnosis_df,
+            left_on="subject_id",
+            right_on="Subject",
+            how="left",
+        )
+        osa_col = "OSA status"
+
+        # Map OSA status to readable names
+        if osa_col in df_with_diag.columns:
+            df_with_diag[osa_col] = df_with_diag[osa_col].map(
+                {"mildosa": "Mild", "modosa": "Moderate", "sevosa": "Severe"}
+            )
+
+        wake_col = (
+            "wake_accuracy_train_threshold"
+            if "wake_accuracy_train_threshold" in df.columns
+            else "class_0_accuracy"
+        )
+
+        if osa_col not in df_with_diag.columns or wake_col not in df.columns:
+            return
+
+        # Fill NA with "Healthy" label
+        ndiag_str = "Healthy"
+        df_filled = df_with_diag.fillna(value={osa_col: ndiag_str})
+
+        x_col = self.x_col()
+        hue_col = self.hue_col()
+        df_enriched = self._enrich_df(
+            df_filled, pretty_x_col=x_col, pretty_hue_col=hue_col
+        )
+
+        # Get unique training datasets for palette
+        train_datasets = df_enriched[hue_col].unique()
+
+        try:
+            sns.boxenplot(
+                data=df_enriched,
+                x=osa_col,
+                y=wake_col,
+                hue=hue_col,
+                ax=ax,
+                order=[ndiag_str, "Mild", "Moderate", "Severe"],
+                **self._get_boxen_kws(train_datasets)
+            )
+            ax.set_ylabel("Wake Accuracy", fontweight="bold")
+            ax.set_xlabel("OSA Status", fontweight="bold")
+            ax.set_ylim(0, 1.05)
+            ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5)
+            self.adjust_legend(ax, legend)
+            plotting.make_plot_pretty(ax)
+
+        except Exception as e:
+            print(f"Could not create diagnosis plot: {e}")
+            self._add_summary_stats(df, ax)
+
+    def _add_wake_accuracy_subplot(self, df: pd.DataFrame, ax: plt.Axes,
+                                   legend: bool = False) -> bool:
+        """Add wake accuracy plot to existing axes."""
+        y_col = (
+            "wake_accuracy_train_threshold"
+            if "wake_accuracy_train_threshold" in df.columns
+            else "class_0_accuracy"
+        )
+        if y_col not in df.columns:
+            return False
+        # Create plot
+        x_col = self.x_col()
+        hue_col = self.hue_col()
+        df_enriched = self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col)
+        train_datasets = df_enriched[hue_col].unique()
+        sns.boxenplot(
+            data=df_enriched,
+            x=x_col,
+            y=y_col,
+            hue=hue_col,
+            ax=ax,
+            **self._get_boxen_kws(train_datasets),
+        )
+        ax.set_ylabel("Wake Accuracy", fontweight="bold")
+        ax.set_xlabel("Test Subject Data Set")
+        ax.set_ylim(0, 1.05)
+        ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5)
+        self.adjust_legend(ax, legend)
+        plotting.make_plot_pretty(ax)
+        return True
+    
+    def _add_sleep_accuracy_subplot(self, df: pd.DataFrame, ax: plt.Axes,
+                                    legend: bool = True) -> bool:
+        """Add sleep accuracy plot to existing axes."""
+        y_col = (
+            "sleep_accuracy_train_threshold"
+            if "sleep_accuracy_train_threshold" in df.columns
+            else "class_1_accuracy"
+        )
+        if y_col not in df.columns:
+            return False
+
+        # Create plot
+        x_col = self.x_col()
+        hue_col = self.hue_col()
+        df_enriched = self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col)
+        train_datasets = df_enriched[hue_col].unique()
+        sns.boxenplot(
+            data=df_enriched,
+            x=x_col,
+            y=y_col,
+            hue=hue_col,
+            ax=ax,
+            **self._get_boxen_kws(train_datasets),
+        )
+        ax.set_ylabel("Sleep Accuracy", fontweight="bold")
+        ax.set_xlabel(x_col)
+        ax.set_ylim(0, 1.05)
+        ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5)
+        plotting.make_plot_pretty(ax)
+        self.adjust_legend(ax, legend)
+        return True
+
+    def _add_tradeoff_subplot(self, df: pd.DataFrame, ax: plt.Axes):
+        """Add sleep/wake tradeoff plot to existing axes."""
+        wake_col = (
+            "wake_accuracy_train_threshold"
+            if "wake_accuracy_train_threshold" in df.columns
+            else "class_0_accuracy"
+        )
+        sleep_col = (
+            "sleep_accuracy_train_threshold"
+            if "sleep_accuracy_train_threshold" in df.columns
+            else "class_1_accuracy"
+        )
+
+        if wake_col not in df.columns or sleep_col not in df.columns:
+            return
+
+        dataset_col = "test_dataset" if "test_dataset" in df.columns else "dataset"
+
+        for dataset_name in df[dataset_col].unique():
+            subset = df[df[dataset_col] == dataset_name]
+            color = self.palette.get(dataset_name, "#333333")
+            ax.scatter(
+                subset[wake_col],
+                subset[sleep_col],
+                alpha=0.6,
+                s=40,
+                color=color,
+                label=dataset_name,
+                edgecolors="white",
+                linewidth=0.5,
+            )
+
+        ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.3)
+        ax.axvline(x=0.95, color="gray", linestyle="--", alpha=0.3)
+        ax.plot([0, 1], [0, 1], "k--", alpha=0.2)
+        ax.set_xlabel("Wake Accuracy", fontweight="bold")
+        ax.set_ylabel("Sleep Accuracy", fontweight="bold")
+        ax.set_xlim(0, 1.05)
+        ax.set_ylim(0, 1.05)
+        ax.legend(loc="lower right", fontsize=8)
+        ax.set_aspect("equal")
+        plotting.make_plot_pretty(ax)
+
+    def _add_summary_stats(self, df: pd.DataFrame, ax: plt.Axes):
+        """Add summary statistics table to existing axes."""
+        ax.axis("off")
+
+        # Compute summary statistics
+        wake_col = (
+            "wake_accuracy_train_threshold"
+            if "wake_accuracy_train_threshold" in df.columns
+            else "class_0_accuracy"
+        )
+        sleep_col = (
+            "sleep_accuracy_train_threshold"
+            if "sleep_accuracy_train_threshold" in df.columns
+            else "class_1_accuracy"
+        )
+
+        stats_text = f"Summary Statistics (n={len(df)})\n\n"
+
+        if wake_col in df.columns:
+            stats_text += f"Wake Accuracy:\n"
+            stats_text += (
+                f"  Mean: {df[wake_col].mean():.3f} ± {df[wake_col].std():.3f}\n"
+            )
+            stats_text += f"  Median: {df[wake_col].median():.3f}\n"
+            stats_text += f"  Min: {df[wake_col].min():.3f}\n"
+            stats_text += f"  Max: {df[wake_col].max():.3f}\n\n"
+
+        if sleep_col in df.columns:
+            stats_text += f"Sleep Accuracy:\n"
+            stats_text += (
+                f"  Mean: {df[sleep_col].mean():.3f} ± {df[sleep_col].std():.3f}\n"
+            )
+            stats_text += f"  Median: {df[sleep_col].median():.3f}\n"
+            stats_text += f"  Min: {df[sleep_col].min():.3f}\n"
+            stats_text += f"  Max: {df[sleep_col].max():.3f}\n"
+
+        ax.text(
+            0.1,
+            0.9,
+            stats_text,
+            transform=ax.transAxes,
+            fontfamily="monospace",
+            fontsize=9,
+            verticalalignment="top",
+        )
+    
+    def create_tri_plot_histograms(self,
+                            df: pd.DataFrame,
+                            train_or_test: str = "test"):
+        """Tri plot = histograms of:
+        1) sleep accuracy at test threshold
+        2) wake accuracy at test threshold
+        3) TST error at test threshold
+        """
+        grouped_combos = df.groupby([f"train_dataset",
+                                     f"test_dataset"])
+        counted_combos = grouped_combos.count()
+        n_combos = len(counted_combos)
+        fig, ax = plt.subplots(
+            nrows=n_combos,
+            ncols=3,
+            figsize=(n_combos * 10, 10)
+        )
+
+        for i, (combo, group) in enumerate(grouped_combos):
+            train_set, test_set = combo
+            # sleep accuracy
+            sns.histplot(
+                data=group,
+                x=f"sleep_accuracy_{train_or_test}_threshold",
+                ax=ax[i, 0],
+                color=self.palette.get(test_set, "#333333"),
+            )
+            ax[i, 0].set_title(
+                f"Sleep Accuracy - Train: {train_set} | Test: {test_set}"
+            )
+            ax[i, 0].set_xlim(0, 1)
+
+            # wake accuracy
+            sns.histplot(
+                data=group,
+                x=f"wake_accuracy_{train_or_test}_threshold",
+                ax=ax[i, 1],
+                color=self.palette.get(test_set, "#333333"),
+            )
+            ax[i, 1].set_title(
+                f"Wake Accuracy - Train: {train_set} | Test: {test_set}"
+            )
+            ax[i, 1].set_xlim(0, 1)
+
+            # TST error
+            sns.histplot(
+                data=group,
+                x=f"tst_error",
+                ax=ax[i, 2],
+                color=self.palette.get(test_set, "#333333"),
+            )
+            ax[i, 2].set_title(
+                f"TST Error (minutes) - Train: {train_set} | Test: {test_set}"
+            )
+        fig.tight_layout()
+        fig.savefig(
+            self.fig_dir / f"tri_plot_histograms_{train_or_test}.png",
+            dpi=250,
+            bbox_inches="tight"
+        )
+        plt.close(fig)
+
+
+    def _plot_spectrogram_and_predictions(
+        self,
+        test_x,
+        test_y,
+        out_bin,
+        sleep_proba,
+        threshold,
+        out_proba,
+        test_set,
+        test_sub_ids,
+        test_id,
+        output_dir,
+        num_classes,
+    ):
+        # make debug plot
+        nrows = 3 if num_classes == 2 else 4
+        fig, ax = plt.subplots(nrows=nrows, figsize=(20, 5), sharex=True)
+        test_x_plot = np.max(test_x, axis=-1)
+        ax[0].imshow(
+            test_x_plot.T,
+            aspect="auto",
+            origin="lower",
+            interpolation="none",
+            resample=False,
+        )
+        ax[0].set_title(f"Spectrogram for {test_set[0]} {test_sub_ids[0]}")
+        ax[1].plot(test_y)
+        ax[1].plot(out_bin)
+        ax[2].plot(sleep_proba, color="blue")
+        # ax[2].set_ylim(0, 1)
+        ax[2].fill_between(
+            np.arange(len(sleep_proba)),
+            sleep_proba,
+            1,
+            where=(sleep_proba >= threshold),
+            color="blue",
+            alpha=0.3,
+            label="predicted sleep",
+            ec="black",
+        )
+        ax[2].fill_between(
+            np.arange(len(sleep_proba)),
+            0,
+            sleep_proba,
+            where=(sleep_proba < threshold),
+            color="yellow",
+            label="predicted wake",
+            ec="orange",
+        )
+        ax[1].set_title(f"PSG for {test_set[0]} {test_sub_ids[0]}")
+        ax[2].set_title(
+            f"Probabilities predicted for {test_set[0]} {test_sub_ids[0]}"
+        )
+        if nrows == 4:
+            # plot class probabilities
+            classes = (
+                ["wake", "nrem", "rem"]
+                if num_classes == 3
+                else ["wake", "nrem_light", "nrem_deep", "rem"]
+            )
+            for cls in range(num_classes):
+                fill_low = 0 if cls == 0 else np.sum(out_proba[0][:, :cls], axis=-1)
+                fill_high = fill_low + out_proba[0][:, cls]
+                ax[3].fill_between(
+                    np.arange(len(sleep_proba)),
+                    fill_low,
+                    fill_high,
+                    color=plt.cm.viridis(cls / num_classes),
+                    alpha=0.3,
+                    label=f"predicted {classes[cls]}",
+                    ec="black",
+                )
+            ax[3].legend(loc="upper right")
+            ax[3].set_title(
+                f"Class probabilities predicted for {test_set[0]} {test_sub_ids[0]}"
+            )
+        save_path = output_dir / f"{test_id}_predictions.png"
+        fig.tight_layout()
+        fig.savefig(save_path, dpi=300)
+        plt.close(fig)
+
+    def debug_plot(
+        self,
+        subject_id: str,
+        dataset_name: str,
+        num_classes: int,
+        class_info: Dict[int, str],
+        y_true_subj: np.ndarray,
+        y_pred_proba_subj: np.ndarray,
+        test_x: np.ndarray,
+        test_x_idx: int,
+        test_threshold: float,
+        unique_key_suffix: str,
+        output_dir: Path,
+        row_data: Dict[str, float],
+        wake_class: int = 0,
+    ):
+        """Generate and save debug plots for a single subject."""
+
+        # ax 0 : predicted sleep probability
+        # ax 1 : predicted sleep wake using test threshold, plotted as boxes of different heights and colors
+        #    - sleep is blue box height 1, spanning x-axis indices where predicted label is sleep
+        #    - wake is orange box height 1.2, spanning x-axis indices where predicted label is wake
+        # ax 2 : true sleep/wake, plotted as boxes of different heights and colors
+        #    - sleep is blue box height 1, spanning x-axis indices where true label is sleep
+        #    - wake is orange box height 1.2, spanning x-axis indices where true label is wake
+        # ax 3: stack plot of predicted class probabilities over time, plotted using .fill_between.
+        #    - each class has a different color
+        #    - wake on top, REM, then NREM/light, then deep on bottom (if applicable)
+        #    - if 2 classes, only wake and sleep, but still use .fill_between.
+        # ax 4: true class labels, plotted as boxes of different heights as above.
+        #    - if 2 classes, this ends up being a duplicate of ax 2, but that's okay.
+        #    - consistent coloring with the stack plot above.
+        #    - if 4 classes:
+        #    --- REM is a box of height 0.33, NREM light is 0.66, deep is 1.0, wake is 1.2
+        #    - if 3 classes:
+        #    --- REM is a box of height 0.5, NREM is 1.0, wake is 1.2
+        # ax 5 and onward: individual feature line plots, indexing test_x[i, :, f]
+        def plot_sort_index(class_name):
+            sort_order_map = {
+                "wake": 5,
+                "sleep": 1,
+                "nrem": 1,
+                "light": 1,
+                "deep": 2,
+                "rem": 4,
+            }
+            return sort_order_map.get(class_name.lower(), 99)
+
+        def class_color(class_name: str):
+            color_map = {
+                "wake": "orange",  # Wake
+                "sleep": "blue",  # Sleep / NREM / Light
+                "nrem": "blue",  # NREM
+                "deep": "blue",  # Deep
+                "light": "lightblue",  # Light
+                "rem": "purple",  # REM
+            }
+            return color_map.get(class_name.lower(), "gray")
+
+        def class_box_height(idx, classes_in_plot: int = num_classes):
+            # Wake, (Sleep/NREM/Light)
+            height_map = {0: 1.2, 1: 1.0}
+            if classes_in_plot == 4:
+                # Deep, REM
+                height_map |= {2: 0.66, 3: 0.33}
+            elif classes_in_plot == 3:
+                # REM
+                height_map |= {2: 0.5}
+            return height_map.get(idx, 1.0)
+
+        time_indices = np.arange(len(y_true_subj))
+        sleep_proba = 1 - y_pred_proba_subj[..., wake_class]
+        pred_labels = (sleep_proba >= test_threshold).astype(int)
+        sleep_class = 1 - wake_class
+        true_labels = np.where(
+            y_true_subj == sleep_class, 1, y_true_subj
+        )  # binary for plotting
+        n_features = test_x.shape[-1]
+        n_rows = 5 + n_features
+        spectrogram_plot = False
+        if n_rows > 10:
+            spectrogram_plot = True
+            n_rows = 5 + 1  # + 1 for .imshow
+
+        fig, axes = plt.subplots(n_rows, 1, figsize=(15, 3 * n_rows), sharex=True)
+        # Ax 0: predicted sleep probability
+        axes[0].plot(time_indices, sleep_proba, label="Predicted Sleep Probability")
+        axes[0].axhline(
+            y=test_threshold,
+            color="r",
+            linestyle="--",
+            label=f"{100 * row_data['wake_accuracy_test_threshold']:.2f}% wake acc @ test threshold",
+        )
+        axes[0].set_ylabel("Sleep Probability")
+        axes[0].legend()
+
+        # Ax 1: predicted sleep/wake boxes
+        for label_value, label_text in [(1, "Sleep"), (0, "Wake")]:
+            color = class_color(label_text)
+            height = class_box_height(label_value, 2)
+            indices = np.where(pred_labels == label_value)[0]
+            if len(indices) > 0:
+                # Find gaps to split into contiguous blocks
+                gaps = np.where(np.diff(indices) > 1)[0]
+                blocks = np.split(indices, gaps + 1)
+
+                # Plot each contiguous block
+                for block_idx, block in enumerate(blocks):
+                    # Only add label for first block to avoid duplicates
+                    label = label_text if block_idx == 0 else None
+                    axes[1].axvspan(
+                        xmin=time_indices[block[0]],
+                        xmax=time_indices[block[-1]],
+                        ymin=0,
+                        ymax=height
+                        / 1.5,  # Normalize to ~0.8 for wake, ~0.67 for sleep
+                        color=color,
+                        label=label,
+                        alpha=0.7,
+                    )
+        axes[1].set_ylim(0, 1.5)
+        axes[1].set_ylabel("Predicted Sleep/Wake")
+        axes[1].legend()
+
+        # Ax 2: true sleep/wake boxes
+        for label_value, label_text in [(1, "Sleep"), (0, "Wake")]:
+            color = class_color(label_text)
+            height = class_box_height(label_value, 2)
+            indices = np.where(true_labels == label_value)[0]
+            if len(indices) > 0:
+                gaps = np.where(np.diff(indices) > 1)[0]
+                blocks = np.split(indices, gaps + 1)
+
+                for block_idx, block in enumerate(blocks):
+                    label = label_text if block_idx == 0 else None
+                    axes[2].axvspan(
+                        xmin=time_indices[block[0]],
+                        xmax=time_indices[block[-1]],
+                        ymin=0,
+                        ymax=height / 1.5,
+                        color=color,
+                        label=label,
+                        alpha=0.7,
+                    )
+        axes[2].set_ylim(0, 1.5)
+        axes[2].set_ylabel("True Sleep/Wake")
+        axes[2].legend()
+
+        # Ax 3: stack plot of predicted class probabilities
+        class_probs = []
+        class_labels = []
+        indexed_items = list(
+            map(
+                lambda item: (plot_sort_index(item[1]), item[0], item[1]),
+                class_info.items(),
+            )
+        )
+        indexed_items.sort()
+        for sort_key, class_idx, class_name in indexed_items:
+            class_probs.append(y_pred_proba_subj[..., class_idx])
+            class_labels.append(class_name)
+
+        class_probs = np.array(class_probs)
+        cumul_proba = np.zeros_like(class_probs[0])
+        for j in range(len(class_labels)):
+            this_label = class_labels[j]
+            this_probs = class_probs[j]
+            axes[3].fill_between(
+                time_indices,
+                cumul_proba,
+                cumul_proba + this_probs,
+                label=this_label,
+                color=class_color(this_label),
+                alpha=0.7,
+            )
+            cumul_proba += this_probs
+        axes[3].set_ylabel("Predicted Class Probabilities")
+        axes[3].legend(loc="upper left")
+
+        # Ax 4: true class labels boxes
+        # Track which classes we've added to legend
+        legend_added = set()
+
+        for sort_idx, class_idx, class_name in indexed_items:
+            indices = np.where(y_true_subj == class_idx)[0]
+
+            height = class_box_height(class_idx, num_classes)
+            color = class_color(class_name)
+
+            if len(indices) > 0:
+                gaps = np.where(np.diff(indices) > 1)[0]
+                blocks = np.split(indices, gaps + 1)
+
+                for block in blocks:
+                    # Only add label once per class
+                    label = class_name if class_name not in legend_added else None
+                    if label:
+                        legend_added.add(class_name)
+
+                    axes[4].axvspan(
+                        xmin=time_indices[block[0]],
+                        xmax=time_indices[block[-1]],
+                        ymin=0,
+                        ymax=height / 1.5,  # Normalize heights
+                        color=color,
+                        label=label,
+                        alpha=0.7,
+                    )
+
+        axes[4].set_ylim(0, 1.5)
+        axes[4].set_ylabel("True Class Labels")
+        axes[4].legend(loc="upper left")
+
+        # Ax 5 and onward: individual feature line plots
+        # could have different time scale for inputs and outputs (15 second inputs, 30 second outputs)
+        features_times = np.linspace(0, time_indices[-1], test_x.shape[1])
+        feature_names = [
+            "Frequency Sum",
+            "Heart Rate",
+            "HR STD",
+            "Breathing Rate",
+            "BR STD",
+        ]
+        feature_colors = ["black", "red", "blue", "orange", "purple"]
+        if not spectrogram_plot:
+            for f in range(n_features):
+                feature_name = (
+                    feature_names[f] if f < len(feature_names) else f"Feature {f}"
+                )
+                axes[5 + f].plot(
+                    features_times,
+                    test_x[test_x_idx, :, f],
+                    color=feature_colors[f],
+                    label=feature_name,
+                )
+                axes[5 + f].set_ylabel(feature_name)
+                axes[5 + f].legend(loc="upper left")
+        else:
+            denormalized_spec = test_x[test_x_idx].T.copy() 
+            # >= 0
+            denormalized_spec -= denormalized_spec.min()
+            denormalized_spec /= denormalized_spec.max()
+            # >= 1e-7
+            denormalized_spec += 1e-8
+            axes[5].imshow(
+                10 * np.log10(10 * denormalized_spec[:, ::2]),
+                aspect="auto",
+                origin="lower",
+                extent=[
+                    features_times[0],
+                    features_times[-1],
+                    0, 1
+                ]
+            )
+
+
+        axes[-1].set_xlim(0, features_times[-1])
+        axes[-1].set_xlabel("Time Index")
+        plt.suptitle(f"Debug Plots for Subject {subject_id} from {dataset_name}")
+        plt.tight_layout(rect=[0, 0.03, 1, 0.95])
+        debug_plot_path = (
+            output_dir
+            / "live_figures"
+            / f"{unique_key_suffix}_debug_plot_{subject_id}.png"
+        )
+        fig.savefig(debug_plot_path, dpi=250)
+        print(f"Saved debug plot to {debug_plot_path}")
+        plt.close(fig)
+
+
+def load_results_from_dirs(
+    result_dirs: List[Path],
+) -> Tuple[pd.DataFrame, Optional[roca.ROCResultCollection]]:
+    """Load CV results and ROC curves from multiple directories.
+
+    Args:
+        result_dirs: List of directories containing CV results
+
+    Returns:
+        Tuple of (concatenated DataFrame, concatenated ROC collection)
+    """
+    df_list = []
+    roc_list = []
+
+    for result_dir in result_dirs:
+        # Try to load CSV
+        csv_path = result_dir / "cv_results.csv"
+        if csv_path.exists():
+            try:
+                df = pd.read_csv(csv_path)
+                df_list.append(df)
+                print(f"Loaded {len(df)} results from {csv_path}")
+            except Exception as e:
+                print(f"Error loading CSV from {csv_path}: {e}")
+        else:
+            print(f"CSV not found: {csv_path}")
+
+        # Try to load ROC curves
+        roc_path = result_dir / "roc_curves.npz"
+        if roc_path.exists():
+            try:
+                roc_collection = roca.ROCResultCollection.from_npz(roc_path)
+                roc_list.extend(roc_collection.roc_list)
+                print(
+                    f"Loaded {len(roc_collection.roc_list)} ROC curves from {roc_path}"
+                )
+            except Exception as e:
+                print(f"Error loading ROC curves from {roc_path}: {e}")
+        else:
+            print(f"ROC curves not found: {roc_path}")
+
+    # Concatenate results
+    df_concat = pd.concat(df_list, ignore_index=True) if df_list else pd.DataFrame()
+    roc_concat = roca.ROCResultCollection(roc_list=roc_list) if roc_list else None
+
+    print(
+        f"\nTotal results loaded: {len(df_concat)} CV results, "
+        f"{len(roc_list) if roc_list else 0} ROC curves"
+    )
+
+    return df_concat, roc_concat
+
+
+def parse_args():
+    """Parse command-line arguments."""
+    parser = argparse.ArgumentParser(
+        description="Generate live plots from cross-validation results"
+    )
+    parser.add_argument(
+        "-o",
+        "--output-dir",
+        type=Path,
+        required=True,
+        help="Output directory for plots",
+    )
+    parser.add_argument(
+        "-d",
+        "--result-dirs",
+        type=Path,
+        action="append",
+        required=True,
+        help="Directory containing CV results (can be specified multiple times)",
+    )
+    parser.add_argument(
+        "--diagnosis-csv",
+        type=Path,
+        help="Path to clinical diagnosis CSV file",
+    )
+    parser.add_argument(
+        "--palette",
+        type=str,
+        help="JSON file with custom color palette",
+    )
+    parser.add_argument(
+        "--pretty-names",
+        type=str,
+        help="JSON file with dataset pretty names mapping",
+    )
+    parser.add_argument(
+        "--title-tag",
+        type=str,
+        help="Optional title tag for plots",
+    )
+    parser.add_argument("--triplot", "-3", action="store_true",
+                        help="Generate tri plot figures for each train/test combo")
+
+    return parser.parse_args()
+
+
+def main():
+    """Main entry point for command-line execution."""
+    args = parse_args()
+
+    # Create output directory
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Load optional configuration files
+    palette = None
+    if args.palette:
+        import json
+
+        with open(args.palette) as f:
+            palette = json.load(f)
+
+    pretty_names = None
+    if args.pretty_names:
+        import json
+
+        with open(args.pretty_names) as f:
+            pretty_names = json.load(f)
+
+    # Load results from all directories
+    print(f"Loading results from {len(args.result_dirs)} directories...")
+    df_concat, roc_concat = load_results_from_dirs(args.result_dirs)
+
+    if len(df_concat) == 0:
+        print("No results loaded. Exiting.")
+        sys.exit(1)
+
+    # Create plotter and generate figures
+    plotter = LiveCVPlotter(
+        output_dir=args.output_dir,
+        palette=palette,
+        pretty_set_names=pretty_names,
+        diagnosis_csv=args.diagnosis_csv,
+        title_tag=args.title_tag,
+    )
+
+    plotter.create_summary_figure(df_concat, roc_concat)
+    if args.triplot:
+        plotter.create_tri_plot_histograms(df_concat)
+    print(f"\nFigures saved to {plotter.fig_dir}")
+
+
+if __name__ == "__main__":
+    main()

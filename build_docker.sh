@@ -2,10 +2,10 @@
 
 set -e
 
-USE_CACHE=${USE_CACHE:-false}
+NO_CACHE=${NO_CACHE:-false}
 
-# add --no-cache if USE_CACHE is false
-if [ "$USE_CACHE" = false ] ; then
+# add --no-cache if NO_CACHE is false
+if [ "$NO_CACHE" = true ] ; then
     echo "Building without cache..."
     CACHE_ARG="--no-cache"
 else

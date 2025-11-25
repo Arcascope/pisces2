@@ -1,4 +1,15 @@
 import logging
+from typing import List
+
+SET_NAMES_PRETTY = {
+    "walch_et_al": "Healthy",
+    "hf_cleaned": "Clinical",
+    "dreamt": "DREAMT",
+    "hybrid_motion": "Hybrid",
+    "chop": "CHOP",
+}
+
+DEFAULT_FEATURES = "frequency_sum,heart_rate"
 
 LOG_LEVEL = logging.INFO
 TIMESTAMP_COL = "TIMESTAMP"  # The name of the timestamp column in the data files
@@ -87,7 +98,31 @@ PSG_MAPPING_WNR = {
     4: 1,  # N4 => Non-rem
     5: 2,  # REM
 }
+
+PSG_MAPPING_WS = {
+    PSG_MASK: PSG_MASK,
+    0: 0,  # Wake
+    1: 1,  # Sleep
+    2: 1,  # Sleep
+    3: 1,  # Sleep
+    4: 1,  # Sleep
+    5: 1,  # Sleep
+}
 SLEEP_CLASS_LABEL = 1  # The class label for sleep in the dataset
 WAKE_CLASS_LABEL = 0  # The class label for wake in the dataset
 
 MINUTES_TO_SECONDS = 60
+
+WAKE_TO_SLEEP_PENALTY = 5.0  # Penalty for misclassifying wake as sleep
+
+
+def get_class_names(n_classes: int) -> List[str]:
+    """Get class names based on number of classes."""
+    if n_classes == 2:
+        return ["Wake", "Sleep"]
+    elif n_classes == 3:
+        return ["Wake", "Non-REM", "REM"]
+    elif n_classes == 4:
+        return ["Wake", "Light", "Deep", "REM"]
+    else:
+        raise ValueError(f"Unsupported number of classes: {n_classes}")
