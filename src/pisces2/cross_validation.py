@@ -11,10 +11,8 @@ import pisces2.constants as constants
 
 
 def lr_adjust_and_early_stopping_callbacks(
-    checkpoint_path: Path, monitor_metric: str = "loss", metric_mode: str = "min"
+    checkpoint_path: Path, monitor_metric: str = "val_loss", metric_mode: str = "min"
 ) -> List[keras.callbacks.Callback]:
-    monitor_metric = "loss"
-    metric_mode = "min"
     callbacks = [
         keras.callbacks.EarlyStopping(
             monitor=monitor_metric,

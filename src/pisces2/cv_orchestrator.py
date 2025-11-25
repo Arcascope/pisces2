@@ -23,7 +23,7 @@ from pisces2.cross_validation import (
     # leave_k_out_with_scorer,
     lr_adjust_and_early_stopping_callbacks,
 )
-from pisces2.models import CVModel
+from pisces2.models import CVModel, get_model_factory_from_config
 from pisces2.model_io import ModelIOBundle
 from pisces2.data_sets import DataSetObject, psg_map, psg_to_sleep_wake
 from pisces2.masked_metrics import MaskedMetrics
@@ -64,7 +64,7 @@ class CVOrchestrator:
             data_sets: List of DataSetObject instances
             ignore_ids: Optional dict mapping dataset names to subject IDs to ignore
         """
-        self.model_factory = model_config.make_model
+        self.model_factory = get_model_factory_from_config(model_config)
         self.model_config = model_config
         self.cv_config = cv_config
         self.training_config = training_config
