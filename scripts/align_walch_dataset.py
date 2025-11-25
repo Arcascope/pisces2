@@ -1,4 +1,4 @@
-# TODO: refactor to use new pisces2 functions
+# TODO: Delete this script after refactoring align_dreamt_dataset.py to use pisces2 functions
 import os
 import numpy as np
 import pandas as pd
