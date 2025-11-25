@@ -35,7 +35,7 @@ def plot_spec(ax, data, title):
 
 class MatrixKLExpansionLogSpace:
     """
-    Simulates deviations using KL Expansion, but intended for Log-Space.
+    Simulates deviations using Karhunen–Loève Expansion, but intended for Log-Space.
     Includes AR(1) temporal correlation to fix the 'constant banding' issue.
     """
 
