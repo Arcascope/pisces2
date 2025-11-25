@@ -11,12 +11,19 @@ SET_NAMES_PRETTY = {
 
 DEFAULT_FEATURES = "frequency_sum,heart_rate"
 
-LOG_LEVEL = logging.INFO
+# Column names
 TIMESTAMP_COL = "TIMESTAMP"  # The name of the timestamp column in the data files
 X_COL = "ACC_X"  # The name of the X-axis accelerometer column
 Y_COL = "ACC_Y"  # The name of the Y-axis accelerometer column
 Z_COL = "ACC_Z"  # The name of the Z-axis accelerometer column
 DELTA_T_COL = "DELTA_T"  # The name of the delta time column in the data files
+TST_ERROR_COL = "tst_error"
+TRUE_SLEEP_COL = "true_sleep_minutes"
+PRED_SLEEP_COL = "pred_sleep_minutes"
+TRUE_WAKE_COL = "true_wake_minutes"
+PRED_WAKE_COL = "pred_wake_minutes"
+
+LOG_LEVEL = logging.INFO
 MAX_INPUT_LEN = 2048
 WALCH_ACC_G_FACTOR = 1.0
 DREAMT_ACC_G_FACTOR = (

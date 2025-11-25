@@ -5,16 +5,14 @@ import numpy as np
 import tensorflow as tf
 
 from sklearn.metrics import balanced_accuracy_score, cohen_kappa_score
+from pisces2.constants import (
+    PRED_SLEEP_COL,
+    TRUE_SLEEP_COL,
+    PRED_WAKE_COL,
+    TRUE_WAKE_COL,
+    TST_ERROR_COL,
+)
 
-
-TST_ERROR_COL = "tst_error"
-TRUE_SLEEP_COL = "true_sleep_minutes"
-PRED_SLEEP_COL = "pred_sleep_minutes"
-TRUE_WAKE_COL = "true_wake_minutes"
-PRED_WAKE_COL = "pred_wake_minutes"
-
-TST_ERROR_COL = "tst_error"
-TRUE_SLEEP_COL = "true_sleep_minutes"
 
 
 class ThresholdFinder:
