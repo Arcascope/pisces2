@@ -385,8 +385,8 @@ class LiveCVPlotter:
             self._add_sleep_accuracy_subplot(df, ax2)
 
         except Exception as e:
-            print(f"Could not create boxenplot: {e}")
-
+            print(f"Error while making boxen: {e}")
+        
         # Bottom left: diagnosis subplot or summary stats
         ax3 = fig.add_subplot(gs[1, 0])
         if self.diagnosis_df is not None:
@@ -437,6 +437,16 @@ class LiveCVPlotter:
                 title=title,
                 loc="lower center",
             )
+        
+    def create_stages_accuracy(self, df: pd.DataFrame):
+        accuracy_cols = [c for c in df.columns if "accuracy" in c]
+        if not accuracy_cols:
+            raise ValueError("No columns of the data frame contain 'accuracy'.")
+        fig, ax = plt.subplots(ncols=len(accuracy_cols), figsize=(20, 10))
+        for i, c in enumerate(accuracy_cols):
+            sns.histplot(df, x=c, ax=ax[i], legend=True)
+        fig.savefig(self.fig_dir / "stages_histograms.png", dpi=250, bbox_inches="tight")
+        plt.close(fig)
 
     def _get_boxen_kws(self, all_sets: List[str]):
         palette_used = {ds: self.palette.get(ds, "#333333") for ds in all_sets}

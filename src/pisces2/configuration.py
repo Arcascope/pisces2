@@ -39,6 +39,25 @@ class ModelConfig:
     x_length: int
     y_length: int
 
+    def to_dict(self) -> dict:
+        """Convert to dictionary."""
+        return asdict(self)
+
+    def to_json(self, filepath: str | Path):
+        """Serialize to JSON file.
+
+        Args:
+            filepath: Path to save JSON file
+        """
+        filepath = Path(filepath)
+        with open(filepath, "w") as f:
+            json.dump(self.to_dict(), f, indent=2)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ModelConfig":
+        """Create ModelConfig from dictionary."""
+        return cls(**data)
+
 @dataclass
 class TwoPathModelConfig(ModelConfig):
     """Configuration for Two Path model architecture and hyperparameters.
