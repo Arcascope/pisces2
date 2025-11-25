@@ -23,6 +23,7 @@ import pisces2.roc_analysis as roca
 import pisces2.plotting as plotting
 from pisces2.stats import quick_ci95
 
+
 class LiveCVPlotter:
     """Create and update plots during CV experiments.
 
@@ -151,7 +152,7 @@ class LiveCVPlotter:
     def _enrich_df(self, df: pd.DataFrame, pretty_x_col: str, pretty_hue_col: str):
         df_copy = df.copy()
         x_col = "test_dataset" if "test_dataset" in df.columns else "dataset"
-        hue_col = "train_dataset" if "train_dataset" in df.columns else None
+        hue_col = "val_dataset" if "train_dataset" in df.columns else None
         df_copy[pretty_x_col] = df_copy[x_col].apply(self.get_pretty_set_name)
         df_copy[pretty_hue_col] = df_copy[hue_col].apply(self.get_pretty_set_name)
         return df_copy
@@ -161,13 +162,13 @@ class LiveCVPlotter:
         fig, ax = plt.subplots(figsize=(8, 8))
 
         wake_col = (
-            "wake_accuracy_train_threshold"
-            if "wake_accuracy_train_threshold" in df.columns
+            "wake_accuracy_val_threshold"
+            if "wake_accuracy_val_threshold" in df.columns
             else "class_0_accuracy"
         )
         sleep_col = (
-            "sleep_accuracy_train_threshold"
-            if "sleep_accuracy_train_threshold" in df.columns
+            "sleep_accuracy_val_threshold"
+            if "sleep_accuracy_val_threshold" in df.columns
             else "class_1_accuracy"
         )
 
@@ -393,7 +394,6 @@ class LiveCVPlotter:
         else:
             self._add_summary_stats(df, ax3)
 
-
         # Bottom right: ROC or sleep-wake trade off.
         ax4 = fig.add_subplot(gs[1, 1])
         if roc_curves is not None:
@@ -414,14 +414,14 @@ class LiveCVPlotter:
 
         fig.savefig(self.fig_dir / "cv_summary.png", dpi=250, bbox_inches="tight")
         plt.close(fig)
+
     def x_col(self) -> str:
         return "Test Subject Data Set"
-    
+
     def hue_col(self) -> str:
         return "Training Data Set"
-    
-    def adjust_legend(self, ax: plt.Axes, legend: bool,
-                      title: str | None = None):
+
+    def adjust_legend(self, ax: plt.Axes, legend: bool, title: str | None = None):
         if not legend:
             if (ax_legend := ax.get_legend()) is not None:
                 ax_legend.remove()
@@ -438,17 +438,18 @@ class LiveCVPlotter:
                 loc="lower center",
             )
 
-    
     def _get_boxen_kws(self, all_sets: List[str]):
         palette_used = {ds: self.palette.get(ds, "#333333") for ds in all_sets}
         return {
             "palette": palette_used,
-            "hue_order": sorted(palette_used.keys(),
-                                key=lambda x: plotting.set_order_mapper(x)),
+            "hue_order": sorted(
+                palette_used.keys(), key=lambda x: plotting.set_order_mapper(x)
+            ),
         }
 
-    def _add_diagnosis_subplot(self, df: pd.DataFrame, ax: plt.Axes,
-                               legend: bool = False):
+    def _add_diagnosis_subplot(
+        self, df: pd.DataFrame, ax: plt.Axes, legend: bool = False
+    ):
         """Add diagnosis-stratified performance plot to existing axes."""
         if self.diagnosis_df is None:
             ax.text(0.5, 0.5, "No diagnosis data available")
@@ -470,8 +471,8 @@ class LiveCVPlotter:
             )
 
         wake_col = (
-            "wake_accuracy_train_threshold"
-            if "wake_accuracy_train_threshold" in df.columns
+            "wake_accuracy_val_threshold"
+            if "wake_accuracy_val_threshold" in df.columns
             else "class_0_accuracy"
         )
 
@@ -489,7 +490,7 @@ class LiveCVPlotter:
         )
 
         # Get unique training datasets for palette
-        train_datasets = df_enriched[hue_col].unique()
+        val_datasets = df_enriched[hue_col].unique()
 
         try:
             sns.boxenplot(
@@ -499,7 +500,7 @@ class LiveCVPlotter:
                 hue=hue_col,
                 ax=ax,
                 order=[ndiag_str, "Mild", "Moderate", "Severe"],
-                **self._get_boxen_kws(train_datasets)
+                **self._get_boxen_kws(val_datasets),
             )
             ax.set_ylabel("Wake Accuracy", fontweight="bold")
             ax.set_xlabel("OSA Status", fontweight="bold")
@@ -512,12 +513,13 @@ class LiveCVPlotter:
             print(f"Could not create diagnosis plot: {e}")
             self._add_summary_stats(df, ax)
 
-    def _add_wake_accuracy_subplot(self, df: pd.DataFrame, ax: plt.Axes,
-                                   legend: bool = False) -> bool:
+    def _add_wake_accuracy_subplot(
+        self, df: pd.DataFrame, ax: plt.Axes, legend: bool = False
+    ) -> bool:
         """Add wake accuracy plot to existing axes."""
         y_col = (
-            "wake_accuracy_train_threshold"
-            if "wake_accuracy_train_threshold" in df.columns
+            "wake_accuracy_val_threshold"
+            if "wake_accuracy_val_threshold" in df.columns
             else "class_0_accuracy"
         )
         if y_col not in df.columns:
@@ -526,14 +528,14 @@ class LiveCVPlotter:
         x_col = self.x_col()
         hue_col = self.hue_col()
         df_enriched = self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col)
-        train_datasets = df_enriched[hue_col].unique()
+        val_datasets = df_enriched[hue_col].unique()
         sns.boxenplot(
             data=df_enriched,
             x=x_col,
             y=y_col,
             hue=hue_col,
             ax=ax,
-            **self._get_boxen_kws(train_datasets),
+            **self._get_boxen_kws(val_datasets),
         )
         ax.set_ylabel("Wake Accuracy", fontweight="bold")
         ax.set_xlabel("Test Subject Data Set")
@@ -542,13 +544,14 @@ class LiveCVPlotter:
         self.adjust_legend(ax, legend)
         plotting.make_plot_pretty(ax)
         return True
-    
-    def _add_sleep_accuracy_subplot(self, df: pd.DataFrame, ax: plt.Axes,
-                                    legend: bool = True) -> bool:
+
+    def _add_sleep_accuracy_subplot(
+        self, df: pd.DataFrame, ax: plt.Axes, legend: bool = True
+    ) -> bool:
         """Add sleep accuracy plot to existing axes."""
         y_col = (
-            "sleep_accuracy_train_threshold"
-            if "sleep_accuracy_train_threshold" in df.columns
+            "sleep_accuracy_val_threshold"
+            if "sleep_accuracy_val_threshold" in df.columns
             else "class_1_accuracy"
         )
         if y_col not in df.columns:
@@ -558,14 +561,14 @@ class LiveCVPlotter:
         x_col = self.x_col()
         hue_col = self.hue_col()
         df_enriched = self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col)
-        train_datasets = df_enriched[hue_col].unique()
+        val_datasets = df_enriched[hue_col].unique()
         sns.boxenplot(
             data=df_enriched,
             x=x_col,
             y=y_col,
             hue=hue_col,
             ax=ax,
-            **self._get_boxen_kws(train_datasets),
+            **self._get_boxen_kws(val_datasets),
         )
         ax.set_ylabel("Sleep Accuracy", fontweight="bold")
         ax.set_xlabel(x_col)
@@ -578,13 +581,13 @@ class LiveCVPlotter:
     def _add_tradeoff_subplot(self, df: pd.DataFrame, ax: plt.Axes):
         """Add sleep/wake tradeoff plot to existing axes."""
         wake_col = (
-            "wake_accuracy_train_threshold"
-            if "wake_accuracy_train_threshold" in df.columns
+            "wake_accuracy_val_threshold"
+            if "wake_accuracy_val_threshold" in df.columns
             else "class_0_accuracy"
         )
         sleep_col = (
-            "sleep_accuracy_train_threshold"
-            if "sleep_accuracy_train_threshold" in df.columns
+            "sleep_accuracy_val_threshold"
+            if "sleep_accuracy_val_threshold" in df.columns
             else "class_1_accuracy"
         )
 
@@ -624,13 +627,13 @@ class LiveCVPlotter:
 
         # Compute summary statistics
         wake_col = (
-            "wake_accuracy_train_threshold"
-            if "wake_accuracy_train_threshold" in df.columns
+            "wake_accuracy_val_threshold"
+            if "wake_accuracy_val_threshold" in df.columns
             else "class_0_accuracy"
         )
         sleep_col = (
-            "sleep_accuracy_train_threshold"
-            if "sleep_accuracy_train_threshold" in df.columns
+            "sleep_accuracy_val_threshold"
+            if "sleep_accuracy_val_threshold" in df.columns
             else "class_1_accuracy"
         )
 
@@ -663,9 +666,8 @@ class LiveCVPlotter:
             fontsize=9,
             verticalalignment="top",
         )
-    
-    def create_tri_plot_histograms(self,
-                            df: pd.DataFrame):
+
+    def create_tri_plot_histograms(self, df: pd.DataFrame):
         """Tri plot = histograms of:
         1) sleep accuracy at train threshold
         2) wake accuracy at train threshold
@@ -677,22 +679,23 @@ class LiveCVPlotter:
             "Clinical": "Clinical",
             "Hybrid": "Hybrid",
         }
-        df["test_dataset"] = df["test_dataset"].apply(lambda s: custom_renaming.get(s, s))
-        df["train_dataset"] = df["train_dataset"].apply(lambda s: custom_renaming.get(s, s))
+        df["test_dataset"] = df["test_dataset"].apply(
+            lambda s: custom_renaming.get(s, s)
+        )
+        df["val_dataset"] = df["val_dataset"].apply(lambda s: custom_renaming.get(s, s))
 
-        grouped_combos = df.groupby([f"train_dataset",
-                                     f"test_dataset"])
+        grouped_combos = df.groupby([f"val_dataset", f"test_dataset"])
         sub_moscaic = []
         threshold_types = ["Train", "Test"]
-        for (key, group) in grouped_combos:
+        for key, group in grouped_combos:
             _, test_set = key
             for tt in threshold_types:
                 row = []
                 for metric in ["sleep", "wake", "tst"]:
                     row.append(f"{key[0]}_{key[1]}_{tt}_{metric}")
-                
+
                 sub_moscaic = [row] + sub_moscaic
-        
+
         n_combos = len(sub_moscaic)
         print(sub_moscaic)
 
@@ -704,7 +707,7 @@ class LiveCVPlotter:
         custom_palette = {
             "Clinical": self.palette.get("Clinical"),
             "Stationary": self.palette.get("Healthy"),
-            "Hybrid": "#1B37B4"
+            "Hybrid": "#1B37B4",
         }
         # +/- "infinity"
         tst_max = -1e5
@@ -715,11 +718,11 @@ class LiveCVPlotter:
             tst_min = min(tst_min, df[f"tst_error_{tt}_threshold".lower()].min())
 
         for i, (combo, group) in enumerate(grouped_combos):
-            train_set, test_set = combo
+            val_set, test_set = combo
 
             # sleep accuracy
             for tt in threshold_types:
-                ax_key = f"{train_set}_{test_set}_{tt}"
+                ax_key = f"{val_set}_{test_set}_{tt}"
                 # palette_str = test_set
                 sleep_acc_plot = f"{ax_key}_sleep"
                 descr_str = f"on {test_set} data, using {tt}ing set threshold"
@@ -729,11 +732,9 @@ class LiveCVPlotter:
                     ax=ax[sleep_acc_plot],
                     color=custom_palette.get(test_set, "#333333"),
                     binwidth=0.05,
-                    binrange=[0.0, 1.0]
+                    binrange=[0.0, 1.0],
                 )
-                ax[sleep_acc_plot].set_title(
-                    f"Sleep Accuracy {descr_str}"
-                )
+                ax[sleep_acc_plot].set_title(f"Sleep Accuracy {descr_str}")
                 ax[sleep_acc_plot].set_xlim(0, 1)
 
                 # wake accuracy
@@ -744,11 +745,9 @@ class LiveCVPlotter:
                     ax=ax[wake_acc_plot],
                     color=custom_palette.get(test_set, "#333333"),
                     binwidth=0.05,
-                    binrange=[0.0, 1.0]
+                    binrange=[0.0, 1.0],
                 )
-                ax[wake_acc_plot].set_title(
-                    f"Wake Accuracy {descr_str}"
-                )
+                ax[wake_acc_plot].set_title(f"Wake Accuracy {descr_str}")
                 ax[wake_acc_plot].set_xlim(0, 1)
 
                 # TST error
@@ -759,9 +758,7 @@ class LiveCVPlotter:
                     ax=ax[tst_error_plot],
                     color=custom_palette.get(test_set, "#333333"),
                 )
-                ax[tst_error_plot].set_title(
-                    f"TST Error (minutes) {descr_str}"
-                )
+                ax[tst_error_plot].set_title(f"TST Error (minutes) {descr_str}")
                 ax[tst_error_plot].set_xlim(tst_min, tst_max)
         for key in ax:
             ax[key].set_xlabel("")
@@ -770,12 +767,9 @@ class LiveCVPlotter:
         fig.suptitle(self.title_tag)
         fig.tight_layout()
         fig.savefig(
-            self.fig_dir / f"tri_plot_histograms.png",
-            dpi=250,
-            bbox_inches="tight"
+            self.fig_dir / f"tri_plot_histograms.png", dpi=250, bbox_inches="tight"
         )
         plt.close(fig)
-
 
     def _plot_spectrogram_and_predictions(
         self,
@@ -827,9 +821,7 @@ class LiveCVPlotter:
             ec="orange",
         )
         ax[1].set_title(f"PSG for {test_set[0]} {test_sub_ids[0]}")
-        ax[2].set_title(
-            f"Probabilities predicted for {test_set[0]} {test_sub_ids[0]}"
-        )
+        ax[2].set_title(f"Probabilities predicted for {test_set[0]} {test_sub_ids[0]}")
         if nrows == 4:
             # plot class probabilities
             classes = (
@@ -1097,7 +1089,7 @@ class LiveCVPlotter:
                 axes[5 + f].set_ylabel(feature_name)
                 axes[5 + f].legend(loc="upper left")
         else:
-            denormalized_spec = test_x[test_x_idx].T.copy() 
+            denormalized_spec = test_x[test_x_idx].T.copy()
             # >= 0
             denormalized_spec -= denormalized_spec.min()
             denormalized_spec /= denormalized_spec.max()
@@ -1107,13 +1099,8 @@ class LiveCVPlotter:
                 10 * np.log10(10 * denormalized_spec[:, ::2]),
                 aspect="auto",
                 origin="lower",
-                extent=[
-                    features_times[0],
-                    features_times[-1],
-                    0, 1
-                ]
+                extent=[features_times[0], features_times[-1], 0, 1],
             )
-
 
         axes[-1].set_xlim(0, features_times[-1])
         axes[-1].set_xlabel("Time Index")
@@ -1222,8 +1209,12 @@ def parse_args():
         type=str,
         help="Optional title tag for plots",
     )
-    parser.add_argument("--triplot", "-3", action="store_true",
-                        help="Generate tri plot figures for each train/test combo")
+    parser.add_argument(
+        "--triplot",
+        "-3",
+        action="store_true",
+        help="Generate tri plot figures for each train/test combo",
+    )
 
     return parser.parse_args()
 

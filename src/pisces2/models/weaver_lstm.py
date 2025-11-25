@@ -33,8 +33,10 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         self.y_length = y_length
         self.time_downsample_rate = x_length // y_length
 
-        if (self.x_length != self.y_length * self.time_downsample_rate):
-            raise ValueError(f"{type(self)} requires `x_length` ({x_length}) to be an integer multiple of `y_length` ({y_length}) but got x_length = {x_length / y_length:0.2f} y_length")
+        if self.x_length != self.y_length * self.time_downsample_rate:
+            raise ValueError(
+                f"{type(self)} requires `x_length` ({x_length}) to be an integer multiple of `y_length` ({y_length}) but got x_length = {x_length / y_length:0.2f} y_length"
+            )
 
         # Local LSTM - bidirectional
         self.local_lstm = layers.Bidirectional(
@@ -94,22 +96,29 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         # Match input to output ratio
         if self.time_downsample_rate > 1:
             output = keras.layers.MaxPool1D(
-                pool_size=self.time_downsample_rate,
-                strides=self.time_downsample_rate)(output)
+                pool_size=self.time_downsample_rate, strides=self.time_downsample_rate
+            )(output)
 
         return output
-    
+
     def masked_metrics_compile(self, initial_lr=0.001, weight_decay=0.0):
         MaskedMetrics.num_classes = self.num_classes
-        MaskedMetrics.focal_alpha = [0.5] + [0.5 / (self.num_classes - 1)] * (self.num_classes - 1)
+        MaskedMetrics.focal_alpha = [0.5] + [0.5 / (self.num_classes - 1)] * (
+            self.num_classes - 1
+        )
         self.compile(
-            optimizer=keras.optimizers.Adam(learning_rate=initial_lr, weight_decay=weight_decay),
+            optimizer=keras.optimizers.Adam(
+                learning_rate=initial_lr, weight_decay=weight_decay
+            ),
             loss=MaskedMetrics.masked_focal_loss,
             metrics=[
-                *[MaskedMetrics.get_class_accuracy(i, class_name=name) for i, name in enumerate(self._get_sleep_class_names())],
-            ]
+                *[
+                    MaskedMetrics.get_class_accuracy(i, class_name=name)
+                    for i, name in enumerate(self._get_sleep_class_names())
+                ],
+            ],
         )
-    
+
     def _get_sleep_class_names(self):
         if self.num_classes == 2:
             return ["wake", "sleep"]
@@ -124,6 +133,8 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         self,
         train_x: np.ndarray,
         train_y: np.ndarray,
+        val_x: np.ndarray | None,
+        val_y: np.ndarray | None,
         initial_lr: float,
         weight_decay: float,
         epochs: int,
@@ -151,17 +162,19 @@ class LocalGlobalLSTM(keras.Model, CVModel):
             print(f"Setting fit seed to {fit_seed} for reproducibility")
             tf.config.experimental.enable_op_determinism()
             keras.utils.set_random_seed(fit_seed)
-        self.masked_metrics_compile(
-            initial_lr=initial_lr,
-            weight_decay=weight_decay
+        self.masked_metrics_compile(initial_lr=initial_lr, weight_decay=weight_decay)
+        validation_arg = (
+            (val_x, val_y) if not (val_x is None or val_y is None) else None
         )
         history = self.fit(
-            train_x, train_y,
+            train_x,
+            train_y,
             epochs=epochs,
+            validation_data=validation_arg,
             batch_size=batch_size,
             validation_split=0.0,
             verbose=train_verbose,
-            callbacks=callbacks
+            callbacks=callbacks,
         )
 
         return history
@@ -169,11 +182,12 @@ class LocalGlobalLSTM(keras.Model, CVModel):
     def save_to_tflite(self, tflite_path: str | Path) -> None:
         """Convert and save the model to TFLite format."""
         import tensorflow as tf
+
         converter = tf.lite.TFLiteConverter.from_keras_model(self)
         converter.optimizations = [tf.lite.Optimize.DEFAULT]
         converter.target_spec.supported_types = [tf.float32]
         tflite_model = converter.convert()
-        
+
         tflite_path = Path(tflite_path)
         with open(tflite_path, "wb") as f:
             f.write(tflite_model)
@@ -181,10 +195,12 @@ class LocalGlobalLSTM(keras.Model, CVModel):
 
     def get_config(self):
         config = super(LocalGlobalLSTM, self).get_config()
-        config.update({
-            "local_hidden_dim": self.local_hidden_dim,
-            "global_hidden_dim": self.global_hidden_dim,
-            "dropout": self.dropout_rate,
-            "n_class": self.num_classes,
-        })
+        config.update(
+            {
+                "local_hidden_dim": self.local_hidden_dim,
+                "global_hidden_dim": self.global_hidden_dim,
+                "dropout": self.dropout_rate,
+                "n_class": self.num_classes,
+            }
+        )
         return config

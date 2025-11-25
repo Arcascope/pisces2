@@ -41,7 +41,8 @@ from pisces2.data_sets import DataSetObject
 # =============================================================================
 
 PISCES_DIR = Path(__file__).parent
-RESULTS_BASE_DIR = PISCES_DIR / "modular_cv_results"
+RESULTS_BASE_DIR = PISCES_DIR / "results"
+
 
 def expected_data_dir(data_set_name: str) -> Path:
     return PISCES_DIR / "data" / data_set_name
@@ -119,7 +120,7 @@ def run_from_json(json_dict: dict):
     assert (training_cfg_json := json_dict.get("training_config")) is not None
     num_classes = model_cfg_json["num_classes"]
     config_class = get_config_by_name(model_cfg_json.pop("name"))
-    
+
     # Set up configurations
     model_config = config_class(**model_cfg_json)
     cv_config = CrossValidationConfig(**cv_cfg_json)
@@ -138,18 +139,20 @@ def run_from_json(json_dict: dict):
 
     training_sets = cv_config.training_sets
     testing_sets = cv_config.testing_sets
+    validation_sets = cv_config.validation_sets
 
     print("=" * 80)
     print(f"STARTING CV EXPERIMENT - Run ID: {run_time_str}")
     print("=" * 80)
     print(f"Training datasets: {training_sets}")
+    print(f"Validation datasets: {validation_sets}")
     print(f"Testing datasets: {testing_sets}")
     print(f"Number of classes: {num_classes}")
     print()
 
     # Load datasets
     print("Loading datasets...")
-    all_dataset_names = list(set(training_sets + testing_sets))
+    all_dataset_names = list(set(training_sets + validation_sets + testing_sets))
     datasets = load_datasets(all_dataset_names)
 
     if not datasets:
@@ -170,7 +173,7 @@ def run_from_json(json_dict: dict):
         title_tag=json_dict.get("title_tag"),
         diagnosis_csv=json_dict.get("diagnosis_csv"),
         processing_type=processing_type,
-        processing_kwargs=processing_kwargs
+        processing_kwargs=processing_kwargs,
     )
 
     print(f"Output directory: {orchestrator.output_dir}")
@@ -195,8 +198,8 @@ def run_from_json(json_dict: dict):
         print("\nAggregate Performance:")
         print("-" * 40)
         metrics_to_show = [
-            "wake_accuracy_train_threshold",
-            "sleep_accuracy_train_threshold",
+            "wake_accuracy_val_threshold",
+            "sleep_accuracy_val_threshold",
             "wake_accuracy_test_threshold",
             "sleep_accuracy_test_threshold",
             "overall_accuracy",
@@ -240,6 +243,7 @@ def create_example_configs():
     examples_dir.mkdir(exist_ok=True)
 
     # Logistic Regression
+
 
 # =============================================================================
 # Main Entry Point
@@ -300,7 +304,7 @@ Examples:
     # If user provided diagnosis CSV on CLI, inject/override into JSON config
     if args.diagnosis_csv:
         json_dict["diagnosis_csv"] = Path(args.diagnosis_csv)
-    
+
     if args.title_tag:
         json_dict["title_tag"] = args.title_tag
 

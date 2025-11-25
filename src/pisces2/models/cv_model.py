@@ -7,6 +7,7 @@ import keras
 import pisces2.data_sets as pds
 from pisces2.model_io import ModelIOBundle
 
+
 class CVModel:
     """Protocol for cross-validation compatible models.
 
@@ -20,6 +21,8 @@ class CVModel:
         self,
         train_x: np.ndarray,
         train_y: np.ndarray,
+        val_x: np.ndarray | None,
+        val_y: np.ndarray | None,
         initial_lr: float,
         weight_decay: float,
         epochs: int,
@@ -31,4 +34,3 @@ class CVModel:
         raise NotImplementedError(
             "Models should define their own training loop that compiles appropriate metrics."
         )
-

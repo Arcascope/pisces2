@@ -11,9 +11,7 @@ import pisces2.constants as constants
 
 
 def lr_adjust_and_early_stopping_callbacks(
-    checkpoint_path: Path,
-    monitor_metric: str = "loss",
-    metric_mode: str = "min"
+    checkpoint_path: Path, monitor_metric: str = "loss", metric_mode: str = "min"
 ) -> List[keras.callbacks.Callback]:
     monitor_metric = "loss"
     metric_mode = "min"
@@ -53,6 +51,7 @@ def leave_one_out_with_scorer(
     dataset_names: List[str],
     scorer: CrossValidationScorer,
     training_sets: List[str] | None = None,
+    validation_sets: List[str] | None = None,
     testing_sets: List[str] | None = None,
     initial_lr: float = 1e-3,
     weight_decay: float = 1e-5,
@@ -76,6 +75,7 @@ def leave_one_out_with_scorer(
         dataset_names: List of dataset names for each subject
         scorer: CrossValidationScorer instance for evaluation and logging
         training_sets: Optional list of datasets to use for training
+        validation_sets: Optional list of datasets to use for validation. If given, this is used to choose the sleep-wake threshold.
         testing_sets: Optional list of datasets to use for testing
         epochs: Number of training epochs
         batch_size: Training batch size
@@ -101,7 +101,17 @@ def leave_one_out_with_scorer(
     X_data = X_data[sort_key]
     y_data = y_data[sort_key]
 
-    #MARK: LOO
+    X_val = None
+    y_val = None
+
+    if validation_sets:
+        val_select = np.isin(dataset_names, validation_sets)
+        X_val = X_data[val_select]
+        y_val = y_data[val_select]
+        X_data = X_data[~val_select]
+        y_data = y_data[~val_select]
+
+    # MARK: LOO
     # Optimization: Cache models for test datasets not in training sets
     cached_models = {}  # key: (test_dataset, fit_seed), value: trained_model
     for i in range(n_subjects):
@@ -128,7 +138,7 @@ def leave_one_out_with_scorer(
         # Filter training set if specified
         if training_sets is not None:
             train_idx = [j for j in train_idx if dataset_names[j] in training_sets]
-            #MARK: (LOOX)
+            # MARK: (LOOX)
             # Also ensure we don't train on the test subject even
             # if their dataset is in training_sets
             train_idx = [j for j in train_idx if subject_ids[j] != subject_id]
@@ -151,22 +161,34 @@ def leave_one_out_with_scorer(
 
         pretty_test_set = constants.SET_NAMES_PRETTY.get(data_set_i, data_set_i)
 
-        test_dataset_not_in_training = training_sets and data_set_i not in np.unique(training_sets)
+        test_dataset_not_in_training = training_sets and data_set_i not in np.unique(
+            training_sets
+        )
         cache_key = (data_set_i, fit_seed)
-        
+
         # Use cached model if available, otherwise train once for this dataset
         model: CVModel
-        if allow_cache and test_dataset_not_in_training and (cache_key in cached_models):
+        if (
+            allow_cache
+            and test_dataset_not_in_training
+            and (cache_key in cached_models)
+        ):
             print(f"Using cached model for dataset {data_set_i} (seed {fit_seed})")
             model = cached_models[cache_key]
         else:
             # Create and train model
             print(f"Training on {len(train_idx)} subjects...")
             model = model_factory()
-            callbacks = callbacks_factory(unique_run_id) if callbacks_factory is not None else []
+            callbacks = (
+                callbacks_factory(unique_run_id)
+                if callbacks_factory is not None
+                else []
+            )
             model.train_with_callbacks(
                 train_x=X_train,
                 train_y=y_train,
+                val_x=X_val,
+                val_y=y_val,
                 initial_lr=initial_lr,
                 weight_decay=weight_decay,
                 epochs=epochs,
@@ -177,7 +199,9 @@ def leave_one_out_with_scorer(
             )
 
             if allow_cache and test_dataset_not_in_training:
-                print("Caching trained model for later test subjects from disjoing data set.")
+                print(
+                    "Caching trained model for later test subjects from disjoing data set."
+                )
                 cached_models[cache_key] = model
 
         # Evaluate and log using scorer
@@ -185,6 +209,8 @@ def leave_one_out_with_scorer(
             model=model,
             train_x=X_train,
             train_y=y_train,
+            val_x=X_val,
+            val_y=y_val,
             test_x=X_test,
             test_y=y_test,
             test_set_names=[pretty_test_set],
@@ -196,8 +222,8 @@ def leave_one_out_with_scorer(
 
         all_results.extend(results)
 
-        print(f"Wake accuracy: {results[0]['wake_accuracy_train_threshold']:.3f}")
-        print(f"Sleep accuracy: {results[0]['sleep_accuracy_train_threshold']:.3f}")
+        print(f"Wake accuracy: {results[0]['wake_accuracy_val_threshold']:.3f}")
+        print(f"Sleep accuracy: {results[0]['sleep_accuracy_val_threshold']:.3f}")
 
     print(f"\nCompleted {len(all_results)} leave-one-out iterations")
     return scorer
@@ -326,8 +352,8 @@ def leave_k_out_with_scorer(
         all_results.extend(results)
 
         print(f"Tested {k} subjects: {', '.join(test_ids_batch)}")
-        avg_wake_acc = np.mean([r["wake_accuracy_train_threshold"] for r in results])
-        avg_sleep_acc = np.mean([r["sleep_accuracy_train_threshold"] for r in results])
+        avg_wake_acc = np.mean([r["wake_accuracy_val_threshold"] for r in results])
+        avg_sleep_acc = np.mean([r["sleep_accuracy_val_threshold"] for r in results])
         print(f"Average wake accuracy: {avg_wake_acc:.3f}")
         print(f"Average sleep accuracy: {avg_sleep_acc:.3f}")
 
