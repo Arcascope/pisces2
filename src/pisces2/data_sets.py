@@ -13,7 +13,7 @@ from typing import DefaultDict, Dict, Iterable, List, Optional, Tuple
 
 import pandas as pd
 import numpy as np
-
+import senpy
 
 def determine_header_rows_and_delimiter(
     filename: Path | str,
@@ -298,7 +298,10 @@ def check_duplicate_timestamps(
     """
     return df[df[timestamp_col].duplicated()]
 
-def load_weaver(accel_df: pd.DataFrame, psg_df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
+
+def load_weaver(
+    accel_df: pd.DataFrame, psg_df: pd.DataFrame
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """
     Load accelerometer and PSG data Weaver et al's CSV files.
 
@@ -307,7 +310,7 @@ def load_weaver(accel_df: pd.DataFrame, psg_df: pd.DataFrame) -> Tuple[pd.DataFr
             appleTime,applex,appley,applez,applemagnitude,appleenmo,timestamp
         PSG:
             psgtime,psgstg,labels,timestamp,Time
-    
+
     We will return accelerometer data with columns:
         timestamp->TIMESTAMP_COL,
         x->X_COL,
@@ -318,14 +321,15 @@ def load_weaver(accel_df: pd.DataFrame, psg_df: pd.DataFrame) -> Tuple[pd.DataFr
         psg->PSG_COL
     """
 
-    accel_cols_keep = ['timestamp', 'applex', 'appley', 'applez']
-    psg_cols_keep = ['timestamp', 'psgstg']
+    accel_cols_keep = ["timestamp", "applex", "appley", "applez"]
+    psg_cols_keep = ["timestamp", "psgstg"]
 
     accel_df = accel_df[accel_cols_keep]
     psg_df = psg_df[psg_cols_keep]
     accel_df.columns = [TIMESTAMP_COL, X_COL, Y_COL, Z_COL]
     psg_df.columns = [TIMESTAMP_COL, PSG_COL]
-    return accel_df,psg_df 
+    return accel_df, psg_df
+
 
 def get_subject_data(data: DataSetObject, subject_id: str):
     accelerometer_data = data.get_feature_data("accelerometer", subject_id)
@@ -354,6 +358,108 @@ def calculate_binary_activity(
     norm = norm**2
     binary_activity = np.where(norm > threshold, 1, 0)
     return binary_activity
+
+
+def align_trim(
+    accelerometer_data: pd.DataFrame,
+    psg_data: pd.DataFrame,
+    timestamp_col: str = TIMESTAMP_COL,
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Align and trim accelerometer and PSG data based on their timestamps.
+    This function finds the overlapping time section between the two datasets and trims them accordingly.
+    """
+    # Sort both datasets by timestamp
+    accelerometer_data = accelerometer_data.sort_values(by=timestamp_col)
+    psg_data = psg_data.sort_values(by=timestamp_col)
+    # Trim data to common time range
+    start_time = max(
+        PSG_DT * round(accelerometer_data[timestamp_col].iloc[0] / PSG_DT),
+        psg_data[timestamp_col].iloc[0],
+    )
+    end_time = min(
+        PSG_DT * round(accelerometer_data[timestamp_col].iloc[-1] / PSG_DT),
+        psg_data[timestamp_col].iloc[-1],
+    )
+    psg_data = psg_data[
+        (psg_data[timestamp_col] >= start_time) & (psg_data[timestamp_col] <= end_time)
+    ]
+
+    accelerometer_data = accelerometer_data[
+        (accelerometer_data[timestamp_col] >= start_time)
+        & (accelerometer_data[timestamp_col] <= end_time)
+    ]
+
+    return accelerometer_data, psg_data
+
+
+def mask_data(
+    accelerometer_data: pd.DataFrame,
+    psg_data: pd.DataFrame,
+    timestamp_col: str = TIMESTAMP_COL,
+    psg_dt: int = PSG_DT,  # seconds, the duration of each PSG sample
+    minimum_accel_samples_per_psg: int = MINIMUM_ACCEL_SAMPLES_PER_PSG,
+    psg_col: str = PSG_COL,  # column in psg_data to mask
+    mask_value: int = -2,
+    extra_mask_minutes = 1.5
+) -> pd.DataFrame:
+    """
+    Mask accelerometer data based on PSG data.
+    Assumes that PSG and accelerometer data have been aligned and trimmed.
+    """
+    masks_added = 0
+    for tidx, psg_time in enumerate(psg_data[timestamp_col]):
+        accel_window = accelerometer_data[
+            (accelerometer_data[timestamp_col] >= psg_time)
+            & (accelerometer_data[timestamp_col] < psg_time + psg_dt)
+        ]
+        if len(accel_window) < minimum_accel_samples_per_psg:
+            extra_mask_idx = extra_mask_minutes * 60 // psg_dt
+            start = max(0, tidx - extra_mask_idx)
+            end = min(len(psg_data) - 1, tidx + extra_mask_idx)
+            psg_data.loc[start:end, psg_col] = mask_value
+            masks_added += 1
+    return psg_data
+
+
+def psg_map(
+    psg_data: pd.DataFrame,
+    mapping_dict: Dict[str, int],
+    psg_col: str = PSG_COL,  # column in psg_data to mask
+    psg_mask: int = PSG_MASK,  # value used to mask PSG data
+) -> pd.DataFrame:
+    """
+    Convert PSG data to Wake Light Deep REM labels.
+    - Wake => Wake
+    - (1, 2) N1, N2 => Light
+    - (3) N3 => Deep
+    - (5) REM => REM
+    - PSG_MASK => PSG_MASK (masked data)
+    Assumes that PSG data has been masked.
+    """
+    psg_data[psg_col] = psg_data[psg_col].map(mapping_dict).fillna(psg_mask).astype(int)
+    return psg_data
+
+
+def psg_to_sleep_wake(
+    psg_data: pd.DataFrame,
+    psg_col: str = PSG_COL,  # column in psg_data to mask
+    psg_mask: int = PSG_MASK,  # value used to mask PSG data
+    sleep_class_label: int = SLEEP_CLASS_LABEL,  # class label for sleep
+    wake_class_label: int = WAKE_CLASS_LABEL,  # class label for wake
+) -> pd.DataFrame:
+    """
+    Convert PSG data to sleep/wake labels.
+    Assumes that PSG data has been masked.
+    """
+    # any value larger or equal than 1 is sleep, if 0 is wake, if psg_mask then value stays
+    psg_data_copy = psg_data.copy()
+    psg_data_copy[psg_col] = np.where(
+        psg_data[psg_col] >= 1,
+        sleep_class_label,
+        np.where(psg_data[psg_col] == 0, wake_class_label, psg_mask),
+    )
+    return psg_data_copy
 
 
 def resample_accelerometer_data(
@@ -542,6 +648,7 @@ def smooth_spectrogram_peaks(
     """
     # Smooth using Gaussian filter
     smoothed = ndimage.gaussian_filter1d(spectrogram_peaks, sigma=filter_sigma)
+    # smoothed = spectrogram_peaks.copy()
 
     # Apply maximum change constraint (clamp derivative)
     max_delta = max_change_per_sec / sampling_rate
@@ -551,109 +658,6 @@ def smooth_spectrogram_peaks(
         if np.abs(delta) > max_delta:
             constrained[i] = constrained[i - 1] + np.sign(delta) * max_delta
     return constrained
-
-
-def align_trim(
-    accelerometer_data: pd.DataFrame,
-    psg_data: pd.DataFrame,
-    timestamp_col: str = TIMESTAMP_COL,
-) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """
-    Align and trim accelerometer and PSG data based on their timestamps.
-    This function finds the overlapping time section between the two datasets and trims them accordingly.
-    """
-    # Sort both datasets by timestamp
-    accelerometer_data = accelerometer_data.sort_values(by=timestamp_col)
-    psg_data = psg_data.sort_values(by=timestamp_col)
-    # Trim data to common time range
-    start_time = max(
-        PSG_DT * round(accelerometer_data[timestamp_col].iloc[0] / PSG_DT),
-        psg_data[timestamp_col].iloc[0],
-    )
-    end_time = min(
-        PSG_DT * round(accelerometer_data[timestamp_col].iloc[-1] / PSG_DT),
-        psg_data[timestamp_col].iloc[-1],
-    )
-    psg_data = psg_data[
-        (psg_data[timestamp_col] >= start_time) & (psg_data[timestamp_col] <= end_time)
-    ]
-    psg_start_time = psg_data[timestamp_col].iloc[0]
-    psg_end_time = psg_data[timestamp_col].iloc[-1]
-
-    accelerometer_data = accelerometer_data[
-        (accelerometer_data[timestamp_col] >= start_time)
-        & (accelerometer_data[timestamp_col] <= end_time)
-    ]
-
-    return accelerometer_data, psg_data
-
-
-def mask_data(
-    accelerometer_data: pd.DataFrame,
-    psg_data: pd.DataFrame,
-    timestamp_col: str = TIMESTAMP_COL,
-    psg_dt: int = PSG_DT,  # seconds, the duration of each PSG sample
-    minimum_accel_samples_per_psg: int = MINIMUM_ACCEL_SAMPLES_PER_PSG,
-    psg_col: str = PSG_COL,  # column in psg_data to mask
-) -> pd.DataFrame:
-    """
-    Mask accelerometer data based on PSG data.
-    Assumes that PSG and accelerometer data have been aligned and trimmed.
-    """
-    masks_added = 0
-    for tidx, psg_time in enumerate(psg_data[timestamp_col]):
-        accel_window = accelerometer_data[
-            (accelerometer_data[timestamp_col] >= psg_time)
-            & (accelerometer_data[timestamp_col] < psg_time + psg_dt)
-        ]
-        if len(accel_window) < minimum_accel_samples_per_psg:
-            extra_mask_minutes = 1.5
-            extra_mask_idx = extra_mask_minutes * 60 // psg_dt
-            start = max(0, tidx - extra_mask_idx)
-            end = min(len(psg_data) - 1, tidx + extra_mask_idx)
-            psg_data.loc[start:end, psg_col] = PSG_MASK
-            masks_added += 1
-    return psg_data
-
-
-def psg_map(
-    psg_data: pd.DataFrame,
-    mapping_dict: Dict[str, int],
-    psg_col: str = PSG_COL,  # column in psg_data to mask
-    psg_mask: int = PSG_MASK,  # value used to mask PSG data
-) -> pd.DataFrame:
-    """
-    Convert PSG data to Wake Light Deep REM labels.
-    - Wake => Wake
-    - (1, 2) N1, N2 => Light
-    - (3) N3 => Deep
-    - (5) REM => REM
-    - PSG_MASK => PSG_MASK (masked data)
-    Assumes that PSG data has been masked.
-    """
-    psg_data[psg_col] = psg_data[psg_col].map(mapping_dict).fillna(psg_mask).astype(int)
-    return psg_data
-
-
-def psg_to_sleep_wake(
-    psg_data: pd.DataFrame,
-    psg_col: str = PSG_COL,  # column in psg_data to mask
-    psg_mask: int = PSG_MASK,  # value used to mask PSG data
-    sleep_class_label: int = SLEEP_CLASS_LABEL,  # class label for sleep
-    wake_class_label: int = WAKE_CLASS_LABEL,  # class label for wake
-) -> pd.DataFrame:
-    """
-    Convert PSG data to sleep/wake labels.
-    Assumes that PSG data has been masked.
-    """
-    # any value larger or equal than 1 is sleep, if 0 is wake, if psg_mask then value stays
-    psg_data_copy = psg_data.copy()
-    psg_data_copy[psg_col] = np.where(
-        psg_data[psg_col] >= 1,
-        sleep_class_label,
-        np.where(psg_data[psg_col] == 0, wake_class_label, psg_mask),
-    )
-    return psg_data_copy
 
 
 def compute_motion_rates(
@@ -674,13 +678,7 @@ def compute_motion_rates(
     x_col=X_COL,
     y_col=Y_COL,
     z_col=Z_COL,
-):
-    jerk = calculate_jerk(
-        accelerometer_data,
-        x_col=x_col,
-        y_col=y_col,
-        z_col=z_col,
-    )
+) -> senpy.MotionFeatures:
 
     samples_per_segment = (
         nfft
@@ -695,6 +693,42 @@ def compute_motion_rates(
 
     time_resolution = (
         nfft / data_sampling_frequency if nfft is not None else seconds_per_fft_window
+    )
+    # try:
+    #     jerk = spa.compute_jerk(
+    #         timestamps=accelerometer_data[TIMESTAMP_COL].to_numpy(),
+    #         x=accelerometer_data[x_col].to_numpy(),
+    #         y=accelerometer_data[y_col].to_numpy(),
+    #         z=accelerometer_data[z_col].to_numpy(),
+    #     )
+    #     features = spa.compute_motion_features(
+    #         jerk_signal=jerk,
+    #         fs=data_sampling_frequency,
+    #         window_size=samples_per_segment,
+    #         overlap=samples_overlap,
+    #         breathing_rate_min_hz=breathing_range[0],
+    #         breathing_rate_max_hz=breathing_range[1],
+    #         heart_rate_min_hz=hr_range[0],
+    #         heart_rate_max_hz=hr_range[1],
+    #         smooth_br_spectrogram=smooth_BR_spectrogram,
+    #         smooth_hr_spectrogram=smooth_HR_spectrogram,
+    #         spectrogram_smoothing_freq=spectrogram_smoothing[0],
+    #         spectrogram_smoothing_time=spectrogram_smoothing[1],
+    #         hr_max_change_per_sec=hr_max_change_per_second_smoothing,
+    #         br_max_change_per_sec=br_max_change_per_second_smoothing,
+    #         time_resolution=time_resolution,
+    #     )
+    #     return features_dict
+    # except Exception as e:
+    #     # print("Error computing motion features with senpy:", e)
+    #     raise e
+
+    # without the use of senpy:
+    jerk = calculate_jerk(
+        accelerometer_data,
+        x_col=x_col,
+        y_col=y_col,
+        z_col=z_col,
     )
 
     f_full, t_spec, Sxx_full = calculate_spectrogram(
@@ -751,22 +785,18 @@ def compute_motion_rates(
         max_change_per_sec=br_max_change_per_second_smoothing,
         sampling_rate=1 / time_resolution,
     )
-
-    return {
-        "t_spec": t_spec,
-        "f_full": f_full,
-        "p_full": p_full,
-        "f_hr": f_hr,
-        "p_hr": p_hr,
-        "f_breathing": f_breathing,
-        "p_breathing": p_breathing,
-        "freq_sum": freq_sum,
-        "BR_smooth": BR_smooth,
-        "HR_smooth": HR_smooth,
-        "breathing_range": breathing_range,
-        "hr_range": hr_range,
-        "fs": data_sampling_frequency,
-    }
+    return senpy.MotionFeatures(
+        breathing_rate=BR_smooth,
+        heart_rate=HR_smooth,
+        frequency_sum=freq_sum,
+        breathing_rate_std=None,
+        heart_rate_std=None,
+        spectrogram=senpy.SpectrogramResult(
+            frequencies=f_full,
+            times=t_spec,
+            Sxx=p_full,
+        ),
+    )
 
 
 def calculate_motion_std(
@@ -937,23 +967,23 @@ def extract_motion(
         nfft=nfft,
         noverlap=noverlap,
     )
-    std_dict = calculate_motion_std(
-        results["HR_smooth"],
-        results["BR_smooth"],
-    )
+    # std_dict = calculate_motion_std(
+    #     results["HR_smooth"],
+    #     results["BR_smooth"],
+    # )
     features = np.column_stack(
         (
-            results["freq_sum"],
-            results["BR_smooth"],
-            results["BR_smooth"],
-            results["HR_smooth"],
-            std_dict["HR_std"],
+            results.frequency_sum,
+            results.heart_rate,
+            # std_dict["HR_std"],
+            # results["BR_smooth"],
+            # std_dict["BR_std"],
         )
     )
     features = np.nan_to_num(features, nan=0.0)
     aligned_labels = align_labels(
         num_class_resolved_psg,
-        results["t_spec"],
+        results.spectrogram.times,
         num_classes=num_classes,
     )
     # missing last 2 PSG epochs, due to 1024 NFFT = 32 seconds, specgram skips non-full windows
@@ -961,11 +991,6 @@ def extract_motion(
 
     x_len = features.shape[0]
     y_len = 2 * aligned_labels.shape[0]
-    print(
-        "PSG TIME ends like:\t",
-        np.repeat(num_class_resolved_psg[TIMESTAMP_COL].iloc[-5:].to_numpy(), 2),
-    )
-    print("Feature time ends like:\t", results["t_spec"][-(9 + (x_len - y_len)) :])
 
     print(">>>>>> X features shape:", features.shape)
     print(">>>>>> y labels shape:", aligned_labels.shape)
@@ -974,52 +999,9 @@ def extract_motion(
         **{
             "features": features,
             "labels": aligned_labels,
-            "feature_time": results["t_spec"],
+            "feature_time": results.spectrogram.times,
             "psg_df": num_class_resolved_psg,
             "accel_df": resampled_accelerometer_data,
-            "jerk_spectrogram": results["p_full"] if return_specgram else None,
+            "jerk_spectrogram": results.spectrogram.Sxx if return_specgram else None,
         }
     )
-
-
-@dataclass
-class ModelIOBundle:
-    X: np.ndarray
-    y: np.ndarray
-    time: np.ndarray
-    datasets: np.ndarray
-    subject_ids: np.ndarray
-
-    @classmethod
-    def from_npz(cls, npz_path: Path) -> "ModelIOBundle":
-        input_bundle = np.load(npz_path, allow_pickle=True)
-        X, y, time, datasets, subids = (
-            input_bundle["X"],
-            input_bundle["y"],
-            input_bundle["time"],
-            input_bundle["datasets"],
-            input_bundle["subject_ids"],
-        )
-        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subids)
-
-    def save_npz(self, npz_path: Path):
-        np.savez_compressed(
-            npz_path,
-            X=self.X,
-            y=self.y,
-            time=self.time,
-            datasets=self.datasets,
-            subject_ids=self.subject_ids,
-        )
-
-    @classmethod
-    def combine(cls, bundles: List["ModelIOBundle"]) -> "ModelIOBundle":
-        if len(bundles) == 0:
-            raise ValueError("No bundles to combine")
-        # concatenate each array along axis 0, except time which should be the same for all
-        X = np.concatenate([b.X for b in bundles], axis=0)
-        y = np.concatenate([b.y for b in bundles], axis=0)
-        time = bundles[0].time
-        datasets = np.concatenate([b.datasets for b in bundles], axis=0)
-        subject_ids = np.concatenate([b.subject_ids for b in bundles], axis=0)
-        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subject_ids)

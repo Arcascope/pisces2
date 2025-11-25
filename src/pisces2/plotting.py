@@ -8,8 +8,7 @@ import seaborn as sns
 
 import scipy
 from scipy.interpolate import interp1d
-from pisces2.scoring import ThresholdFinder
-from pisces2.learning import TST_ERROR_COL, TRUE_SLEEP_COL
+from pisces2.scoring import ThresholdFinder, TST_ERROR_COL, TRUE_SLEEP_COL
 from pisces2.stats import quick_ci95
 from .constants import *
 
@@ -18,7 +17,7 @@ from cycler import cycler
 from collections import defaultdict
 from typing import List
 from matplotlib.patches import Patch
-from .data_sets import rescale_spectrogram, MotionExtraction
+from pisces2.data_sets import rescale_spectrogram, MotionExtraction
 import matplotlib.colors as mcolors
 import matplotlib.font_manager as fm
 
@@ -31,7 +30,7 @@ sns.set_palette(SNS_PALETTE_NAME)
 plt.rcParams.update({"font.size": 20})
 
 
-def add_subplot_title(ax: plt.Axes, title: str, fontsize: int):
+def add_subplot_title(ax: plt.Axes, title: str, fontsize: int=30):
     """
     Add a title to the subplot with a specific font size.
     """
@@ -53,7 +52,6 @@ def plot_bland_altman_tst(
         hue=group_by_col,
         s=100,
         ax=ax,
-
     )
 
     ax.set_xlabel("True Sleep Minutes")
@@ -62,20 +60,29 @@ def plot_bland_altman_tst(
     means = cv_results.groupby(by=group_by_col)[TST_ERROR_COL].mean()
     sorted_items = sorted(means.items())
     for i, (label, mean) in enumerate(sorted_items):
-        ax.axhline(mean,
-                      color=palette[i % len(palette)],
-                      linestyle=":",
-                      label=f"{label} Mean: {mean:.1f} min")
+        ax.axhline(
+            mean,
+            color=palette[i % len(palette)],
+            linestyle=":",
+            label=f"{label} Mean: {mean:.1f} min",
+        )
     if ci_col in cv_results.columns:
         for i, (label, group) in enumerate(sorted(cv_results.groupby(by=group_by_col))):
             for _, row in group.iterrows():
-                ax.plot([row[TRUE_SLEEP_COL], row[TRUE_SLEEP_COL]],
-                        [row[TST_ERROR_COL] - row[ci_col],
-                         row[TST_ERROR_COL] + row[ci_col]],
-                        color=palette[i],
-                        alpha=0.5)
-    ax.legend(bbox_to_anchor=(0.5, -0.25), loc='upper center', borderaxespad=0., ncol=2)
+                ax.plot(
+                    [row[TRUE_SLEEP_COL], row[TRUE_SLEEP_COL]],
+                    [
+                        row[TST_ERROR_COL] - row[ci_col],
+                        row[TST_ERROR_COL] + row[ci_col],
+                    ],
+                    color=palette[i],
+                    alpha=0.5,
+                )
+    ax.legend(
+        bbox_to_anchor=(0.5, -0.25), loc="upper center", borderaxespad=0.0, ncol=2
+    )
     ax.set_title("Bland-Altman Plot of TST Error by Model Type", fontsize=24)
+
 
 def set_colorblind_friendly_colors():
     """
@@ -84,24 +91,25 @@ def set_colorblind_friendly_colors():
     """
     # Okabe-Ito colorblind-friendly palette
     colors = [
-        '#E69F00',  # orange
-        '#56B4E9',  # sky blue
-        '#009E73',  # bluish green
-        '#F0E442',  # yellow
-        '#0072B2',  # blue
-        '#D55E00',  # vermilion
-        '#CC79A7',  # reddish purple
-        '#000000',  # black
+        "#E69F00",  # orange
+        "#56B4E9",  # sky blue
+        "#009E73",  # bluish green
+        "#F0E442",  # yellow
+        "#0072B2",  # blue
+        "#D55E00",  # vermilion
+        "#CC79A7",  # reddish purple
+        "#000000",  # black
     ]
-    
-    plt.rcParams['axes.prop_cycle'] = cycler('color', colors)
-    
+
+    plt.rcParams["axes.prop_cycle"] = cycler("color", colors)
+
     return colors
+
 
 def move_legend_to_side(ax: plt.Axes, side: str, stretch: bool = True):
     """
     Move the legend outside of a plot to a specified side.
-    
+
     Parameters:
     -----------
     ax : plt.Axes
@@ -110,60 +118,63 @@ def move_legend_to_side(ax: plt.Axes, side: str, stretch: bool = True):
         Which side to place the legend on: "left", "right", "top", or "bottom"
     stretch : bool, default True
         Whether to stretch the legend to match the axis dimension
-    
+
     Raises:
     -------
     ValueError
         If side is not one of the valid options
     """
-    
+
     valid_sides = {"left", "right", "top", "bottom"}
     if side not in valid_sides:
         raise ValueError(f"side must be one of {valid_sides}, got '{side}'")
-    
+
     # Get the legend (create one if it doesn't exist)
     legend = ax.get_legend()
     if legend is None:
         legend = ax.legend()
-    
+
     # Configuration for each side
     configs = {
         "right": {
             "bbox_to_anchor": (1.02, 1) if stretch else (1.02, 0.5),
-            "loc": "upper left" if stretch else "center left"
+            "loc": "upper left" if stretch else "center left",
         },
         "left": {
             "bbox_to_anchor": (-0.02, 1) if stretch else (-0.02, 0.5),
-            "loc": "upper right" if stretch else "center right"
+            "loc": "upper right" if stretch else "center right",
         },
         "top": {
             "bbox_to_anchor": (0.5, 1.02) if stretch else (0.5, 1.02),
-            "loc": "lower center"
+            "loc": "lower center",
         },
         "bottom": {
             "bbox_to_anchor": (0.5, -0.02) if stretch else (0.5, -0.02),
-            "loc": "upper center"
-        }
+            "loc": "upper center",
+        },
     }
-    
+
     config = configs[side]
-    
+
     # Apply the configuration
     legend.set_bbox_to_anchor(config["bbox_to_anchor"])
     legend.set_loc(config["loc"])
-    
+
     # For top/bottom placement with stretch, configure ncol for horizontal layout
     if side in ["top", "bottom"] and stretch:
         # Get number of legend entries to spread them horizontally
         handles, labels = ax.get_legend_handles_labels()
         if len(handles) > 1:
             legend.remove()  # Remove the old legend
-            ax.legend(handles, labels, 
-                    bbox_to_anchor=config["bbox_to_anchor"],
-                    loc=config["loc"],
-                    ncol=len(handles),
-                    title=legend.get_title().get_text())
-    
+            ax.legend(
+                handles,
+                labels,
+                bbox_to_anchor=config["bbox_to_anchor"],
+                loc=config["loc"],
+                ncol=len(handles),
+                title=legend.get_title().get_text(),
+            )
+
     # Adjust layout to prevent clipping
     plt.tight_layout()
 
@@ -223,6 +234,7 @@ def make_plot_pretty(ax, fontsize_labels=16, fontsize_ticks=14):
 
     return ax
 
+
 # Okabe-Ito colorblind-friendly palette
 CB_COLORS = [
     "#E69F00",  # orange
@@ -240,6 +252,7 @@ CLINICAL_COLOR = CB_COLORS[1]
 HC_COLOR = CB_COLORS[2]
 DREAMT_COLOR = CB_COLORS[6]
 
+
 def set_colorblind_friendly_colors():
     """
     Set a colorblind-friendly color palette for the current matplotlib session.
@@ -248,7 +261,8 @@ def set_colorblind_friendly_colors():
 
     plt.rcParams["axes.prop_cycle"] = cycler("color", CB_COLORS)
 
-    return CB_COLORS 
+    return CB_COLORS
+
 
 def set_order_mapper(s: str):
     if "Healthy" in s and "+" not in s:
@@ -262,12 +276,14 @@ def set_order_mapper(s: str):
     else:
         return 99
 
+
 def boxen_color_mapper(s: str):
     set_order = set_order_mapper(s)
     if set_order < len(CB_COLORS):
         return CB_COLORS[set_order]
     else:
         return "#333333"
+
 
 def make_boxen_colors(results_df: pd.DataFrame, hue_col) -> Dict[str, str]:
     # apply color based on the training set
@@ -277,21 +293,41 @@ def make_boxen_colors(results_df: pd.DataFrame, hue_col) -> Dict[str, str]:
 
     return boxen_colors
 
+
+DEFAULT_PALETTE = {
+    "Healthy": CB_COLORS[0],
+    "walch_et_al": CB_COLORS[0],
+    "Clinical": CB_COLORS[1],
+    "hf_cleaned": CB_COLORS[1],
+    "hf_raw": CB_COLORS[1],
+    "Healthy + Clinical": CB_COLORS[2],
+    "Clinical+Healthy": CB_COLORS[2],
+    "hf_cleaned+walch_et_al": CB_COLORS[2],
+    "DREAMT": CB_COLORS[6],
+    "dreamt": CB_COLORS[6],
+    "Hybrid": CB_COLORS[3],
+    "hybrid_motion": CB_COLORS[3],
+    "CHOP": CB_COLORS[4],
+    "chop": CB_COLORS[4],
+}
+
+
 def roc_color_mapper(s: str):
     # want "Tr: Healthy" to match the color for "Healthy" from boxen_color_mapper
     import re
+
     # Match "Tr: <dataset>" or "Tr: <dataset> + <dataset>"
-    match = re.search(r"Tr: ((\w+)(?: ?\+ ?(\w+))?)", s)
+    match = re.search(r".+Tr(ain)?: ((\w+)(?: ?\+ ?(\w+))?)", s)
     if match:
-        return boxen_color_mapper(match.group(1))
+        return boxen_color_mapper(match.group(2))
     return boxen_color_mapper(s)
+
 
 def roc_style_mapper(s: str):
     if "Test: Healthy" in s:
         return ":"
     else:
         return "-"
-
 
 
 def plot_roc_curves(
@@ -924,6 +960,7 @@ def plot_accelerometer_data_summary(
 
     plt.close(fig)
 
+
 def plot_hypnogram(
     y_true: np.ndarray,
     y_pred: np.ndarray,
@@ -943,7 +980,7 @@ def plot_hypnogram(
         fig, ax = plt.subplots(1, 1, figsize=(15, 4))
     else:
         fig = ax.figure
-    time_axis = (time_axis if time_axis is not None else np.arange(len(y_true)))
+    time_axis = time_axis if time_axis is not None else np.arange(len(y_true))
     ax.step(time_axis, y_true, where="post", label="True", linewidth=2)
     ax.step(time_axis, y_pred, where="post", label="Predicted", linewidth=2)
     ax.set_yticks(np.arange(len(class_labels)))
@@ -975,7 +1012,6 @@ def plot_hypnogram(
     plt.close(fig)
 
     return fig, ax, proba_ax if has_proba else None
-    
 
 
 def plot_smoothing_effects(
@@ -1244,7 +1280,7 @@ def plot_subject_results(
     current_dir = os.path.dirname(os.path.abspath(__file__))
     if current_dir not in sys.path:
         sys.path.insert(0, current_dir)
-    
+
     has_accel_df = accel_df is not None and not accel_df.empty
     has_features = features is not None and features.size > 0
     has_y_pred_prob = y_pred_prob is not None and len(y_pred_prob) > 0
@@ -1260,7 +1296,7 @@ def plot_subject_results(
 
     n_plots = 5
     if accel_df is not None:
-        n_plots += 1 # Accelerometer data plot
+        n_plots += 1  # Accelerometer data plot
     fig, axes = plt.subplots(n_plots, 1, figsize=(15, 2.5 * n_plots), sharex=True)
     # fig, axes = plt.subplot_mosaic(
     #     mosaic=[]
@@ -1294,16 +1330,10 @@ def plot_subject_results(
         axes[0].set_ylabel("Acceleration", fontsize=10)
 
     # 2. Heart rate
-    hr_series = features[:, 3]
+    hr_series = features[:, 1]
     axes[1 - idx_adj].plot(feature_times, hr_series, "r-", linewidth=1.5)
     axes[1 - idx_adj].set_ylabel("Heart Rate\n(bpm)", fontsize=10)
     axes[1 - idx_adj].grid(True, alpha=0.3)
-
-    # 3. Breathing rate
-    br_series = features[:, 1]
-    axes[2 - idx_adj].plot(feature_times, br_series, "c-", linewidth=1.5)
-    axes[2 - idx_adj].set_ylabel("Breathing Rate\n(breaths/min)", fontsize=10)
-    axes[2 - idx_adj].grid(True, alpha=0.3)
 
     # 4. Frequency sum
     freq_sum_series = features[:, 0]
@@ -1311,20 +1341,9 @@ def plot_subject_results(
     axes[3 - idx_adj].set_ylabel("Frequency Sum\n(normalized)", fontsize=10)
     axes[3 - idx_adj].grid(True, alpha=0.3)
 
-    if features.shape[1] > 3:
-        # 5. Breathing rate standard deviation as a blue bar, like an error bar
-        br_std_series = features[:, 3]
-        axes[2 - idx_adj].fill_between(
-            feature_times,
-            br_series - br_std_series,
-            br_series + br_std_series,
-            color="blue",
-            alpha=0.3,
-            label="BR Std",
-        )
-
+    if features.shape[1] > 2:
         # 6. Heart rate standard deviation
-        hr_std_series = features[:, 4]
+        hr_std_series = features[:, 2]
         axes[1 - idx_adj].fill_between(
             feature_times,
             hr_series - hr_std_series,
@@ -1335,13 +1354,14 @@ def plot_subject_results(
         )
 
     # Multi-class: stacked probability plot
-    colors = ["yellow", "lightblue", "darkblue", "red"] \
-        if num_classes <= 4 else (
-            ["yellow", "lightblue", "red"] if num_classes == 2 else (
-                ["yellow", "blue"]
-            )
+    colors = (
+        ["yellow", "lightblue", "darkblue", "red"]
+        if num_classes <= 4
+        else (
+            ["yellow", "lightblue", "red"] if num_classes == 2 else (["yellow", "blue"])
         )
-    output_times = feature_times[::len(feature_times)//len(y_pred_prob)]
+    )
+    output_times = feature_times[:: len(feature_times) // len(y_pred_prob)]
     axes[4 - idx_adj].stackplot(
         output_times,
         *[y_pred_prob[:, i] for i in range(num_classes)],
@@ -1385,8 +1405,11 @@ def plot_subject_results(
         )
 
         if y_pred_class is None:
-            y_pred_class = (np.argmax(y_pred_prob, axis=1) \
-                if scorer is None else scorer.predict(y_pred=y_pred_prob))
+            y_pred_class = (
+                np.argmax(y_pred_prob, axis=1)
+                if scorer is None
+                else scorer.predict(y_pred=y_pred_prob)
+            )
         axes[5 - idx_adj].step(
             output_times,
             y_pred_class,
@@ -1418,28 +1441,21 @@ def plot_subject_results(
     else:
         plt.show()
 
-def add_subplot_title(ax: plt.Axes, title: str, fontsize: int):
-    """
-    Add a title to the subplot with a specific font size.
-    """
-    ax.set_title(title, fontsize=fontsize, fontweight="bold", loc="left", pad=20)
 
-def plot_sleep_wake_performance(cv_results: pd.DataFrame,
-                                dataset_pretty_names: dict | None = None,
-                                save_path=None):
+def plot_sleep_wake_performance(
+    cv_results: pd.DataFrame, dataset_pretty_names: dict | None = None, save_path=None
+):
     """Create box plots of sleep/wake performance metrics across all cross-validation folds."""
     # Group metrics by dataset
     train_datasets = cv_results["train_dataset"].unique()
-    fig, axes = plt.subplots(nrows=2, 
-                             ncols=len(train_datasets),
-                             figsize=(15, 10),
-                             sharex=True,
-                             sharey=True)
+    fig, axes = plt.subplots(
+        nrows=2, ncols=len(train_datasets), figsize=(15, 10), sharex=True, sharey=True
+    )
     # if just 1 set, make the code below work by reshaping the (numpy array) axes
     if len(train_datasets) == 1:
         axes = axes[None, :]
 
-    row_labels = ["A", "B"][:len(train_datasets)]
+    row_labels = ["A", "B"][: len(train_datasets)]
     subplot_title_size = 24
     axes[0, 0].set_xlim(0, 1)
 
@@ -1471,9 +1487,9 @@ def plot_sleep_wake_performance(cv_results: pd.DataFrame,
         add_subplot_title(
             axes[i, 0], title=f"{row_labels[i]}1", fontsize=subplot_title_size
         )
-        axes[i, 0].set_xlabel("Wake Accuracy"
-                              if i == (len(train_datasets) - 1)
-                              else None)
+        axes[i, 0].set_xlabel(
+            "Wake Accuracy" if i == (len(train_datasets) - 1) else None
+        )
         # Remove legend title if legend exists
         # legend = axes[i, 0].get_legend()
         # if legend:
@@ -1482,8 +1498,12 @@ def plot_sleep_wake_performance(cv_results: pd.DataFrame,
         # Add mean lines for wake accuracy
         means = []
         stds = []
-        for j, test_dataset in enumerate(train_data_copy["test_dataset_pretty"].unique()):
-            subset = train_data_copy[train_data_copy["test_dataset_pretty"] == test_dataset]
+        for j, test_dataset in enumerate(
+            train_data_copy["test_dataset_pretty"].unique()
+        ):
+            subset = train_data_copy[
+                train_data_copy["test_dataset_pretty"] == test_dataset
+            ]
             mean_val = subset["wake_accuracy"].mean()
             means.append(mean_val)
             std_val = subset["wake_accuracy"].std()
@@ -1528,8 +1548,12 @@ def plot_sleep_wake_performance(cv_results: pd.DataFrame,
         # Add mean lines for sleep accuracy
         sleep_means = []
         sleep_stds = []
-        for j, test_dataset in enumerate(train_data_copy["test_dataset_pretty"].unique()):
-            subset = train_data_copy[train_data_copy["test_dataset_pretty"] == test_dataset]
+        for j, test_dataset in enumerate(
+            train_data_copy["test_dataset_pretty"].unique()
+        ):
+            subset = train_data_copy[
+                train_data_copy["test_dataset_pretty"] == test_dataset
+            ]
             mean_val = subset["sleep_accuracy"].mean()
             sleep_means.append(mean_val)
             std_val = subset["sleep_accuracy"].std()
@@ -1547,7 +1571,9 @@ def plot_sleep_wake_performance(cv_results: pd.DataFrame,
             [
                 f"{test_dataset} ({mean:.2f} ± {std:.2f})"
                 for test_dataset, mean, std in zip(
-                    train_data_copy["test_dataset_pretty"].unique(), sleep_means, sleep_stds
+                    train_data_copy["test_dataset_pretty"].unique(),
+                    sleep_means,
+                    sleep_stds,
                 )
             ]
         )
@@ -1555,7 +1581,10 @@ def plot_sleep_wake_performance(cv_results: pd.DataFrame,
     fig.tight_layout(pad=0.5)
     plt.savefig(save_path, dpi=300, bbox_inches="tight") if save_path else plt.show()
 
-def plot_performance_histograms_complete(all_metrics, num_classes, class_names, save_path=None):
+
+def plot_performance_histograms_complete(
+    all_metrics, num_classes, class_names, save_path=None
+):
     """Create histograms of performance metrics across all cross-validation folds."""
     # Group metrics by dataset
     metrics_by_dataset = defaultdict(list)
@@ -1590,7 +1619,7 @@ def plot_performance_histograms_complete(all_metrics, num_classes, class_names, 
                 color=color,
                 edgecolor="black",
                 label=dataset_label,
-                density=True
+                density=True,
             )
             axes[0, 1].hist(
                 wake_acc,
@@ -1599,7 +1628,7 @@ def plot_performance_histograms_complete(all_metrics, num_classes, class_names, 
                 color=color,
                 edgecolor="black",
                 label=dataset_label,
-                density=True
+                density=True,
             )
             axes[1, 1].hist(
                 overall_acc,
@@ -1608,7 +1637,7 @@ def plot_performance_histograms_complete(all_metrics, num_classes, class_names, 
                 color=color,
                 edgecolor="black",
                 label=dataset_label,
-                density=True
+                density=True,
             )
 
             # plot the mean as a vertical dashed line at 60% opacity
@@ -1642,9 +1671,13 @@ def plot_performance_histograms_complete(all_metrics, num_classes, class_names, 
         )
         axes[0, 1].grid(True, alpha=0.3)
 
-
         axes[1, 1].hist(
-            overall_acc, bins=bins_to_use, alpha=0.7, color="red", edgecolor="black", density=True
+            overall_acc,
+            bins=bins_to_use,
+            alpha=0.7,
+            color="red",
+            edgecolor="black",
+            density=True,
         )
         axes[1, 1].set_xlabel("Overall Accuracy")
         axes[1, 1].set_ylabel("Count")
@@ -1664,7 +1697,6 @@ def plot_performance_histograms_complete(all_metrics, num_classes, class_names, 
         fig, axes = plt.subplots(n_rows, n_cols, figsize=(12, 4 * n_rows))
         axes = axes.flatten()
 
-
         # Overall accuracy
         for dataset_name, metrics in metrics_by_dataset.items():
             overall_acc = [m["overall_accuracy"] for m in metrics]
@@ -1677,7 +1709,7 @@ def plot_performance_histograms_complete(all_metrics, num_classes, class_names, 
                 color=color,
                 edgecolor="black",
                 label=dataset_label,
-                density=True
+                density=True,
             )
             axes[0].axvline(
                 np.mean(overall_acc), color=color, linestyle="--", alpha=0.6
@@ -1708,7 +1740,7 @@ def plot_performance_histograms_complete(all_metrics, num_classes, class_names, 
                     color=color,
                     edgecolor="black",
                     label=dataset_label,
-                    density=True
+                    density=True,
                 )
 
             axes[i + 1].set_xlabel(f"{class_name} Accuracy")
@@ -1745,15 +1777,17 @@ def plot_data_alignment(
     best_overlap: float,
     fig_save_dir: str,
     n_plots=5,
-    wake_class_label='W',
+    wake_class_label="W",
     needs_mapping=False,
 ):
     unique_psg = psg_data[PSG_COL].unique()
     if needs_mapping:
         mapping = {label: idx for idx, label in enumerate(unique_psg)}
-        psg_data[f'{PSG_COL}_numeric'] = psg_data[PSG_COL].apply(lambda x: mapping[x] if x in mapping else np.nan)
+        psg_data[f"{PSG_COL}_numeric"] = psg_data[PSG_COL].apply(
+            lambda x: mapping[x] if x in mapping else np.nan
+        )
     else:
-        psg_data[f'{PSG_COL}_numeric'] = psg_data[PSG_COL]
+        psg_data[f"{PSG_COL}_numeric"] = psg_data[PSG_COL]
     min_x = best_shift_seconds - 500
     max_x = accelerometer_data[TIMESTAMP_COL].max() + best_shift_seconds + 500
 
@@ -1761,37 +1795,42 @@ def plot_data_alignment(
     fig, axs = plt.subplots(n_plots, 1, figsize=(25, n_plots * 3), sharex=False)
     # make all tick and label sizes larger
     for ax in axs:
-        ax.tick_params(axis='both', which='major', labelsize=16)
-        ax.tick_params(axis='both', which='minor', labelsize=14)
+        ax.tick_params(axis="both", which="major", labelsize=16)
+        ax.tick_params(axis="both", which="minor", labelsize=14)
         ax.xaxis.label.set_size(18)
         ax.yaxis.label.set_size(18)
         ax.title.set_size(18)
 
-
-    axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[X_COL], label='X')
-    axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[Y_COL], label='Y')
-    axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[Z_COL], label='Z')
-    axs[0].set_title(f'Accelerometer Data for Subject {subject_id}', fontsize=18)
-    axs[0].set_ylabel('Acceleration')
+    axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[X_COL], label="X")
+    axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[Y_COL], label="Y")
+    axs[0].plot(accelerometer_data[TIMESTAMP_COL], accelerometer_data[Z_COL], label="Z")
+    axs[0].set_title(f"Accelerometer Data for Subject {subject_id}", fontsize=18)
+    axs[0].set_ylabel("Acceleration")
     axs[0].set_xlim(min_x, max_x)
     axs[0].legend()
     axs[0].grid()
 
     # Wake periods
     wake_mask = psg_data[PSG_COL] == wake_class_label
-    wake_starts = psg_data[TIMESTAMP_COL][wake_mask & (~wake_mask.shift(1, fill_value=False))]
-    wake_ends = psg_data[TIMESTAMP_COL][wake_mask & (~wake_mask.shift(-1, fill_value=False))]
+    wake_starts = psg_data[TIMESTAMP_COL][
+        wake_mask & (~wake_mask.shift(1, fill_value=False))
+    ]
+    wake_ends = psg_data[TIMESTAMP_COL][
+        wake_mask & (~wake_mask.shift(-1, fill_value=False))
+    ]
     for i in [0, 2, 4]:
         for start, end in zip(wake_starts, wake_ends):
-            axs[i].axvspan(start, end, color='grey', alpha=0.3)
-        wake_patch = Patch(color='grey', alpha=0.3, label='Wake Periods')
-        axs[i].legend(handles=[wake_patch] + axs[i].get_legend_handles_labels()[0], loc='upper right')
+            axs[i].axvspan(start, end, color="grey", alpha=0.3)
+        wake_patch = Patch(color="grey", alpha=0.3, label="Wake Periods")
+        axs[i].legend(
+            handles=[wake_patch] + axs[i].get_legend_handles_labels()[0],
+            loc="upper right",
+        )
 
-
-    axs[1].plot(psg_data[TIMESTAMP_COL], psg_data[f'{PSG_COL}_numeric'], color='orange')
-    axs[1].set_title(f'PSG Data for Subject {subject_id}', fontsize=18)
-    axs[1].set_ylabel('PSG Stage')
-    axs[1].set_xlabel('Time')
+    axs[1].plot(psg_data[TIMESTAMP_COL], psg_data[f"{PSG_COL}_numeric"], color="orange")
+    axs[1].set_title(f"PSG Data for Subject {subject_id}", fontsize=18)
+    axs[1].set_ylabel("PSG Stage")
+    axs[1].set_xlabel("Time")
     axs[1].set_ylim(-0.5, len(unique_psg) + 0.5)
     axs[1].set_yticks(range(len(unique_psg)))
     axs[1].set_yticklabels(unique_psg)
@@ -1800,30 +1839,43 @@ def plot_data_alignment(
     print("finished plotting PSG")
 
     # Activity proxy
-    axs[2].plot(accelerometer_data[TIMESTAMP_COL], binary_activity, color='green')
-    axs[2].set_title(f'Activity for Subject {subject_id} - Overlap with Wake: {original_overlap:.2f}',
-                     fontsize=18)
-    axs[2].set_ylabel('Activity')
-    axs[2].set_xlabel('Time')
+    axs[2].plot(accelerometer_data[TIMESTAMP_COL], binary_activity, color="green")
+    axs[2].set_title(
+        f"Activity for Subject {subject_id} - Overlap with Wake: {original_overlap:.2f}",
+        fontsize=18,
+    )
+    axs[2].set_ylabel("Activity")
+    axs[2].set_xlabel("Time")
     axs[2].set_xlim(min_x, max_x)
     axs[2].grid()
     print("finished plotting activity")
 
-    axs[3].plot(time_shift_seconds, overlaps, marker='o')
-    axs[3].set_title(f'Overlap between Activity and Wake vs. Time Shift for Subject {subject_id}',
-                     fontsize=18)
-    axs[3].set_xlabel('Activity time shift (seconds)')
-    axs[3].set_ylabel('Overlap')
-    axs[3].axvline(best_shift_seconds, color='red', linestyle='--', label='Selected Shift')
+    axs[3].plot(time_shift_seconds, overlaps, marker="o")
+    axs[3].set_title(
+        f"Overlap between Activity and Wake vs. Time Shift for Subject {subject_id}",
+        fontsize=18,
+    )
+    axs[3].set_xlabel("Activity time shift (seconds)")
+    axs[3].set_ylabel("Overlap")
+    axs[3].axvline(
+        best_shift_seconds, color="red", linestyle="--", label="Selected Shift"
+    )
     axs[3].legend()
     axs[3].grid()
     print("finished plotting overlap vs shift")
 
-    axs[4].plot(accelerometer_data[TIMESTAMP_COL] + best_shift_seconds, binary_activity, color='purple', label='Shifted Activity')
-    axs[4].set_title(f'Best Alignment for Subject {subject_id} - Shift: {best_shift_seconds} seconds - Overlap: {best_overlap:.2f}',
-                     fontsize=18)
-    axs[4].set_ylabel('Binary Indicator')
-    axs[4].set_xlabel('Time')
+    axs[4].plot(
+        accelerometer_data[TIMESTAMP_COL] + best_shift_seconds,
+        binary_activity,
+        color="purple",
+        label="Shifted Activity",
+    )
+    axs[4].set_title(
+        f"Best Alignment for Subject {subject_id} - Shift: {best_shift_seconds} seconds - Overlap: {best_overlap:.2f}",
+        fontsize=18,
+    )
+    axs[4].set_ylabel("Binary Indicator")
+    axs[4].set_xlabel("Time")
     axs[4].legend()
     axs[4].set_xlim(min_x, max_x)
     axs[4].grid()
@@ -1831,7 +1883,7 @@ def plot_data_alignment(
     print(f"Saving alignment figure for subject {subject_id} to {fig_save_dir}")
 
     plt.tight_layout()
-    plt.savefig(os.path.join(fig_save_dir, f'{subject_id}_accel_psg.png'))
+    plt.savefig(os.path.join(fig_save_dir, f"{subject_id}_accel_psg.png"))
     plt.close()
 
 
@@ -1856,23 +1908,23 @@ def get_wake_periods(y_true, output_time):
 
 
 def plot_data_alignment_comparison(
-        input_time_original,
-        freq_sum_original,
-        output_time_original,
-        y_true_original,
-        input_time_aligned,
-        freq_sum_aligned,
-        output_time_aligned,
-        y_true_aligned,
-        binary_activity_original_time,
-        binary_activity_original,
-        binary_activity_aligned_time,
-        binary_activity_aligned,
-        subject_id: str,
-        best_shift_seconds: float,
-        fig_save_location: str,
-        show_fig: bool = False,
-        save_fig: bool = True
+    input_time_original,
+    freq_sum_original,
+    output_time_original,
+    y_true_original,
+    input_time_aligned,
+    freq_sum_aligned,
+    output_time_aligned,
+    y_true_aligned,
+    binary_activity_original_time,
+    binary_activity_original,
+    binary_activity_aligned_time,
+    binary_activity_aligned,
+    subject_id: str,
+    best_shift_seconds: float,
+    fig_save_location: str,
+    show_fig: bool = False,
+    save_fig: bool = True,
 ):
 
     plt.style.use("default")
@@ -1880,56 +1932,85 @@ def plot_data_alignment_comparison(
     fig, axs = plt.subplots(n_plots, 1, figsize=(25, n_plots * 5), sharex=True)
 
     for ax in axs:
-        ax.tick_params(axis='both', which='major', labelsize=16)
-        ax.tick_params(axis='both', which='minor', labelsize=14)
+        ax.tick_params(axis="both", which="major", labelsize=16)
+        ax.tick_params(axis="both", which="minor", labelsize=14)
         ax.xaxis.label.set_size(18)
         ax.yaxis.label.set_size(18)
         ax.title.set_size(18)
 
     # Original plot
-    axs[0].plot(input_time_original, freq_sum_original, label='Original Freq sum', color='blue')
-    axs[0].step(binary_activity_original_time, binary_activity_original * np.max(freq_sum_original), label='Original Activity', where='post', color='tab:red', alpha=0.5)
+    axs[0].plot(
+        input_time_original, freq_sum_original, label="Original Freq sum", color="blue"
+    )
+    axs[0].step(
+        binary_activity_original_time,
+        binary_activity_original * np.max(freq_sum_original),
+        label="Original Activity",
+        where="post",
+        color="tab:red",
+        alpha=0.5,
+    )
     wake_starts, wake_ends = get_wake_periods(y_true_original, output_time_original)
     for start, end in zip(wake_starts, wake_ends):
-        axs[0].axvspan(start, end, color='grey', alpha=0.3)
-    wake_patch = Patch(color='grey', alpha=0.3, label='Wake Periods')
-    axs[0].legend(handles=[wake_patch] + axs[0].get_legend_handles_labels()[0], loc='upper right')
-    axs[0].set_title(f'Original Data for Subject {subject_id}', fontsize=18)
-    axs[0].set_ylabel('Frequency Sum')
-    axs[0].set_xlabel('Time (hours)')
+        axs[0].axvspan(start, end, color="grey", alpha=0.3)
+    wake_patch = Patch(color="grey", alpha=0.3, label="Wake Periods")
+    axs[0].legend(
+        handles=[wake_patch] + axs[0].get_legend_handles_labels()[0], loc="upper right"
+    )
+    axs[0].set_title(f"Original Data for Subject {subject_id}", fontsize=18)
+    axs[0].set_ylabel("Frequency Sum")
+    axs[0].set_xlabel("Time (hours)")
 
     # Aligned plot
-    axs[1].plot(input_time_aligned, freq_sum_aligned, label='Aligned Freq sum', color='blue')
-    axs[1].step(binary_activity_aligned_time, binary_activity_aligned * np.max(freq_sum_aligned), label='Aligned Activity', where='post', color='tab:red', alpha=0.5)
+    axs[1].plot(
+        input_time_aligned, freq_sum_aligned, label="Aligned Freq sum", color="blue"
+    )
+    axs[1].step(
+        binary_activity_aligned_time,
+        binary_activity_aligned * np.max(freq_sum_aligned),
+        label="Aligned Activity",
+        where="post",
+        color="tab:red",
+        alpha=0.5,
+    )
     wake_starts, wake_ends = get_wake_periods(y_true_aligned, output_time_aligned)
     for start, end in zip(wake_starts, wake_ends):
-        axs[1].axvspan(start, end, color='grey', alpha=0.3)
-    wake_patch = Patch(color='grey', alpha=0.3, label='Wake Periods')
-    axs[1].legend(handles=[wake_patch] + axs[1].get_legend_handles_labels()[0], loc='upper right')
-    axs[1].set_title(f'Aligned Data for Subject {subject_id}, shift: {best_shift_seconds} seconds', fontsize=18)
-    axs[1].set_ylabel('Frequency Sum')
-    axs[1].set_xlabel('Time (hours)')
+        axs[1].axvspan(start, end, color="grey", alpha=0.3)
+    wake_patch = Patch(color="grey", alpha=0.3, label="Wake Periods")
+    axs[1].legend(
+        handles=[wake_patch] + axs[1].get_legend_handles_labels()[0], loc="upper right"
+    )
+    axs[1].set_title(
+        f"Aligned Data for Subject {subject_id}, shift: {best_shift_seconds} seconds",
+        fontsize=18,
+    )
+    axs[1].set_ylabel("Frequency Sum")
+    axs[1].set_xlabel("Time (hours)")
 
     plt.tight_layout()
 
     if show_fig:
         plt.show()
     if save_fig:
-        plt.savefig(f"{fig_save_location}/subject_{subject_id}_alignment_comparison.png", dpi=350)
+        plt.savefig(
+            f"{fig_save_location}/subject_{subject_id}_alignment_comparison.png",
+            dpi=350,
+        )
+
 
 def plot_hyperparameter_pareto_selection(
-        trial_results: pd.DataFrame,
-        pareto_mask: np.ndarray,
-        best_trial_index: int,
-        columns_to_plot: list[str],
-        save_path: str | Path | None = None,
-        axis_label_fontsize: int = 18,
-        axis_tick_fontsize: int = 16,
+    trial_results: pd.DataFrame,
+    pareto_mask: np.ndarray,
+    best_trial_index: int,
+    columns_to_plot: list[str],
+    save_path: str | Path | None = None,
+    axis_label_fontsize: int = 18,
+    axis_tick_fontsize: int = 16,
 ):
     """
-    Create a pairwise scatter plot matrix of accuracy metrics, highlighting 
+    Create a pairwise scatter plot matrix of accuracy metrics, highlighting
     the Pareto front and the selected best trial.
-    
+
     Parameters:
     -----------
     trial_results : pd.DataFrame
@@ -1944,120 +2025,146 @@ def plot_hyperparameter_pareto_selection(
         Path to save the figure, if None will show the plot
     """
     n_metrics = len(columns_to_plot)
-    
+
     # Create larger figure with more spacing
     fig, axes = plt.subplots(n_metrics, n_metrics, figsize=(16, 16))
-    
+
     # Adjust spacing between subplots
     plt.subplots_adjust(hspace=0.3, wspace=0.3)
-    
+
     # Create color mapping based on AUC if available
-    if 'auc' in trial_results.columns:
-        colors = trial_results['auc'].values
-        colormap = 'winter'  # Changed from 'viridis'
+    if "auc" in trial_results.columns:
+        colors = trial_results["auc"].values
+        colormap = "winter"  # Changed from 'viridis'
     else:
-        colors = 'lightblue'
+        colors = "lightblue"
         colormap = None
-    
+
     # Create shorter labels for better readability
-    short_labels = [col.replace('_accuracy', '') for col in columns_to_plot]
-    
+    short_labels = [col.replace("_accuracy", "") for col in columns_to_plot]
+
     for i in range(n_metrics):
         for j in range(n_metrics):
             ax = axes[i, j]
-            
+
             if i == j:
                 # Diagonal: histogram of the metric
-                ax.hist(trial_results[columns_to_plot[i]], bins=20, alpha=0.7, color='lightblue')
+                ax.hist(
+                    trial_results[columns_to_plot[i]],
+                    bins=20,
+                    alpha=0.7,
+                    color="lightblue",
+                )
                 ax.set_xlabel(short_labels[i], fontsize=axis_label_fontsize)
-                ax.set_ylabel('Count', fontsize=axis_label_fontsize)
-                
+                ax.set_ylabel("Count", fontsize=axis_label_fontsize)
+
                 # Add vertical line for best trial
                 best_value = trial_results.loc[best_trial_index, columns_to_plot[i]]
-                ax.axvline(best_value, color='red', linestyle='--', linewidth=1)
+                ax.axvline(best_value, color="red", linestyle="--", linewidth=1)
                 ax.tick_params(labelsize=axis_tick_fontsize)
 
-                
             elif i > j:  # Lower triangle only
                 # Off-diagonal: scatter plot
                 x_col = columns_to_plot[j]
                 y_col = columns_to_plot[i]
-                
+
                 # Plot all trials
                 scatter = ax.scatter(
-                    trial_results[x_col], 
-                    trial_results[y_col], 
-                    c=colors, 
-                    cmap=colormap, 
-                    alpha=0.6, 
+                    trial_results[x_col],
+                    trial_results[y_col],
+                    c=colors,
+                    cmap=colormap,
+                    alpha=0.6,
                     s=25,
-                    label='All Trials' if i == n_metrics-1 and j == 0 else ""
+                    label="All Trials" if i == n_metrics - 1 and j == 0 else "",
                 )
-                
+
                 # Highlight Pareto front trials
                 pareto_trials = trial_results[pareto_mask]
                 pareto_scatter = ax.scatter(
-                    pareto_trials[x_col], 
-                    pareto_trials[y_col], 
-                    facecolors='none', 
-                    edgecolors='gray', 
-                    s=50, 
+                    pareto_trials[x_col],
+                    pareto_trials[y_col],
+                    facecolors="none",
+                    edgecolors="gray",
+                    s=50,
                     linewidths=1.5,
                     alpha=0.75,
-                    label='Pareto Front' if i == n_metrics-1 and j == 0 else ""
+                    label="Pareto Front" if i == n_metrics - 1 and j == 0 else "",
                 )
-                
+
                 # Highlight the selected best trial
                 best_x = trial_results.loc[best_trial_index, x_col]
                 best_y = trial_results.loc[best_trial_index, y_col]
                 best_scatter = ax.scatter(
-                    best_x, 
-                    best_y, 
-                    color='red', 
-                    s=80, 
-                    marker='*', 
-                    edgecolors='black', 
+                    best_x,
+                    best_y,
+                    color="red",
+                    s=80,
+                    marker="*",
+                    edgecolors="black",
                     linewidths=1,
                     zorder=5,
-                    label='Best Trial' if i == n_metrics-1 and j == 0 else ""
+                    label="Best Trial" if i == n_metrics - 1 and j == 0 else "",
                 )
-                
+
                 # Add crosshairs for the best trial
-                ax.axvline(best_x, color='red', linestyle='--', alpha=0.7, linewidth=1)
-                ax.axhline(best_y, color='red', linestyle='--', alpha=0.7, linewidth=1)
-                
+                ax.axvline(best_x, color="red", linestyle="--", alpha=0.7, linewidth=1)
+                ax.axhline(best_y, color="red", linestyle="--", alpha=0.7, linewidth=1)
+
                 ax.set_xlabel(short_labels[j], fontsize=axis_label_fontsize)
                 ax.set_ylabel(short_labels[i], fontsize=axis_label_fontsize)
                 ax.grid(True, alpha=0.3)
-                
+
                 # Improve tick formatting
                 ax.tick_params(labelsize=axis_tick_fontsize)
-                
+
             else:  # Upper triangle - hide these
                 ax.set_visible(False)
-    
+
     # Create legend in the upper right corner
     # Use one of the empty upper triangle spaces for the legend
     legend_ax = axes[0, -1]  # Top-right corner
     legend_ax.set_visible(True)
     legend_ax.set_xlim(0, 1)
     legend_ax.set_ylim(0, 1)
-    legend_ax.axis('off')
-    
+    legend_ax.axis("off")
+
     # Create dummy scatter plots for legend
     legend_elements = [
-        plt.scatter([], [], c='lightblue', s=25, alpha=0.6, label='All Trials'),
-        plt.scatter([], [], facecolors='none', edgecolors='gray', s=50, 
-                   linewidths=1.5, alpha=0.75, label='Pareto Front'),
-        plt.scatter([], [], color='red', s=80, marker='*', edgecolors='black', 
-                   linewidths=1, label='Best Trial')
+        plt.scatter([], [], c="lightblue", s=25, alpha=0.6, label="All Trials"),
+        plt.scatter(
+            [],
+            [],
+            facecolors="none",
+            edgecolors="gray",
+            s=50,
+            linewidths=1.5,
+            alpha=0.75,
+            label="Pareto Front",
+        ),
+        plt.scatter(
+            [],
+            [],
+            color="red",
+            s=80,
+            marker="*",
+            edgecolors="black",
+            linewidths=1,
+            label="Best Trial",
+        ),
     ]
-    
-    legend_ax.legend(handles=legend_elements, loc='center', fontsize=axis_tick_fontsize,
-                    frameon=True, fancybox=True, shadow=True)
-    
+
+    legend_ax.legend(
+        handles=legend_elements,
+        loc="center",
+        fontsize=axis_tick_fontsize,
+        frameon=True,
+        fancybox=True,
+        shadow=True,
+    )
+
     # Add a colorbar if using AUC coloring
-    if 'auc' in trial_results.columns and colormap:
+    if "auc" in trial_results.columns and colormap:
         # Find a scatter plot to use for colorbar
         scatter_ax = None
         for i in range(n_metrics):
@@ -2067,23 +2174,29 @@ def plot_hyperparameter_pareto_selection(
                     break
             if scatter_ax:
                 break
-        
+
         if scatter_ax:
             # Create colorbar on the right side of the figure
             cbar = fig.colorbar(
-                scatter, ax=axes.ravel().tolist(), 
-                shrink=0.6, aspect=30, pad=0.02, 
-                location='right', fraction=0.03,
+                scatter,
+                ax=axes.ravel().tolist(),
+                shrink=0.6,
+                aspect=30,
+                pad=0.02,
+                location="right",
+                fraction=0.03,
             )
-            cbar.set_label('AUC', rotation=270, labelpad=20, fontsize=axis_label_fontsize)
+            cbar.set_label(
+                "AUC", rotation=270, labelpad=20, fontsize=axis_label_fontsize
+            )
             cbar.ax.tick_params(labelsize=axis_tick_fontsize)
-    
+
     plt.tight_layout(rect=[0, 0, 1, 0.93])
-    
+
     if save_path:
-        plt.savefig(save_path, dpi=300, bbox_inches="tight", facecolor='white')
+        plt.savefig(save_path, dpi=300, bbox_inches="tight", facecolor="white")
         plt.close()
     else:
         plt.show()
-    
+
     return fig, axes

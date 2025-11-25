@@ -1,0 +1,28 @@
+{
+    "training_sets": [
+        "walch_et_al"
+    ],
+    "testing_sets": [
+        "chop"
+    ],
+    "experiment_flag": "loo-chop",
+    "run_time": 999,
+    "num_classes": 2,
+    "leave_k_out": null,
+    "k_new": null,
+    "run_seed": 48109,
+    "mc_iter": 1,
+    "roc_legend": "Tr: Healthy",
+    "run_extn": "LOO-chop-healthy",
+    "params": {
+        "base_dilation": 2,
+        "base_filters": 4,
+        "dilation_multiplier": 3,
+        "filters_multiplier": 3,
+        "kernel_width": 31,
+        "l1reg": 3.0184161084745957e-06,
+        "lr": 0.004454505021481448,
+        "num_heads": 0,
+        "weight_decay": 0.003020833190612237
+    }
+}

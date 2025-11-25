@@ -62,8 +62,11 @@ class CSVBundle:
     l3o: pd.DataFrame
     clinical_diagnoses: pd.DataFrame
 
+
 def load_cached_model_in_out() -> pds.ModelIOBundle:
-    return pds.ModelIOBundle.from_npz(loo_training_arts / "cv_inputs_healthy_clinical_dreamt.npz")
+    return pds.ModelIOBundle.from_npz(
+        loo_training_arts / "cv_inputs_healthy_clinical_dreamt.npz"
+    )
 
 
 def load_rocs() -> dict:
@@ -72,7 +75,10 @@ def load_rocs() -> dict:
     roc_data = np.load(roc_csv, allow_pickle=True)["arr_0"].item()
     return roc_data
 
+
 NUM_CLASSES = 2
+
+
 def load_csvs() -> CSVBundle:
     loo_csv = loo_results_dir / f"cv_results_{NUM_CLASSES}_stages.csv"
     l3o_csv = l3o_results_dir / f"lko_add_n_results_{NUM_CLASSES}_stages.csv"
@@ -81,13 +87,11 @@ def load_csvs() -> CSVBundle:
     )
 
     loo_df = pd.read_csv(loo_csv)  # if loo_csv.exists() else None
-    l3o_df = pd.read_csv(l3o_csv)  if l3o_csv.exists() else None
+    l3o_df = pd.read_csv(l3o_csv) if l3o_csv.exists() else None
     diagnosis = pd.read_csv(diagnosis_csv)  # if diagnosis_csv.exists() else None
-    if diagnosis is not None:
-        # Standardize subject IDs to match those in the LOO results
-        diagnosis["Subject"] = diagnosis["Subject"].str.replace("AWS", "AWS0")
 
     return CSVBundle(loo=loo_df, l3o=l3o_df, clinical_diagnoses=diagnosis)
+
 
 TRUE_SLEEP_COL = "true_sleep_minutes"
 TST_ERROR_COL = "tst_error"
@@ -280,6 +284,7 @@ def plot_tst_bland_altman(
 
     return fig, ax
 
+
 def compute_aucs(roc_curves: dict) -> Dict[str, float]:
     """
     Compute AUC for each ROC curve in the provided dictionary.
@@ -301,8 +306,6 @@ def compute_aucs(roc_curves: dict) -> Dict[str, float]:
         auc = scipy.integrate.trapezoid(tpr, fpr)
         aucs[test_key] = auc
     return aucs
-
-
 
 
 OSA_COL = "OSA status"
@@ -457,7 +460,13 @@ def create_multipart_figure(
 
     return canvas
 
-def make_figure_1(loo_extn: str, use_l3o: bool = False, roc_average: str = "mean", roc_average_axis: str = "y"):
+
+def make_figure_1(
+    loo_extn: str,
+    use_l3o: bool = False,
+    roc_average: str = "mean",
+    roc_average_axis: str = "y",
+):
     loo_wake = "loo-wake"
     loo_sleep = "loo-sleep"
     loo_roc = "loo-roc"
@@ -466,14 +475,13 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False, roc_average: str = "mean
     cb_colors = plotting.set_colorblind_friendly_colors()
     plotting.set_global_plotting_style()
     set_tag(loo_extn)
-    
+
     # load in the data, this uses the global environment we set using set_tag
     df_bundle = load_csvs()
     df_bundle = enrich_csvs(df_bundle)
     roc_data = load_rocs()
 
-    boxen_x = sorted(df_bundle.loo[HUE_COL].unique(), 
-                     key=plotting.set_order_mapper)
+    boxen_x = sorted(df_bundle.loo[HUE_COL].unique(), key=plotting.set_order_mapper)
     boxen_colors = plotting.make_boxen_colors(df_bundle.loo, HUE_COL)
     colors_sorted = [boxen_colors[k] for k in boxen_x]
     mosaic = [[loo_wake, loo_sleep], [loo_diagnosis, loo_roc]]
@@ -510,20 +518,24 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False, roc_average: str = "mean
     # Get unique combinations for positioning
     testing_sets = df_bundle.loo[TESTING_SET_COL].unique()
     training_sets = df_bundle.loo[HUE_COL].unique()
-    
+
     for i, test_set in enumerate(testing_sets):
         for j, train_set in enumerate(boxen_x):
             subset_data = df_bundle.loo[
-                (df_bundle.loo[TESTING_SET_COL] == test_set) & 
-                (df_bundle.loo[HUE_COL] == train_set)
+                (df_bundle.loo[TESTING_SET_COL] == test_set)
+                & (df_bundle.loo[HUE_COL] == train_set)
             ]
             if len(subset_data) > 0:
                 median_val = subset_data[WAKE_ACC_COL].median()
                 # Position based on boxenplot layout: x position for test set, offset for hue
-                x_pos = i + (j - len(training_sets)/2 + 0.5) * 0.25
+                x_pos = i + (j - len(training_sets) / 2 + 0.5) * 0.25
                 ax[loo_wake].text(
-                    x_pos, median_val, f"{median_val:.3f}", 
-                    ha="center", va="bottom", fontsize=10
+                    x_pos,
+                    median_val,
+                    f"{median_val:.3f}",
+                    ha="center",
+                    va="bottom",
+                    fontsize=10,
                 )
 
     # MARK: loo sleep
@@ -558,16 +570,19 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False, roc_average: str = "mean
     for i, osa_status in enumerate(osa_order):
         for j, train_set in enumerate(training_sets_diag):
             subset_data = na_filled[
-                (na_filled[OSA_COL] == osa_status) & 
-                (na_filled[HUE_COL] == train_set)
+                (na_filled[OSA_COL] == osa_status) & (na_filled[HUE_COL] == train_set)
             ]
             if len(subset_data) > 0:
                 median_val = subset_data[WAKE_ACC_COL].median()
                 # Position based on boxenplot layout: x position for OSA status, offset for hue
-                x_pos = i + (j - len(training_sets_diag)/2 + 0.5) * 0.25
+                x_pos = i + (j - len(training_sets_diag) / 2 + 0.5) * 0.25
                 ax[loo_diagnosis].text(
-                    x_pos, median_val, f"{median_val:.3f}", 
-                    ha="center", va="bottom", fontsize=10
+                    x_pos,
+                    median_val,
+                    f"{median_val:.3f}",
+                    ha="center",
+                    va="bottom",
+                    fontsize=10,
                 )
 
     # MARK: loo roc
@@ -624,7 +639,6 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False, roc_average: str = "mean
                 i, median, f"{median:.3f}", ha="center", va="bottom", fontsize=12
             )
 
-
     # make loo_sleep legend horizontal,
     # with title
     legend = ax[loo_sleep].get_legend()
@@ -645,58 +659,62 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False, roc_average: str = "mean
     if use_l3o:
         plotting.add_subplot_title(ax[l3o_wake], "E", fontsize=title_font_size)
     fig.tight_layout(pad=0.5)
-    
+
     # Generate quantile information CSV with one row per train set + test set combination
     quantile_data = []
-    
+
     # Process LOO data for wake accuracy
     for train_set in df_bundle.loo[TRAINING_SET_COL].unique():
         for test_set in df_bundle.loo[TESTING_SET_COL].unique():
             subset = df_bundle.loo[
-                (df_bundle.loo[TRAINING_SET_COL] == train_set) & 
-                (df_bundle.loo[TESTING_SET_COL] == test_set)
+                (df_bundle.loo[TRAINING_SET_COL] == train_set)
+                & (df_bundle.loo[TESTING_SET_COL] == test_set)
             ]
             if len(subset) > 0:
                 wake_acc_data = subset[WAKE_ACC_COL]
                 quantiles = wake_acc_data.quantile([0.25, 0.5, 0.75])
-                quantile_data.append({
-                    'train_set': train_set,
-                    'test_set': test_set,
-                    'metric': 'wake_accuracy',
-                    'count': len(wake_acc_data),
-                    'mean': wake_acc_data.mean(),
-                    'std': wake_acc_data.std(),
-                    'min': wake_acc_data.min(),
-                    'q25': quantiles[0.25],
-                    'median': quantiles[0.5],
-                    'q75': quantiles[0.75],
-                    'max': wake_acc_data.max()
-                })
-    
+                quantile_data.append(
+                    {
+                        "train_set": train_set,
+                        "test_set": test_set,
+                        "metric": "wake_accuracy",
+                        "count": len(wake_acc_data),
+                        "mean": wake_acc_data.mean(),
+                        "std": wake_acc_data.std(),
+                        "min": wake_acc_data.min(),
+                        "q25": quantiles[0.25],
+                        "median": quantiles[0.5],
+                        "q75": quantiles[0.75],
+                        "max": wake_acc_data.max(),
+                    }
+                )
+
     # Process LOO data for sleep accuracy
     for train_set in df_bundle.loo[TRAINING_SET_COL].unique():
         for test_set in df_bundle.loo[TESTING_SET_COL].unique():
             subset = df_bundle.loo[
-                (df_bundle.loo[TRAINING_SET_COL] == train_set) & 
-                (df_bundle.loo[TESTING_SET_COL] == test_set)
+                (df_bundle.loo[TRAINING_SET_COL] == train_set)
+                & (df_bundle.loo[TESTING_SET_COL] == test_set)
             ]
             if len(subset) > 0:
                 sleep_acc_data = subset["sleep_accuracy"]
                 quantiles = sleep_acc_data.quantile([0.25, 0.5, 0.75])
-                quantile_data.append({
-                    'train_set': train_set,
-                    'test_set': test_set,
-                    'metric': 'sleep_accuracy',
-                    'count': len(sleep_acc_data),
-                    'mean': sleep_acc_data.mean(),
-                    'std': sleep_acc_data.std(),
-                    'min': sleep_acc_data.min(),
-                    'q25': quantiles[0.25],
-                    'median': quantiles[0.5],
-                    'q75': quantiles[0.75],
-                    'max': sleep_acc_data.max()
-                })
-    
+                quantile_data.append(
+                    {
+                        "train_set": train_set,
+                        "test_set": test_set,
+                        "metric": "sleep_accuracy",
+                        "count": len(sleep_acc_data),
+                        "mean": sleep_acc_data.mean(),
+                        "std": sleep_acc_data.std(),
+                        "min": sleep_acc_data.min(),
+                        "q25": quantiles[0.25],
+                        "median": quantiles[0.5],
+                        "q75": quantiles[0.75],
+                        "max": sleep_acc_data.max(),
+                    }
+                )
+
     # Process L3O data for wake accuracy
     if use_l3o and df_bundle.l3o is not None:
         for n_added in df_bundle.l3o[N_ADDED_COL].unique():
@@ -704,31 +722,37 @@ def make_figure_1(loo_extn: str, use_l3o: bool = False, roc_average: str = "mean
             if len(subset) > 0:
                 wake_acc_data = subset[WAKE_ACC_COL]
                 quantiles = wake_acc_data.quantile([0.25, 0.5, 0.75])
-                quantile_data.append({
-                    'train_set': f'L3O_n_added_{n_added}',
-                    'test_set': 'Clinical',
-                    'metric': 'wake_accuracy',
-                    'count': len(wake_acc_data),
-                    'mean': wake_acc_data.mean(),
-                    'std': wake_acc_data.std(),
-                    'min': wake_acc_data.min(),
-                    'q25': quantiles[0.25],
-                    'median': quantiles[0.5],
-                    'q75': quantiles[0.75],
-                    'max': wake_acc_data.max()
-                })
-        
+                quantile_data.append(
+                    {
+                        "train_set": f"L3O_n_added_{n_added}",
+                        "test_set": "Clinical",
+                        "metric": "wake_accuracy",
+                        "count": len(wake_acc_data),
+                        "mean": wake_acc_data.mean(),
+                        "std": wake_acc_data.std(),
+                        "min": wake_acc_data.min(),
+                        "q25": quantiles[0.25],
+                        "median": quantiles[0.5],
+                        "q75": quantiles[0.75],
+                        "max": wake_acc_data.max(),
+                    }
+                )
+
     # Create DataFrame and save to CSV
     quantile_df = pd.DataFrame(quantile_data)
     quantile_csv_path = results_dir / "figure_1_quantile_summary.csv"
     quantile_df.to_csv(quantile_csv_path, index=False)
     print(f"Quantile summary saved to: {quantile_csv_path}")
-    
+
     fig.savefig(loo_results_dir / "figure_1.png", dpi=300)
 
 
 def easy_wake_level_t(
-    activity: np.ndarray, wakes: np.ndarray, non_masked: np.ndarray, t: float, return_counts=False
+    activity: np.ndarray,
+    wakes: np.ndarray,
+    non_masked: np.ndarray,
+    t: float,
+    return_counts=False,
 ) -> np.ndarray:
     """Returns the fraction of easy to score wakes at threshold `t`.
     Assumes that `activty`, `wakes`, and `non_masked` all have the
@@ -746,6 +770,7 @@ def easy_wake_level_t(
             c[total == 0] = np.nan  # set to nan if no non-masked data
     return c
 
+
 def percent_wake(wakes: np.ndarray, non_masked: np.ndarray) -> np.ndarray:
     """Returns the fraction of time spent awake during non-masked periods.
     Assumes that `wakes` and `non_masked` have the same shape or broadcastable shapes,
@@ -761,7 +786,11 @@ def percent_wake(wakes: np.ndarray, non_masked: np.ndarray) -> np.ndarray:
     return c
 
 
-def make_figure_2_compact(return_counts: bool = False, compute_easy_wakes: bool = True, easy_wake_threshold: float = 5.0):
+def make_figure_2_compact(
+    return_counts: bool = False,
+    compute_easy_wakes: bool = True,
+    easy_wake_threshold: float = 5.0,
+):
     cb_colors = plotting.set_colorblind_friendly_colors()
 
     # Create a 2-row layout: large regplot on top, compact boxen plot below (shared x-axis).
@@ -783,14 +812,17 @@ def make_figure_2_compact(return_counts: bool = False, compute_easy_wakes: bool 
     wakes = model_io.y == 0
     non_masked = model_io.y >= 0
 
-
-    easy = easy_wake_level_t(
-        activity30,
-        wakes,
-        non_masked,
-        t=easy_wake_threshold,
-        return_counts=return_counts,
-    ) if compute_easy_wakes else percent_wake(wakes, non_masked)
+    easy = (
+        easy_wake_level_t(
+            activity30,
+            wakes,
+            non_masked,
+            t=easy_wake_threshold,
+            return_counts=return_counts,
+        )
+        if compute_easy_wakes
+        else percent_wake(wakes, non_masked)
+    )
     easy_df = pd.DataFrame({"test_ids": model_io.subject_ids, "easy_wakes": easy})
 
     rocs = load_rocs()
@@ -805,8 +837,8 @@ def make_figure_2_compact(return_counts: bool = False, compute_easy_wakes: bool 
     cv_auc = pd.merge(cvr, auroc_df, on="unique_key")
 
     cvr_plus = pd.merge(cv_auc, easy_df, on="test_ids")
-    cvr_plus['total_epochs'] = cvr_plus['wake_count'] + cvr_plus['sleep_count']
-    cvr_plus['fraction_wake'] = cvr_plus['wake_count'] / cvr_plus['total_epochs']
+    cvr_plus["total_epochs"] = cvr_plus["wake_count"] + cvr_plus["sleep_count"]
+    cvr_plus["fraction_wake"] = cvr_plus["wake_count"] / cvr_plus["total_epochs"]
 
     cvr_diag = cvr_plus[(cvr_plus["train_dataset"] == cvr_plus["test_dataset"])]
 
@@ -816,8 +848,11 @@ def make_figure_2_compact(return_counts: bool = False, compute_easy_wakes: bool 
     colors_map = dict(zip(sets, [cb_colors[0], cb_colors[1], cb_colors[6]]))
     pretty = {k: DATA_SET_PRETTY_NAMES[k] for k in sets}
 
-    x_col = "easy_wakes" if compute_easy_wakes else (
-        "fraction_wake" if not return_counts else "wake_count")
+    x_col = (
+        "easy_wakes"
+        if compute_easy_wakes
+        else ("fraction_wake" if not return_counts else "wake_count")
+    )
     y_col = "auroc"
 
     # --- Regression line fitted to all points (no scatter) ---
@@ -831,7 +866,6 @@ def make_figure_2_compact(return_counts: bool = False, compute_easy_wakes: bool 
             line_kws={"color": "black", "linewidth": 2},
             ci=95,
         )
-    
 
     # --- Scatter points per dataset with different symbols, plotted on same axes ---
     for ds in sets:
@@ -1103,7 +1137,7 @@ def make_bland_altman():
 
 
 if __name__ == "__main__":
-    make_figure_1('no-dreamt', use_l3o=True)
+    make_figure_1("no-dreamt", use_l3o=True)
     # make_figure_1('with-dreamt')
     # make_figure_1_dreamt()
     # make_figure_2_compact()

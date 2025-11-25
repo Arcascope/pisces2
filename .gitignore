@@ -19,3 +19,6 @@ launch_experiment.sh
 paper_results/*
 inference/accel_files/*
 inference/psg_files/*
+combined_experiments/*
+*results/*
+build/*

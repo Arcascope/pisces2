@@ -1,3 +1,7 @@
+"""DEPRECATED
+
+TODO: delete this file entirely, and all the scripts/*.py that depend on it.
+"""
 import os
 import json
 import sys
@@ -23,33 +27,8 @@ from .constants import (
     SLEEP_CLASS_LABEL,
 )
 
-TST_ERROR_COL = "tst_error"
-TRUE_SLEEP_COL = "true_sleep_minutes"
-PRED_SLEEP_COL = "pred_sleep_minutes"
-TRUE_WAKE_COL = "true_wake_minutes"
-PRED_WAKE_COL = "pred_wake_minutes"
+from pisces2.masked_metrics import MaskedMetrics
 
-TST_ERROR_COL = "tst_error"
-TRUE_SLEEP_COL = "true_sleep_minutes"
-
-
-
-def pad_or_truncate(
-    array: np.ndarray, target_length: int, pad_value: float = 0.0, axis: int = 0
-) -> np.ndarray:
-    current_length = array.shape[axis]
-    if current_length > target_length:
-        # Truncate the array
-        slices = [slice(None)] * array.ndim
-        slices[axis] = slice(0, target_length)
-        return array[tuple(slices)]
-    elif current_length < target_length:
-        # Pad the array
-        pad_width = [(0, 0)] * array.ndim
-        pad_width[axis] = (0, target_length - current_length)
-        return np.pad(array, pad_width, mode="constant", constant_values=pad_value)
-    else:
-        return array
 
 def print_metrics(metrics: Dict[str, float | np.ndarray]):
     """Pretty print metrics, handle confusion matrix nicely."""
@@ -63,199 +42,7 @@ def print_metrics(metrics: Dict[str, float | np.ndarray]):
     print(json.dumps(metrics_to_print, indent=2))
 
 
-def evaluate_model_with_scorer(
-    model: keras.Model,
-    X_test: np.ndarray,
-    y_test: np.ndarray,
-    threshold_finder: ThresholdFinder,
-    class_info: Dict[int, str],  # {class_index: class_name}
-):
-    """Evaluate model performance using a threshold finder."""
-    # Get predictions (logits)
-    y_pred_logits = model.predict(X_test, verbose=0)
 
-    # Set probabilities
-    if y_pred_logits.shape[-1] < 2:
-        # Binary classification, assume giving single probability of class 1
-        sigmoid = tf.sigmoid(y_pred_logits[..., 0])
-        y_pred_prob = tf.stack([1 - sigmoid, sigmoid], axis=-1)
-    else:
-        # Multi-class classification
-        y_pred_prob = tf.nn.softmax(y_pred_logits, axis=-1)
-    y_test_expanded = False
-    if y_pred_logits.shape[0] == 1 and y_test.shape[0] > 1:
-        y_test = np.expand_dims(y_test, axis=0)
-        y_test_expanded = True
-
-    print(">>>> y_pred_prob shape:", y_pred_prob.shape)
-    print(">>>> y_test shape:", y_test.shape)
-    acc, class_acc = threshold_finder.evaluate(y_pred=y_pred_prob, y_true=y_test)
-    metrics = {
-        "overall_accuracy": acc.numpy().item() if isinstance(acc, tf.Tensor) else acc,
-        **{
-            f"{class_info.get(i, f'class_{i}').lower()}_accuracy": (
-                class_acc[i].numpy().item()
-                if isinstance(class_acc[i], tf.Tensor)
-                else class_acc[i]
-            )
-            for i in range(len(class_acc))
-        },
-    }
-    metrics["thresholds"] = threshold_finder.thresholds.numpy().tolist()
-    return_prob = y_pred_prob[..., 1] if y_pred_logits.shape[-1] < 2 else y_pred_prob
-    if y_test_expanded:
-        return_prob = return_prob[0]
-    return metrics, return_prob
-
-
-def evaluate_predictions(
-    y_test: np.ndarray,
-    y_pred: np.ndarray,
-    sleep_threshold: float,
-    sleep_class_label: int,
-    wake_class_label: int,
-    num_classes: int,
-    class_info: dict,
-    from_logits: bool = True,
-):
-    class_names = list(class_info.values())
-    y_pred = y_pred[0] if y_pred.shape[0] == 1 else y_pred
-
-    # Multi-class classification
-    y_pred_prob = tf.nn.softmax(y_pred, axis=-1).numpy() \
-        if from_logits else y_pred
-    sleep_prob = stage_probabilities_to_sleep(
-        y_pred_prob, wake_class=wake_class_label
-    )
-    if sleep_threshold is None:
-        print("WARNING: No sleep threshold provided, defaulting to argmax")
-    # Use a threshold to pick out the wake, then go with most likely
-    y_pred_class = (
-        np.argmax(y_pred_prob, axis=-1)
-        if sleep_threshold is None
-        else argmax_with_wake_preference(
-            y_pred_prob,
-            threshold_for_sleep=sleep_threshold,
-            wake_class=wake_class_label,
-        )
-    )
-
-    y_test_flat = y_test.flatten() if y_test.ndim > 1 else y_test
-    y_pred_class_flat = y_pred_class.flatten()
-
-    # Filter out masked values
-    mask = y_test_flat >= 0
-    y_true_filtered = y_test_flat[mask].astype(int)
-    y_pred_filtered = y_pred_class_flat[mask]
-
-    metrics: Dict[str, float | np.ndarray] = {
-        "overall_accuracy": (
-            balanced_accuracy_score(y_true_filtered, y_pred_filtered)
-            if len(y_true_filtered) > 0
-            else 0
-        )
-    }
-
-    # Per-class accuracies
-    for i, class_name in enumerate(class_names):
-        class_mask = y_true_filtered == i
-        metrics[f"{class_name.lower()}_count"] = int(np.sum(class_mask))
-        if np.sum(class_mask) > 0:
-            class_acc = np.mean(y_pred_filtered[class_mask] == i)
-            metrics[f"{class_name.lower()}_accuracy"] = class_acc
-            print("~~~~", class_name, "accuracy:", class_acc)
-        else:
-            metrics[f"{class_name.lower()}_accuracy"] = 0.0
-
-    # compute a sleep accuracy by bundling all non-wake together
-    # note we have already removed masked timestamps,
-    # so != wake_class_label is equivalent to "> 0" when wake is 0.
-    sleep_mask = y_true_filtered != wake_class_label
-    sleep_pred_filtered = y_pred_filtered != wake_class_label
-    metrics["threshold"] = float(sleep_threshold)
-    metrics["sleep_accuracy"] = (
-        np.mean(sleep_pred_filtered[sleep_mask])
-    )
-    true_sleep_time = np.sum(sleep_mask) * MaskedMetrics.psg_dt_minutes
-    pred_sleep_time = np.sum(sleep_pred_filtered) * MaskedMetrics.psg_dt_minutes
-    tst_error = true_sleep_time - pred_sleep_time
-
-    metrics[TST_ERROR_COL] = float(tst_error)
-
-    metrics[PRED_SLEEP_COL] = float(pred_sleep_time)
-    metrics[TRUE_SLEEP_COL] = float(true_sleep_time)
-
-    # now repeat for wake
-    wake_mask = (y_true_filtered == wake_class_label).astype(int)
-    wake_pred_filtered = y_pred_filtered == wake_class_label
-    true_wake_time = np.sum(wake_mask) * MaskedMetrics.psg_dt_minutes
-    pred_wake_time = np.sum(wake_pred_filtered) * MaskedMetrics.psg_dt_minutes
-    metrics[PRED_WAKE_COL] = float(pred_wake_time)
-    metrics[TRUE_WAKE_COL] = float(true_wake_time)
-
-    # wake after sleep onset (WASO)
-    # count the number of wake epochs between the first and last sleep epoch
-
-    if np.sum(sleep_mask) > 0:
-        sleep_indices = np.where(sleep_mask)[0]
-        first_sleep_idx = sleep_indices[0]
-        last_sleep_idx = sleep_indices[-1]
-        waso_count = np.sum(
-            wake_mask[first_sleep_idx : last_sleep_idx + 1]
-        )
-        waso = waso_count * MaskedMetrics.psg_dt_minutes
-    else:
-        waso = 0.0
-        waso_count = 0
-    metrics["true_waso_count"] = int(waso_count)
-    metrics["true_waso_minutes"] = float(waso)
-
-    # repeat for predicted WASO
-    if np.sum(sleep_pred_filtered) > 0:
-        sleep_pred_indices = np.where(sleep_pred_filtered)[0]
-        first_sleep_pred_idx = sleep_pred_indices[0]
-        last_sleep_pred_idx = sleep_pred_indices[-1]
-        waso_pred_count = np.sum(
-            wake_pred_filtered[first_sleep_pred_idx : last_sleep_pred_idx + 1]
-        )
-        waso_pred = waso_pred_count * MaskedMetrics.psg_dt_minutes
-    else:
-        waso_pred = 0.0
-        waso_pred_count = 0
-    metrics["pred_waso_count"] = int(waso_pred_count)
-    metrics["pred_waso_minutes"] = float(waso_pred)
-
-
-    metrics["kappa"] = (
-        cohen_kappa_score(sleep_mask, sleep_pred_filtered)
-        if len(sleep_mask) > 0
-        else 0.0
-    )
-
-    return y_pred_class, y_pred_prob, metrics
-
-
-def stage_probabilities_to_sleep(
-    y_pred_proba: np.ndarray, wake_class: int = 0
-) -> np.ndarray:
-    sleep_proba = 1 - y_pred_proba[..., wake_class]
-    return sleep_proba
-
-
-def argmax_with_wake_preference(
-    y_pred_proba,
-    threshold_for_sleep: float,
-    wake_class: int = 0,
-):
-    sleep_proba = 1 - y_pred_proba[..., wake_class]
-    # if sleep_proba > threshold_for_sleep, the guess is that it's sleep, otherwise it's wake
-    wake_pred = sleep_proba <= threshold_for_sleep
-    # most likely prediction from the sleep classes
-    y_pred_classes = 1 + np.argmax(y_pred_proba[..., 1:], axis=-1)
-
-    # now replace the wake predictions with the wake class, based on bias towards wake
-    y_pred_classes = np.where(wake_pred, wake_class, y_pred_classes)
-    return y_pred_classes
 
 
 @dataclass
@@ -352,6 +139,7 @@ def prepare_io(
             constant_values=False,
         )
 
+        print(f"!!!! {big_X_inputs.shape}[i] = {X_seq_padded.shape}")
         big_X_inputs[i] = X_seq_padded
         big_X_data_select[i] = X_data_select_padded
         big_X_channel_0_select[i, :, 0] = channel_0_select_padded
@@ -372,7 +160,6 @@ def prepare_io(
         dataset_X = big_X_inputs[select]
         dataset_not_padded = big_X_data_select[select]
         dataset_to_normalize = dataset_X[dataset_not_padded]
-        # 2 is the freq sum axis
         INACTIVE_THRESHOLD = 4.0
         dataset_to_normalize = dataset_to_normalize.reshape(-1, dataset_X.shape[-1])
         inactive_sel = dataset_to_normalize[..., 0] < INACTIVE_THRESHOLD
@@ -671,20 +458,7 @@ def run_multi_dataset_analysis(
         return classifier, cv_results
 
     except Exception as e:
+        raise e
         print(f"Error during analysis: {e}")
         raise e
 
-
-def keras_to_tflite(
-    model_path: Path,
-    save_path: Path,
-) -> None:
-    model = keras.models.load_model(model_path, compile=False)
-    converter = tf.lite.TFLiteConverter.from_keras_model(model)
-    converter.optimizations = [tf.lite.Optimize.DEFAULT]
-    # Supported types are important for matching .keras and .tflite model outputs
-    converter.target_spec.supported_types = [tf.float32]
-    tflite_model = converter.convert()
-    with open(save_path, "wb") as f:
-        f.write(tflite_model)
-    print(f"Converted Keras model to TFLite and saved to {save_path}")
