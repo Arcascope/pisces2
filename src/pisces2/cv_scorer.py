@@ -448,7 +448,7 @@ class CrossValidationScorer(CSVLogger):
         )
 
         if verbose:
-            print(f"Training threshold: {val_threshold:.4f}")
+            print(f"Validation threshold: {val_threshold:.4f}")
 
         #
 
@@ -524,7 +524,7 @@ class CrossValidationScorer(CSVLogger):
                 self.unique_key_col: unique_key,
                 "subject_id": subject_id,
                 "test_dataset": dataset_name,
-                "test_dataset": train_dataset_name,
+                "train_dataset": train_dataset_name,
                 "val_threshold": float(val_threshold),
                 "test_threshold": float(test_threshold),
                 **metrics,

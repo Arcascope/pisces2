@@ -151,8 +151,8 @@ class LiveCVPlotter:
 
     def _enrich_df(self, df: pd.DataFrame, pretty_x_col: str, pretty_hue_col: str):
         df_copy = df.copy()
-        x_col = "test_dataset" if "test_dataset" in df.columns else "dataset"
-        hue_col = "train_dataset" if "train_dataset" in df.columns else None
+        x_col = "test_dataset"
+        hue_col = "train_dataset"
         df_copy[pretty_x_col] = df_copy[x_col].apply(self.get_pretty_set_name)
         df_copy[pretty_hue_col] = df_copy[hue_col].apply(self.get_pretty_set_name)
         return df_copy
@@ -528,14 +528,14 @@ class LiveCVPlotter:
         x_col = self.x_col()
         hue_col = self.hue_col()
         df_enriched = self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col)
-        val_datasets = df_enriched[hue_col].unique()
+        hue_datasets = df_enriched[hue_col].unique()
         sns.boxenplot(
             data=df_enriched,
             x=x_col,
             y=y_col,
             hue=hue_col,
             ax=ax,
-            **self._get_boxen_kws(val_datasets),
+            **self._get_boxen_kws(hue_datasets),
         )
         ax.set_ylabel("Wake Accuracy", fontweight="bold")
         ax.set_xlabel("Test Subject Data Set")
