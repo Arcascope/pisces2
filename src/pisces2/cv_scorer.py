@@ -500,14 +500,14 @@ class CrossValidationScorer(CSVLogger):
                 test_threshold=test_threshold,
             )
 
-            legend_key = f"Test: {dataset_name} Train: {val_dataset_name}"
+            legend_key = f"Test: {dataset_name} Train: {train_dataset_name}"
             roc_result = roca.ROCResult.from_predictions(
                 y_true=y_true_subj,
                 y_proba=y_pred_proba_subj,
                 unique_id=unique_key,
                 test_id=subject_id,
                 test_data_set=dataset_name,
-                train_data_set=val_dataset_name,
+                train_data_set=train_dataset_name,
                 legend_key=legend_key,
             )
 
@@ -527,7 +527,7 @@ class CrossValidationScorer(CSVLogger):
                 self.unique_key_col: unique_key,
                 "subject_id": subject_id,
                 "test_dataset": dataset_name,
-                "val_dataset": val_dataset_name,
+                "test_dataset": train_dataset_name,
                 "val_threshold": float(val_threshold),
                 "test_threshold": float(test_threshold),
                 **metrics,
@@ -551,7 +551,7 @@ class CrossValidationScorer(CSVLogger):
                     y_pred_proba_subj=y_pred_proba_subj,
                     test_x=test_x,
                     test_x_idx=i,
-                    test_threshold=threshold,
+                    test_threshold=val_threshold,
                     unique_key_suffix=unique_key_suffix,
                     row_data=row_data,
                     output_dir=Path(self.filepath).parent,

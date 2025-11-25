@@ -20,7 +20,7 @@ from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
 from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig, MetricSpec
 from pisces2.cross_validation import (
     leave_one_out_with_scorer,
-    leave_k_out_with_scorer,
+    # leave_k_out_with_scorer,
     lr_adjust_and_early_stopping_callbacks,
 )
 from pisces2.models import CVModel
@@ -249,10 +249,12 @@ class CVOrchestrator:
         n_subjects = len(io_bundle.subject_ids)
 
         # Filter by dataset membership
-        if self.cv_config.training_sets or self.cv_config.testing_sets:
-            relevant_sets = set(
-                self.cv_config.training_sets + self.cv_config.testing_sets
-            )
+        relevant_sets = set(
+            self.cv_config.training_sets
+            + self.cv_config.testing_sets
+            + self.cv_config.validation_sets
+        )
+        if relevant_sets:
             # Use np.isin or create mask correctly
             set_mask = np.zeros(n_subjects, dtype=bool)
             for dataset_name in relevant_sets:

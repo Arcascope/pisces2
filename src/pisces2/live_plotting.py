@@ -152,7 +152,7 @@ class LiveCVPlotter:
     def _enrich_df(self, df: pd.DataFrame, pretty_x_col: str, pretty_hue_col: str):
         df_copy = df.copy()
         x_col = "test_dataset" if "test_dataset" in df.columns else "dataset"
-        hue_col = "val_dataset" if "train_dataset" in df.columns else None
+        hue_col = "train_dataset" if "train_dataset" in df.columns else None
         df_copy[pretty_x_col] = df_copy[x_col].apply(self.get_pretty_set_name)
         df_copy[pretty_hue_col] = df_copy[hue_col].apply(self.get_pretty_set_name)
         return df_copy
