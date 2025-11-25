@@ -15,6 +15,9 @@
       "walch_et_al",
       "hf_cleaned"
     ],
+    "validation_sets": [
+      "hf_healthy"
+    ],
     "cv_type": "LOO",
     "leave_k_out": null,
     "mc_iterations": 1

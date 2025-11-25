@@ -24,6 +24,9 @@
       "walch_et_al",
       "hybrid_motion"
     ],
+    "validation_sets": [
+      "hf_healthy"
+    ],
     "cv_type": "LOO",
     "leave_k_out": null,
     "mc_iterations": 1
