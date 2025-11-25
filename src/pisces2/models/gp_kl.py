@@ -1,7 +1,7 @@
 """Gaussian Processes and the Karhunen–Loève representation (PCA for temporal RVs) of a stochastic process.
 """
 
-from typing import Tuple
+from typing import List, Tuple
 import tensorflow as tf
 import numpy as np
 import matplotlib.pyplot as plt
@@ -16,6 +16,7 @@ import pisces2.data_sets as pds
 import pisces2.processing as pproc
 from pisces2.constants import get_class_names
 from pisces2.models.cv_model import CVModel
+from pisces2.models.conv_models import TwoPathSleepModel
 
 class MatrixKLExpansionLogSpace:
     """
@@ -116,39 +117,41 @@ class MatrixKLExpansionLogSpace:
 
 
 class LogSpaceRegimeSwitchingSimulator:
-    def __init__(self, num_regimes=4, smoothing_sigma=5.0):
+    def __init__(self, num_modes=4, smoothing_sigma=5.0):
         """
         Args:
             sxx: The raw spectrogram (T, F). Must be positive.
             num_regimes: Number of regimes.
         """
         # Work in Log Space immediately to handle scale issues
-        self.T = None # will have a value after .fit
-        self.F = None # will have a value after .fit
-        self.K = num_regimes
+        self.n_t = None # will have a value after .fit
+        self.n_f = None # will have a value after .fit
+        self.n_modes = num_modes
 
         self.kmeans_ = None
         self.regime_solvers_ = []
         self.smoothing_sigma = smoothing_sigma
 
-    def fit(self, sxx):
+    def fit(self,
+            sxx: np.ndarray,
+            is_log: bool = False):
         print("Clustering in Log-Space...")
 
-        sxx_log = self._log_sxx(sxx)
-        self.T = sxx_log.shape[0]
-        self.F = sxx_log.shape[1]
+        sxx_log = self._log_sxx(sxx) if not is_log else sxx
+        self.n_t = sxx_log.shape[0]
+        self.n_f = sxx_log.shape[1]
         # 1. Cluster the log-vectors directly
         # This groups timeframes with similar spectral shapes (magnitude included)
-        kmeans = KMeans(n_clusters=self.K, n_init=10, random_state=42)
+        kmeans = KMeans(n_clusters=self.n_modes, n_init=10, random_state=42)
         kmeans.fit(sxx_log)
         self.kmeans_ = kmeans
 
         # 2. Compute Alphas (Switching Coefficients)
-        alphas, labels = self.predict_alpha(sxx, is_log=True)
+        alphas, labels = self.predict_alpha(sxx_log, is_log=True)
 
         # 3. Fit Local Solvers (Mean + Covariance) for each regime
         self.regime_solvers_ = []
-        for k in range(self.K):
+        for k in range(self.n_modes):
             # Extract data belonging to this regime (weighted or hard assignment)
             # Using hard assignment for solver fitting is more robust
             mask = labels == k
@@ -182,10 +185,9 @@ class LogSpaceRegimeSwitchingSimulator:
     def _labels_to_alpha(
         self, labels: np.ndarray, smoothing_sigma: float | None = None
     ) -> np.ndarray:
-        if smoothing_sigma is None:
-            smoothing_sigma = self.smoothing_sigma
-        one_hot = np.eye(self.K)[labels]
-        alphas_ = gaussian_filter1d(one_hot, sigma=smoothing_sigma, axis=0)
+        one_hot = np.eye(self.n_modes)[labels]
+        if smoothing_sigma is not None:
+            alphas_ = gaussian_filter1d(one_hot, sigma=smoothing_sigma, axis=0)
         alphas_ /= alphas_.sum(axis=1, keepdims=True)
         alphas_ = tf.cast(alphas_, dtype=tf.float64)
 
@@ -200,10 +202,10 @@ class LogSpaceRegimeSwitchingSimulator:
         regime_outputs = []
 
         print(f"Simulating with temporal correlation phi={correlation_phi}...")
-        for k in range(self.K):
+        for k in range(self.n_modes):
             # Simulate Log-Spectrogram for full duration
             sim_log = self.regime_solvers_[k].simulate_paths(
-                num_steps=self.T, correlation_phi=correlation_phi
+                num_steps=self.n_t, correlation_phi=correlation_phi
             )
             regime_outputs.append(sim_log)
 
@@ -219,7 +221,59 @@ class LogSpaceRegimeSwitchingSimulator:
 
         return sxx_simulated
 
-class RegimeRepresentationClassifier(CVModel):
+class TimePCAClassifier(CVModel):
     """Uses the KL expansion as an embedding for classification.
     
     """
+    def __init__(self,
+                 num_classes: int,
+                 num_modes: int,
+                 x_length: int,
+                 y_length: int,
+                 smoothing: float | None = None):
+        self.num_classes = num_classes
+        self.mixing_coefficient_model = LogSpaceRegimeSwitchingSimulator(
+            num_modes=num_modes, smoothing_sigma=smoothing)
+        
+        self.coeff_classifier = TwoPathSleepModel(
+            x_length=x_length,
+            y_length=y_length,
+            num_classes=num_classes,
+            n_main_layers=1,
+            n_dilated_layers=0
+        )
+
+    def train_with_callbacks(
+        self,
+        train_x: np.ndarray,
+        train_y: np.ndarray,
+        val_x: np.ndarray | None,
+        val_y: np.ndarray | None,
+        initial_lr: float,
+        weight_decay: float,
+        epochs: int,
+        batch_size: int,
+        callbacks: List[keras.callbacks.Callback],
+        train_verbose: int = 1,
+        fit_seed: int | None = None,
+    ):
+        train_coeffs = self.mixing_coefficient_model.fit(train_x)
+        val_coeffs = self.mixing_coefficient_model.predict_alpha(val_coeffs)
+
+        history = self.coeff_classifier.train_with_callbacks(
+            train_x=train_coeffs,
+            train_y=train_y,
+            val_x=val_coeffs,
+            val_y=val_y,
+            initial_lr=initial_lr,
+            weight_decay=weight_decay,
+            epochs=epochs,
+            batch_size=batch_size,
+            callbacks=callbacks,
+            train_verbose=train_verbose,
+            fit_seed=fit_seed
+        )
+
+        return history
+
+        

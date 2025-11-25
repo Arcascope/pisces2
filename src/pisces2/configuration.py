@@ -10,24 +10,23 @@ from pathlib import Path
 from typing import List, Optional
 
 from pisces2 import constants
-from pisces2.models import (
-    CVModel,
-    TwoPathSleepModel,
-    EasyToClassifyWakeClassifier,
-    LocalGlobalLSTM,
-)
 
 
 def get_config_by_name(model_name: str):
     model_name = model_name.lower()
-    if model_name == "2path" or model_name == "TwoPath":
+    if model_name == "2path":
         return TwoPathModelConfig
     if model_name.lower() == "lstm":
         return LocalGlobalLSTMConfig
+    if model_name.lower() == "logreg":
+        return LogRegConfig
+    if model_name.lower() == "tpca":
+        return TimePCAClassifierConfig
     easy_to_classify_model = model_name.lower().startswith("easy_to_classify")
     easy_to_classify_model |= model_name.lower().startswith("etc")
     if easy_to_classify_model:
         return EasyToClassifyWakeConfig
+    
     else:
         raise NotImplementedError(
             "This model is not understood at this time. To implement a new model, follow the example of TwoPathModelConfig"
@@ -39,10 +38,6 @@ class ModelConfig:
     num_classes: int
     x_length: int
     y_length: int
-
-    def make_model(self) -> CVModel:
-        raise NotImplementedError("Subclasses must override this method.")
-
 
 @dataclass
 class TwoPathModelConfig(ModelConfig):
@@ -72,9 +67,6 @@ class TwoPathModelConfig(ModelConfig):
     x_length: int = constants.MAX_INPUT_LEN
     y_length: int = constants.MAX_INPUT_LEN // 2
 
-    def make_model(self) -> TwoPathSleepModel:
-        return TwoPathSleepModel(**asdict(self))
-
     def to_dict(self) -> dict:
         """Convert to dictionary."""
         return asdict(self)
@@ -108,6 +100,11 @@ class TwoPathModelConfig(ModelConfig):
         with open(filepath, "r") as f:
             data = json.load(f)
         return cls.from_dict(data)
+
+@dataclass
+class LogRegConfig(TwoPathModelConfig):
+    n_main_layers = 0
+    n_dilated_layers = 0
 
 
 @dataclass
@@ -118,9 +115,6 @@ class LocalGlobalLSTMConfig(ModelConfig):
     x_length: int = constants.MAX_INPUT_LEN
     y_length: int = constants.MAX_INPUT_LEN // 2
 
-    def make_model(self) -> LocalGlobalLSTM:
-        return LocalGlobalLSTM(**asdict(self))
-
     def to_dict(self) -> dict:
         """Convert to dictionary."""
         return asdict(self)
@@ -154,6 +148,14 @@ class LocalGlobalLSTMConfig(ModelConfig):
         with open(filepath, "r") as f:
             data = json.load(f)
         return cls.from_dict(data)
+
+@dataclass
+class TimePCAClassifierConfig(ModelConfig):
+    num_modes: int
+    smoothing: float | None = None
+    x_length = constants.MAX_INPUT_LEN // 2
+    y_length = constants.MAX_INPUT_LEN // 2
+
 
 
 @dataclass
@@ -174,9 +176,6 @@ class EasyToClassifyWakeConfig(ModelConfig):
     mean_cutoff_scalar: float = 1.0
     x_length: int = constants.MAX_INPUT_LEN
     y_length: int = constants.MAX_INPUT_LEN // 2
-
-    def make_model(self) -> EasyToClassifyWakeClassifier:
-        return EasyToClassifyWakeClassifier(**asdict(self))
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""

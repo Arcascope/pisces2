@@ -19,7 +19,7 @@
   },
   "cv_config": {
     "run_extn": "LSTM-buzz-loox-hybrid",
-    "target_sleep_accuracy": 0.99,
+    "target_sleep_accuracy": 0.95,
     "training_sets": [
       "walch_et_al"
     ],
