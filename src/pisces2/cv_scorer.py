@@ -17,6 +17,8 @@ from pisces2.scoring import (
     CSVLogger,
     ThresholdFinder,
     evaluate_predictions,
+)
+from pisces2.constants import (
     TST_ERROR_COL,
     TRUE_SLEEP_COL,
     PRED_SLEEP_COL,

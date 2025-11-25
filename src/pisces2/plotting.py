@@ -8,7 +8,7 @@ import seaborn as sns
 
 import scipy
 from scipy.interpolate import interp1d
-from pisces2.scoring import ThresholdFinder, TST_ERROR_COL, TRUE_SLEEP_COL
+from pisces2.scoring import ThresholdFinder
 from pisces2.stats import quick_ci95
 from .constants import *
 
