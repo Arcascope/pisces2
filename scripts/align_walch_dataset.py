@@ -1,3 +1,4 @@
+# TODO: refactor to use new pisces2 functions
 import os
 import numpy as np
 import pandas as pd

@@ -1,3 +1,4 @@
+# TODO: refactor to use new pisces2 functions
 import os
 import pisces2.data_sets as pds
 from pisces2.plotting import plot_smoothing_effects
