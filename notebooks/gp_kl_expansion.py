@@ -35,7 +35,7 @@ def plot_spec(ax, data, title):
 
 class MatrixKLExpansionLogSpace:
     """
-    Simulates deviations using Karhunen–Loève Expansion, but intended for Log-Space.
+    Simulates deviations using Karhunen-Loève Expansion, but intended for Log-Space.
     Includes AR(1) temporal correlation to fix the 'constant banding' issue.
     """
 
@@ -412,7 +412,7 @@ def main():
     # --- LOAD DATA (Reusing your logic) ---
     num_classes = 3
     num_clusters = 15
-    t_phi = 0.1  # Adjust this for more/less waviness (0.0 to 0.99)
+    t_phi = 0.05  # Adjust this for more/less waviness (0.0 to 0.99)
     smoothing_sigma = 5.0
     psg_mapping = {}
     if num_classes == 2:

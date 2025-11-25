@@ -1,6 +1,7 @@
 """Gaussian Processes and the Karhunen–Loève representation (PCA for temporal RVs) of a stochastic process.
 """
 
+from typing import Tuple
 import tensorflow as tf
 import numpy as np
 import matplotlib.pyplot as plt
@@ -14,6 +15,7 @@ from pisces2 import utils
 import pisces2.data_sets as pds
 import pisces2.processing as pproc
 from pisces2.constants import get_class_names
+from pisces2.models.cv_model import CVModel
 
 class MatrixKLExpansionLogSpace:
     """
@@ -60,7 +62,7 @@ class MatrixKLExpansionLogSpace:
         self.eigenvalues = tf.maximum(e_vals[: self.k], 0.0)  # Clip negatives
         self.eigenvectors = e_vecs[:, : self.k]
 
-    def simulate_paths(self, num_steps, correlation_phi=0.95):
+    def simulate_paths(self, num_steps, correlation_phi=0.1):
         """
         Generates paths X = Mean + Sum( sqrt(lam) * Z * v )
 
@@ -114,36 +116,35 @@ class MatrixKLExpansionLogSpace:
 
 
 class LogSpaceRegimeSwitchingSimulator:
-    def __init__(self, sxx, num_regimes=4, smoothing_sigma=5.0):
+    def __init__(self, num_regimes=4, smoothing_sigma=5.0):
         """
         Args:
             sxx: The raw spectrogram (T, F). Must be positive.
             num_regimes: Number of regimes.
         """
         # Work in Log Space immediately to handle scale issues
-        self.sxx_log = np.log10(sxx + 1e-9)
-        self.T = self.sxx_log.shape[0]
-        self.F = self.sxx_log.shape[1]
+        self.T = None # will have a value after .fit
+        self.F = None # will have a value after .fit
         self.K = num_regimes
 
-        self.alphas_ = None
         self.kmeans_ = None
         self.regime_solvers_ = []
         self.smoothing_sigma = smoothing_sigma
 
-    def fit(self):
+    def fit(self, sxx):
         print("Clustering in Log-Space...")
 
+        sxx_log = self._log_sxx(sxx)
+        self.T = sxx_log.shape[0]
+        self.F = sxx_log.shape[1]
         # 1. Cluster the log-vectors directly
         # This groups timeframes with similar spectral shapes (magnitude included)
         kmeans = KMeans(n_clusters=self.K, n_init=10, random_state=42)
-        labels = kmeans.fit_predict(self.sxx_log)
+        kmeans.fit(sxx_log)
         self.kmeans_ = kmeans
 
         # 2. Compute Alphas (Switching Coefficients)
-        self.alphas_ = self._labels_to_alpha(
-            labels, smoothing_sigma=self.smoothing_sigma
-        )
+        alphas, labels = self.predict_alpha(sxx, is_log=True)
 
         # 3. Fit Local Solvers (Mean + Covariance) for each regime
         self.regime_solvers_ = []
@@ -153,22 +154,30 @@ class LogSpaceRegimeSwitchingSimulator:
             mask = labels == k
             if np.sum(mask) < 2:
                 # Fallback if cluster is empty
-                regime_data = self.sxx_log
+                regime_data = sxx_log
             else:
-                regime_data = self.sxx_log[mask]
+                regime_data = sxx_log[mask]
 
             solver = MatrixKLExpansionLogSpace(regime_data)
             self.regime_solvers_.append(solver)
 
-        return self.alphas_
+        return alphas
+    
+    def _log_sxx(self, sxx: np.ndarray) -> np.ndarray:
+        return np.log10(sxx + 1e-9)
 
-    def predict_alpha(self, sxx: np.ndarray) -> np.ndarray:
+    def predict_labels(self, sxx: np.ndarray, is_log: bool = False) -> np.ndarray:
         if self.kmeans_ is None:
             raise Exception(".kmeans_ is none. Call .fit() first")
-        labels = self.kmeans_.predict(sxx)
+        sxx_log = sxx if is_log else self._log_sxx(sxx)
+        labels = self.kmeans_.predict(sxx_log)
+        return labels
+
+    def predict_alpha(self, sxx: np.ndarray, is_log: bool = False) -> Tuple[np.ndarray, np.ndarray]:
+        labels = self.predict_labels(sxx, is_log=is_log)
         return self._labels_to_alpha(
             labels=labels, smoothing_sigma=self.smoothing_sigma
-        )
+        ), labels
 
     def _labels_to_alpha(
         self, labels: np.ndarray, smoothing_sigma: float | None = None
@@ -182,14 +191,11 @@ class LogSpaceRegimeSwitchingSimulator:
 
         return alphas_
 
-    def simulate(self, correlation_phi=0.98):
+    def simulate(self, sxx, correlation_phi=0.1):
         """
         Args:
-            correlation_phi: Controls horizontal 'waviness'.
-                             0.9-0.99 is good for spectrograms.
+            correlation_phi: Controls horizontal 'waviness'. 0.1 seems to be a good value.
         """
-        if self.alphas_ is None:
-            raise ValueError("Run .fit() first")
 
         regime_outputs = []
 
@@ -204,13 +210,16 @@ class LogSpaceRegimeSwitchingSimulator:
         # Stack: (K, T, F)
         regime_stack = tf.stack(regime_outputs, axis=0)
 
-        # Blend Regimes in Log Space?
-        # Option A: Blend Log-Spectra -> exp(Blend)
-        # Option B: exp(Log-Spectra) -> Blend
-        # Generally, blending in Log space preserves geometric relationships better for audio/spectra
-        log_sxx_simulated = tf.einsum("tk, ktf -> tf", self.alphas_, regime_stack)
+        # Blend Regimes in Log Space
+        alphas = self.predict_alpha(sxx, is_log=False)
+        log_sxx_simulated = tf.einsum("tk, ktf -> tf", alphas, regime_stack)
 
         # Convert back to Linear Domain
         sxx_simulated = tf.pow(10.0, log_sxx_simulated)
 
         return sxx_simulated
+
+class RegimeRepresentationClassifier(CVModel):
+    """Uses the KL expansion as an embedding for classification.
+    
+    """

@@ -682,11 +682,11 @@ class LiveCVPlotter:
         df["test_dataset"] = df["test_dataset"].apply(
             lambda s: custom_renaming.get(s, s)
         )
-        df["val_dataset"] = df["val_dataset"].apply(lambda s: custom_renaming.get(s, s))
+        df["train_dataset"] = df["train_dataset"].apply(lambda s: custom_renaming.get(s, s))
 
-        grouped_combos = df.groupby([f"val_dataset", f"test_dataset"])
+        grouped_combos = df.groupby([f"train_dataset", f"test_dataset"])
         sub_moscaic = []
-        threshold_types = ["Train", "Test"]
+        threshold_types = ["Val", "Test"]
         for key, group in grouped_combos:
             _, test_set = key
             for tt in threshold_types:
@@ -718,11 +718,11 @@ class LiveCVPlotter:
             tst_min = min(tst_min, df[f"tst_error_{tt}_threshold".lower()].min())
 
         for i, (combo, group) in enumerate(grouped_combos):
-            val_set, test_set = combo
+            train_set, test_set = combo
 
             # sleep accuracy
             for tt in threshold_types:
-                ax_key = f"{val_set}_{test_set}_{tt}"
+                ax_key = f"{train_set}_{test_set}_{tt}"
                 # palette_str = test_set
                 sleep_acc_plot = f"{ax_key}_sleep"
                 descr_str = f"on {test_set} data, using {tt}ing set threshold"
