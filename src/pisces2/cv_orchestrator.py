@@ -53,7 +53,7 @@ class CVOrchestrator:
         title_tag: Optional[str] = None,
         diagnosis_csv: str | Path | None = None,
         processing_type: Optional[str] = None,
-        processing_kwargs: dict = {}
+        processing_kwargs: dict = {},
     ):
         """Initialize the orchestrator.
 
@@ -70,7 +70,7 @@ class CVOrchestrator:
         self.training_config = training_config
         self.data_sets = data_sets
         self.ignore_ids = ignore_ids or {}
-        self.processing_type = processing_type or constants.DEFAULT_FEATURES 
+        self.processing_type = processing_type or constants.DEFAULT_FEATURES
         self.processing_kwargs = processing_kwargs
 
         # Set up MaskedMetrics global configuration
@@ -92,7 +92,7 @@ class CVOrchestrator:
 
         # Initialize scorer
         self._setup_scorer()
-    
+
     @property
     def feature_cache_dir(self) -> Path | None:
         if self.cv_config.feature_cache_dir is None:
@@ -191,8 +191,9 @@ class CVOrchestrator:
             for mc_iter in range(self.cv_config.mc_iterations):
                 progress_str = f"{mc_iter + 1} / {self.cv_config.mc_iterations}"
                 print(f"\n=== MC_LOO Iteration {progress_str} ===\n")
-                results = self._run_loo(X, y, subject_ids, dataset_names,
-                                        mc_iter=mc_iter)
+                results = self._run_loo(
+                    X, y, subject_ids, dataset_names, mc_iter=mc_iter
+                )
         else:
             raise ValueError(f"Unknown cv_type: {self.cv_config.cv_type}")
 
@@ -210,9 +211,11 @@ class CVOrchestrator:
 
         io_bundle: ModelIOBundle
 
-        loaded_sets = proc.load_data(self.data_sets,
-                                     cache_dir = self.feature_cache_dir,
-                                     steps_name=self.processing_type)
+        loaded_sets = proc.load_data(
+            self.data_sets,
+            cache_dir=self.feature_cache_dir,
+            steps_name=self.processing_type,
+        )
 
         io_bundle = proc.prepare_io(
             processing_type=self.processing_type,
@@ -220,7 +223,8 @@ class CVOrchestrator:
             data_tuples=loaded_sets,
             feature_cache_dir=self.feature_cache_dir,
             target_x_length=self.model_config.x_length,
-            target_y_length=self.model_config.y_length)
+            target_y_length=self.model_config.y_length,
+        )
 
         # map y values to the appropriate ones for the CV config
         io_bundle.y = self._prepare_y(io_bundle.y, self.model_config.num_classes)
@@ -286,8 +290,7 @@ class CVOrchestrator:
             io_bundle.datasets[final_mask],
         )
 
-    def _run_loo(self, X, y, subject_ids, dataset_names,
-                 mc_iter: int = 0):
+    def _run_loo(self, X, y, subject_ids, dataset_names, mc_iter: int = 0):
         """Run leave-one-out cross-validation."""
         fit_seed = self.training_config.run_seed
         if fit_seed is not None and mc_iter is not None:
@@ -300,6 +303,7 @@ class CVOrchestrator:
             dataset_names=dataset_names,
             scorer=self.scorer,
             training_sets=self.cv_config.training_sets,
+            validation_sets=self.cv_config.validation_sets,
             testing_sets=self.cv_config.testing_sets,
             initial_lr=self.training_config.lr,
             weight_decay=self.training_config.weight_decay,
@@ -337,9 +341,7 @@ class CVOrchestrator:
         """Get Keras callbacks for training."""
         checkpoint_path = self.training_artifacts / f"{split_id}_best_model.keras"
         return lr_adjust_and_early_stopping_callbacks(
-            checkpoint_path=checkpoint_path,
-            monitor_metric="loss",
-            metric_mode="min"
+            checkpoint_path=checkpoint_path, monitor_metric="loss", metric_mode="min"
         )
 
     def _save_configs(self):

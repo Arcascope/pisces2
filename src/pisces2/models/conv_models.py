@@ -205,13 +205,14 @@ class TwoPathSleepModel(keras.Model, CVModel):
         self.regularizer = regularizer
         self.channels = channels
 
-
         self.x_length = x_length
         self.y_length = y_length
         self.time_downsample_rate = x_length // y_length
 
-        if (self.x_length != self.y_length * self.time_downsample_rate):
-            raise ValueError(f"{type(self)} requires `x_length` ({x_length}) to be an integer multiple of `y_length` ({y_length}) but got x_length = {x_length / y_length:0.2f} y_length")
+        if self.x_length != self.y_length * self.time_downsample_rate:
+            raise ValueError(
+                f"{type(self)} requires `x_length` ({x_length}) to be an integer multiple of `y_length` ({y_length}) but got x_length = {x_length / y_length:0.2f} y_length"
+            )
 
         self.softmax_output = softmax_output
 
@@ -268,9 +269,15 @@ class TwoPathSleepModel(keras.Model, CVModel):
             use_batchnorm=False,
             activation=None,
         )
-        self.max_pool = layers.MaxPool1D(
-            pool_size=self.time_downsample_rate, strides=self.time_downsample_rate, name="final_maxpool"
-        ) if self.time_downsample_rate > 1 else layers.Identity()
+        self.max_pool = (
+            layers.MaxPool1D(
+                pool_size=self.time_downsample_rate,
+                strides=self.time_downsample_rate,
+                name="final_maxpool",
+            )
+            if self.time_downsample_rate > 1
+            else layers.Identity()
+        )
         self.output_layer = (
             layers.Softmax(name="softmax") if self.softmax_output else layers.Identity()
         )
@@ -366,6 +373,8 @@ class TwoPathSleepModel(keras.Model, CVModel):
         self,
         train_x: np.ndarray,
         train_y: np.ndarray,
+        val_x: np.ndarray | None,
+        val_y: np.ndarray | None,
         initial_lr: float,
         weight_decay: float,
         epochs: int,
@@ -416,12 +425,15 @@ class TwoPathSleepModel(keras.Model, CVModel):
         )
 
         # Train the model
+        validation_arg = (
+            (val_x, val_y) if not (val_x is None or val_y is None) else None
+        )
         history = self.fit(
             train_x,
             train_y,
             epochs=epochs,
             batch_size=batch_size,
-            validation_split=0.0,  # Validation handled by CV splits
+            validation_data=validation_arg,
             verbose=train_verbose,
             callbacks=callbacks,
         )

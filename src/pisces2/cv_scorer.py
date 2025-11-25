@@ -140,7 +140,6 @@ class CrossValidationScorer(CSVLogger):
         # Initialize parent CSVLogger
         super().__init__(filepath=filepath, fieldnames=fieldnames)
 
-
         # Initialize batch logger if requested
         self.batch_logger = None
         if config.log_batch:
@@ -154,8 +153,10 @@ class CrossValidationScorer(CSVLogger):
             cached_results, cached_roc = load_results_from_dirs([output_dir])
             self.results = cached_results
             if cached_roc is not None:
-                self.roc_curves = cached_roc 
-            print(f"Loaded {len(cached_results)} existing split records and {len(self.roc_curves.roc_list)} ROC curves")
+                self.roc_curves = cached_roc
+            print(
+                f"Loaded {len(cached_results)} existing split records and {len(self.roc_curves.roc_list)} ROC curves"
+            )
 
     def _get_class_info(self) -> Dict[int, str]:
         """Get class index to name mapping based on num_classes."""
@@ -177,7 +178,7 @@ class CrossValidationScorer(CSVLogger):
             "subject_id",
             "test_dataset",
             "train_dataset",
-            "train_threshold",  # Threshold achieving target sleep acc on train
+            "val_threshold",  # Threshold achieving target sleep acc onval
             "test_threshold",  # Threshold achieving target sleep acc on test
         ]
 
@@ -189,17 +190,17 @@ class CrossValidationScorer(CSVLogger):
         # Add sleep/wake aggregated metrics
         fieldnames.extend(
             [
-                "sleep_accuracy_train_threshold",  # Sleep acc on test using train threshold
-                "wake_accuracy_train_threshold",  # Wake acc on test using train threshold
+                "sleep_accuracy_val_threshold",  # Sleep acc on test using val threshold
+                "wake_accuracy_val_threshold",  # Wake acc on test using val threshold
                 "sleep_accuracy_test_threshold",  # Sleep acc on test using test threshold
                 "wake_accuracy_test_threshold",  # Wake acc on test using test threshold
-                "overall_accuracy_train_threshold",
+                "overall_accuracy_val_threshold",
                 "overall_accuracy_test_threshold",
                 TRUE_WAKE_COL,
                 TRUE_SLEEP_COL,
-                f"{TST_ERROR_COL}_train_threshold",
-                f"{PRED_SLEEP_COL}_train_threshold",
-                f"{PRED_WAKE_COL}_train_threshold",
+                f"{TST_ERROR_COL}_val_threshold",
+                f"{PRED_SLEEP_COL}_val_threshold",
+                f"{PRED_WAKE_COL}_val_threshold",
                 f"{TST_ERROR_COL}_test_threshold",
                 f"{PRED_SLEEP_COL}_test_threshold",
                 f"{PRED_WAKE_COL}_test_threshold",
@@ -295,24 +296,24 @@ class CrossValidationScorer(CSVLogger):
         self,
         y_true: np.ndarray,
         y_pred_proba: np.ndarray,
-        train_threshold: float,
+        val_threshold: float,
         test_threshold: float,
     ) -> Tuple[Dict[str, float], roca.ROCResult]:
-        """Evaluate a single subject with both train and test thresholds.
+        """Evaluate a single subject with both validation and test thresholds.
 
         Args:
             y_true: True labels for this subject
             y_pred_proba: Predicted probabilities for this subject
-            train_threshold: Threshold from training set
+            val_threshold: Threshold from validation set
             test_threshold: Threshold from test set
 
         Returns:
             Dictionary of metrics including both threshold results
         """
         # Evaluate with train threshold
-        print("!!!... on training threshold")
-        metrics_train_thresh = self.evaluate_with_threshold(
-            y_true, y_pred_proba, train_threshold
+        print("!!!... on validation threshold")
+        metrics_val_thresh = self.evaluate_with_threshold(
+            y_true, y_pred_proba, val_threshold
         )
 
         # Evaluate with test threshold
@@ -324,38 +325,42 @@ class CrossValidationScorer(CSVLogger):
         # Combine metrics, renaming to distinguish threshold sources
         metrics = {}
 
-        # Copy all per-class accuracies and counts from train_threshold evaluation
+        # Copy all per-class accuracies and counts from val_threshold evaluation
         for class_name in self.class_names:
             key_acc = f"{class_name.lower()}_accuracy"
             key_count = f"{class_name.lower()}_count"
-            metrics[key_acc] = metrics_train_thresh[key_acc]
-            metrics[key_count] = metrics_train_thresh[key_count]
+            metrics[key_acc] = metrics_val_thresh[key_acc]
+            metrics[key_count] = metrics_val_thresh[key_count]
 
         # Add sleep/wake with train threshold
-        metrics["sleep_accuracy_train_threshold"] = metrics_train_thresh[
-            "sleep_accuracy"
-        ]
-        metrics["wake_accuracy_train_threshold"] = metrics_train_thresh["wake_accuracy"]
+        metrics["sleep_accuracy_val_threshold"] = metrics_val_thresh["sleep_accuracy"]
+        metrics["wake_accuracy_val_threshold"] = metrics_val_thresh["wake_accuracy"]
 
         # Add sleep/wake with test threshold
         metrics["sleep_accuracy_test_threshold"] = metrics_test_thresh["sleep_accuracy"]
         metrics["wake_accuracy_test_threshold"] = metrics_test_thresh["wake_accuracy"]
 
-        # Use train threshold results for other metrics (primary)
-        metrics["overall_accuracy_train_threshold"] = metrics_train_thresh["overall_accuracy"]
-        metrics["overall_accuracy_test_threshold"] = metrics_test_thresh["overall_accuracy"]
-        metrics[TRUE_SLEEP_COL] = metrics_train_thresh[TRUE_SLEEP_COL]
-        metrics[TRUE_WAKE_COL] = metrics_train_thresh[TRUE_WAKE_COL]
-        metrics[f"{PRED_SLEEP_COL}_train_threshold"] = metrics_train_thresh[PRED_SLEEP_COL]
-        metrics[f"{TST_ERROR_COL}_train_threshold"] = metrics_train_thresh[TST_ERROR_COL]
-        metrics[f"{PRED_SLEEP_COL}_test_threshold"] = metrics_test_thresh[PRED_SLEEP_COL]
+        # Use val threshold results for other metrics (primary)
+        metrics["overall_accuracy_val_threshold"] = metrics_val_thresh[
+            "overall_accuracy"
+        ]
+        metrics["overall_accuracy_test_threshold"] = metrics_test_thresh[
+            "overall_accuracy"
+        ]
+        metrics[TRUE_SLEEP_COL] = metrics_val_thresh[TRUE_SLEEP_COL]
+        metrics[TRUE_WAKE_COL] = metrics_val_thresh[TRUE_WAKE_COL]
+        metrics[f"{PRED_SLEEP_COL}_val_threshold"] = metrics_val_thresh[PRED_SLEEP_COL]
+        metrics[f"{TST_ERROR_COL}_val_threshold"] = metrics_val_thresh[TST_ERROR_COL]
+        metrics[f"{PRED_SLEEP_COL}_test_threshold"] = metrics_test_thresh[
+            PRED_SLEEP_COL
+        ]
         metrics[f"{TST_ERROR_COL}_test_threshold"] = metrics_test_thresh[TST_ERROR_COL]
-        metrics[f"{PRED_WAKE_COL}_train_threshold"] = metrics_train_thresh[PRED_WAKE_COL]
-        metrics[f"{PRED_WAKE_COL}_test_threshold"] = metrics_train_thresh[PRED_WAKE_COL]
-        metrics["true_waso_minutes"] = metrics_train_thresh["true_waso_minutes"]
-        metrics["pred_waso_minutes"] = metrics_train_thresh["pred_waso_minutes"]
-        metrics["true_waso_count"] = metrics_train_thresh["true_waso_count"]
-        metrics["pred_waso_count"] = metrics_train_thresh["pred_waso_count"]
+        metrics[f"{PRED_WAKE_COL}_val_threshold"] = metrics_val_thresh[PRED_WAKE_COL]
+        metrics[f"{PRED_WAKE_COL}_test_threshold"] = metrics_val_thresh[PRED_WAKE_COL]
+        metrics["true_waso_minutes"] = metrics_val_thresh["true_waso_minutes"]
+        metrics["pred_waso_minutes"] = metrics_val_thresh["pred_waso_minutes"]
+        metrics["true_waso_count"] = metrics_val_thresh["true_waso_count"]
+        metrics["pred_waso_count"] = metrics_val_thresh["pred_waso_count"]
 
         return metrics
 
@@ -370,8 +375,8 @@ class CrossValidationScorer(CSVLogger):
     def evaluate(
         self,
         model: tf.keras.Model,
-        train_x: np.ndarray,
-        train_y: np.ndarray,
+        val_x: np.ndarray | None,
+        val_y: np.ndarray | None,
         test_x: np.ndarray,
         test_y: np.ndarray,
         test_set_names: List[str],
@@ -405,7 +410,7 @@ class CrossValidationScorer(CSVLogger):
             List of result dictionaries (one per test subject)
         """
         # Ensure test_x is batched
-        if test_x.ndim == train_x.ndim - 1:
+        if test_x.ndim == val_x.ndim - 1:
             test_x = test_x[np.newaxis, ...]
             test_y = test_y[np.newaxis, ...]
 
@@ -428,22 +433,24 @@ class CrossValidationScorer(CSVLogger):
             print("Getting predictions on training data for threshold finding...")
 
         # Get predictions
-        train_pred_logits = model(train_x, training=False)
-        train_pred_proba = tf.nn.softmax(train_pred_logits, axis=-1).numpy()
+        val_pred_logits = model(val_x, training=False)
+        val_pred_proba = tf.nn.softmax(val_pred_logits, axis=-1).numpy()
 
         # Find threshold on training data
         if verbose:
             print(
                 f"Finding threshold for {self.config.target_sleep_accuracy:.1%} sleep accuracy on training data..."
             )
-        train_threshold = self.find_threshold_for_sleep_accuracy(
-            y_true=train_y,
-            y_pred_proba=train_pred_proba,
+        val_threshold = self.find_threshold_for_sleep_accuracy(
+            y_true=val_y,
+            y_pred_proba=val_pred_proba,
             verbose=False,
         )
 
         if verbose:
-            print(f"Training threshold: {train_threshold:.4f}")
+            print(f"Training threshold: {val_threshold:.4f}")
+
+        #
 
         # Get predictions for test data
         if verbose:
@@ -486,18 +493,18 @@ class CrossValidationScorer(CSVLogger):
             metrics = self.evaluate_single_subject(
                 y_true=y_true_subj,
                 y_pred_proba=y_pred_proba_subj,
-                train_threshold=train_threshold,
+                val_threshold=val_threshold,
                 test_threshold=test_threshold,
             )
 
-            legend_key = f"Test: {dataset_name} Train: {train_dataset_name}"
+            legend_key = f"Test: {dataset_name} Train: {val_dataset_name}"
             roc_result = roca.ROCResult.from_predictions(
                 y_true=y_true_subj,
                 y_proba=y_pred_proba_subj,
                 unique_id=unique_key,
                 test_id=subject_id,
                 test_data_set=dataset_name,
-                train_data_set=train_dataset_name,
+                train_data_set=val_dataset_name,
                 legend_key=legend_key,
             )
 
@@ -517,8 +524,8 @@ class CrossValidationScorer(CSVLogger):
                 self.unique_key_col: unique_key,
                 "subject_id": subject_id,
                 "test_dataset": dataset_name,
-                "train_dataset": train_dataset_name,
-                "train_threshold": float(train_threshold),
+                "val_dataset": val_dataset_name,
+                "val_threshold": float(val_threshold),
                 "test_threshold": float(test_threshold),
                 **metrics,
             }
@@ -541,7 +548,7 @@ class CrossValidationScorer(CSVLogger):
                     y_pred_proba_subj=y_pred_proba_subj,
                     test_x=test_x,
                     test_x_idx=i,
-                    test_threshold=0.8,
+                    test_threshold=threshold,
                     unique_key_suffix=unique_key_suffix,
                     row_data=row_data,
                     output_dir=Path(self.filepath).parent,
@@ -555,67 +562,6 @@ class CrossValidationScorer(CSVLogger):
                 df=self.results, roc_curves=self.roc_curves
             )
         return results
-
-    def _log_batch_results(
-        self,
-        test_y_flat: np.ndarray,
-        test_pred_proba_flat: np.ndarray,
-        train_threshold: float,
-        test_threshold: float,
-        test_ids: List[str],
-        test_set_names: List[str],
-        train_dataset_name: str,
-        unique_key_suffix: str,
-        verbose: bool,
-    ):
-        """Log batch-level results (all subjects treated as one recording)."""
-        if self.batch_logger is None:
-            return
-
-        # Evaluate batch with both thresholds
-        metrics = self.evaluate_single_subject(
-            y_true=test_y_flat,
-            y_pred_proba=test_pred_proba_flat,
-            train_threshold=train_threshold,
-            test_threshold=test_threshold,
-        )
-
-        # Evaluate custom metrics on batch
-        for metric_spec in self.custom_metrics:
-            try:
-                metrics[metric_spec.name] = metric_spec.func(
-                    test_y_flat, test_pred_proba_flat
-                )
-            except Exception as e:
-                if verbose:
-                    print(
-                        f"Warning: Custom metric {metric_spec.name} failed on batch: {e}"
-                    )
-                metrics[metric_spec.name] = np.nan
-
-        # Build unique key for batch
-        datasets_str = "+".join(sorted(set(test_set_names)))
-        unique_key = f"{self.unique_key_prefix}batch_{datasets_str}"
-        if unique_key_suffix:
-            unique_key += f"_{unique_key_suffix}"
-
-        # Prepare batch row data
-        row_data = {
-            "unique_key": unique_key,
-            "subject_ids": "+".join(test_ids),
-            "test_datasets": "+".join(test_set_names),
-            "train_dataset": train_dataset_name,
-            "batch_size": len(test_ids),
-            "train_threshold": float(train_threshold),
-            "test_threshold": float(test_threshold),
-            **metrics,
-        }
-
-        # Log batch result
-        self.batch_logger.log(row_data)
-
-        if verbose:
-            print(f"Logged batch results for {len(test_ids)} subjects")
 
     @property
     def columns(self) -> List[str]:

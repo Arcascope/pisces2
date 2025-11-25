@@ -1,10 +1,10 @@
-
 from typing import List
 import keras
 import numpy as np
 from keras import layers
 
 from pisces2.models.cv_model import CVModel
+
 
 class EasyToClassifyWakeClassifier(keras.Model, CVModel):
     """For spectrogram inputs.
@@ -25,8 +25,10 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         self.y_length = y_length
         self.time_downsample_rate = x_length // y_length
 
-        if (self.x_length != self.y_length * self.time_downsample_rate):
-            raise ValueError(f"{type(self)} requires `x_length` ({x_length}) to be an integer multiple of `y_length` ({y_length}) but got x_length = {x_length / y_length:0.2f} y_length")
+        if self.x_length != self.y_length * self.time_downsample_rate:
+            raise ValueError(
+                f"{type(self)} requires `x_length` ({x_length}) to be an integer multiple of `y_length` ({y_length}) but got x_length = {x_length / y_length:0.2f} y_length"
+            )
 
         self.kernel_width = kernel_width
         self.smoother = self._generate_gaussian_kernel()
@@ -65,6 +67,8 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         self,
         train_x: np.ndarray,
         train_y: np.ndarray,
+        val_x: np.ndarray | None,
+        val_y: np.ndarray | None,
         initial_lr: float,
         weight_decay: float,
         epochs: int,
@@ -80,7 +84,8 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         # reduce time resolution by factor of 2
         n_pool = self.time_downsample_rate
         smooth_freq_sum = n_pool * keras.layers.AveragePooling1D(
-            pool_size=n_pool, strides=n_pool)(smooth_freq_sum)
+            pool_size=n_pool, strides=n_pool
+        )(smooth_freq_sum)
         smooth_freq_sum = keras.ops.squeeze(smooth_freq_sum, axis=-1)  # Shape: (B, T)
         smooth_freq_sum /= keras.ops.max(smooth_freq_sum) + 1e-6  # Normalize to [0, 1]
 
@@ -91,9 +96,11 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         else:
             # Distribute remainder equally among other classes
             other_class_proba = proba_remainder / (self.num_classes - 1)
-            other_classes = keras.ops.repeat(other_class_proba, repeats=self.num_classes - 1, axis=-1)
+            other_classes = keras.ops.repeat(
+                other_class_proba, repeats=self.num_classes - 1, axis=-1
+            )
             output = keras.ops.stack([smooth_freq_sum, other_classes], axis=-1)
-        
+
         # Return logits
         output = keras.ops.log((output / (1 - output + 1e-6)) + 1e-6)
         return output

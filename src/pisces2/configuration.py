@@ -242,9 +242,9 @@ class CrossValidationConfig:
 
     # CV Strategy
     cv_type: str = "LOO"
-    training_sets: Optional[List[str]] = None
-    testing_sets: Optional[List[str]] = None
-    validation_sets: Optional[List[str]] = None
+    training_sets: List[str] = field(default_factory=list)
+    testing_sets: List[str] = field(default_factory=list)
+    validation_sets: List[str] = field(default_factory=list)
 
     # Paths
     results_base_dir: Optional[Path] = None
