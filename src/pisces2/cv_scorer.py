@@ -4,16 +4,13 @@ This module provides a CSVLogger subclass that handles scoring each split
 of a cross-validation loop with comprehensive metrics tracking.
 """
 
-import csv
 import json
 from dataclasses import dataclass
-import matplotlib.pyplot as plt
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Tuple
 import numpy as np
 from pisces2.live_plotting import LiveCVPlotter
 import tensorflow as tf
-from sklearn.metrics import cohen_kappa_score
 import pandas as pd
 
 from pisces2.scoring import (
@@ -156,13 +153,18 @@ class CrossValidationScorer(CSVLogger):
         if filepath.exists():
             cached_results = pd.read_csv(filepath)
             try:
-                for i, (cached_col, field_name) in enumerate(zip(cached_results.columns, self.fieldnames)):
-                    
-                    assert cached_col == field_name, f"Index {i} columns: cached {cached_col} wanted {field_name}"
+                for i, (cached_col, field_name) in enumerate(
+                    zip(cached_results.columns, self.fieldnames)
+                ):
+
+                    assert (
+                        cached_col == field_name
+                    ), f"Index {i} columns: cached {cached_col} wanted {field_name}"
             except AssertionError as e:
-                print(f"{e}\nFound existing results at {str(filepath.resolve())} with columns:\n{cached_results.columns}\nbut was expecting:\n{self.fieldnames}")
+                print(
+                    f"{e}\nFound existing results at {str(filepath.resolve())} with columns:\n{cached_results.columns}\nbut was expecting:\n{self.fieldnames}"
+                )
             self.results = cached_results
-            
 
         self.roc_curves: roca.ROCResultCollection = roca.ROCResultCollection([])
 
@@ -402,11 +404,10 @@ class CrossValidationScorer(CSVLogger):
         metrics["pred_waso_count"] = metrics_train_thresh["pred_waso_count"]
 
         return metrics
-    
+
     def has_unique_suffix_records(self, unique_suffix: str) -> bool:
         key_col = self.results[self.unique_key_col]
         return np.any(key_col.apply(lambda s: s.endswith(unique_suffix)))
-
 
     @property
     def unique_key_col(self):
