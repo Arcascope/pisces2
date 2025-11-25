@@ -86,7 +86,6 @@ def leave_one_out_with_scorer(
         List of all evaluation results
 
     """
-    n_subjects = len(X_data)
     all_results = []
 
     subject_ids = np.array(subject_ids)
@@ -110,10 +109,13 @@ def leave_one_out_with_scorer(
         y_val = y_data[val_select]
         X_data = X_data[~val_select]
         y_data = y_data[~val_select]
+        dataset_names = dataset_names[~val_select]
+        subject_ids = subject_ids[~val_select]
 
     # MARK: LOO
     # Optimization: Cache models for test datasets not in training sets
     cached_models = {}  # key: (test_dataset, fit_seed), value: trained_model
+    n_subjects = len(X_data)
     for i in range(n_subjects):
         subject_id = subject_ids[i]
         data_set_i = dataset_names[i]
