@@ -5,6 +5,7 @@ import keras
 
 
 from pisces2.cv_scorer import CrossValidationScorer
+from pisces2.masked_metrics import MaskedMetrics
 from pisces2.model_io import ModelIOBundle
 from pisces2.models import CVModel
 import pisces2.constants as constants
@@ -84,6 +85,8 @@ def leave_one_out_with_scorer(
         List of all evaluation results
 
     """
+    MaskedMetrics.num_classes = scorer.num_classes
+    MaskedMetrics.set_default_alpha()
     all_results = []
 
     subject_ids = np.array(subject_ids)

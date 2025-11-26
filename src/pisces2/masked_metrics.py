@@ -15,6 +15,20 @@ class MaskedMetrics:
     psg_dt_minutes: float = 30 / 60
 
     @classmethod
+    def set_default_alpha(cls, num_classes: int | None = None):
+        """Set the alpha as appropriate based on the number of classes.
+        
+        The .focal_alpha controls how important failures are to you. It is not a class balancing mechanism! Focal loss automatically handles class imbalance. The alpha controls how much you want to up or down weight errors based on intended application. For example, if you care more about falsely scoring wake as sleep, you want a high value for .focal_alpha[0] relative to the values in .focal_alpha[1:]."""
+        if num_classes is None:
+            num_classes = cls.num_classes
+        biased_ones = np.ones(num_classes, dtype=np.float32)
+        biased_ones[0] *= 9.0
+        if num_classes > 2:
+            # give REM higher importance
+            biased_ones[-1] *= 5.0
+        cls.focal_alpha = biased_ones
+
+    @classmethod
     def get_class_accuracy(cls, class_idx, class_name=None):
         """Compute accuracy for a specific class ignoring -1 labels."""
 

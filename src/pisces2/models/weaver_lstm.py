@@ -102,10 +102,6 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         return output
 
     def masked_metrics_compile(self, initial_lr=0.001, weight_decay=0.0):
-        MaskedMetrics.num_classes = self.num_classes
-        MaskedMetrics.focal_alpha = [0.5] + [0.5 / (self.num_classes - 1)] * (
-            self.num_classes - 1
-        )
         self.compile(
             optimizer=keras.optimizers.Adam(
                 learning_rate=initial_lr, weight_decay=weight_decay
