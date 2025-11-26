@@ -130,7 +130,9 @@ def leave_one_out_with_scorer(
         fold_0_padded = str(i).zfill(3)
         unique_run_id = f"LOO_{data_set_i}_{subject_id}_fold_{fold_0_padded}"
         unique_key_suffix = f"LOO_fold_{fold_0_padded}"
-        if scorer.has_unique_suffix_records(unique_run_id):
+        pretty_test_set = constants.SET_NAMES_PRETTY.get(data_set_i, data_set_i)
+
+        if scorer.has_split_records(dataset_name=pretty_test_set, subject_id=subject_id, unique_suffix=unique_key_suffix):
             print(f"Records found for this split. Skipping!")
             continue
 
@@ -161,8 +163,6 @@ def leave_one_out_with_scorer(
             constants.SET_NAMES_PRETTY.get(s, s) for s in train_datasets
         ]
         train_dataset_name = "+".join(train_datasets_pretty)
-
-        pretty_test_set = constants.SET_NAMES_PRETTY.get(data_set_i, data_set_i)
 
         test_dataset_not_in_training = training_sets and data_set_i not in np.unique(
             training_sets
@@ -228,3 +228,28 @@ def leave_one_out_with_scorer(
 
     print(f"\nCompleted {len(all_results)} leave-one-out iterations")
     return scorer
+
+def leave_one_out_with_noise(
+    model_factory: Callable[[], CVModel],
+    X_data: np.ndarray,
+    y_data: np.ndarray,
+    subject_ids: List[str],
+    dataset_names: List[str],
+    scorer: CrossValidationScorer,
+    training_sets: List[str] | None = None,
+    validation_sets: List[str] | None = None,
+    testing_sets: List[str] | None = None,
+    initial_lr: float = 1e-3,
+    weight_decay: float = 1e-5,
+    epochs: int = 100,
+    batch_size: int = 32,
+    callbacks_factory: Callable[[str], List[keras.callbacks.Callback]] | None = None,
+    verbose: int = 0,
+    allow_cache: bool = False,
+    fit_seed: int | None = None,
+):
+    """Leave-one-out cross validation that explores the impact of frequency noise.
+
+    For each LOO split, the trained model is scored on the left out subject. Then by the provided process, increasingly more noise is added to this subject and the same trained model is re-evaluated on the noisy data.
+    """
+    pass
