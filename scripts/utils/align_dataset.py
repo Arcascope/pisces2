@@ -1,5 +1,3 @@
-# TODO: refactor to use new pisces2 functions. Also combine so we can run on both dreamt and walch with a single script. Rename script to align_dataset.py
-#       Also, check what `dreamt_preprocessing_alignment_plots.py` is doing and see if we can merge that functionality here too.
 import os
 import numpy as np
 import pandas as pd

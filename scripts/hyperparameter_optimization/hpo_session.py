@@ -1,4 +1,3 @@
-# TODO: refactor to use new pisces2 functions
 #!/usr/bin/env python3
 """
 Robust hyperparameter optimization runner that handles crashes and restarts.

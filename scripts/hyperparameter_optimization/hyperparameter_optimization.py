@@ -1,4 +1,3 @@
-# TODO: refactor to use new pisces2 functions
 # Run with `python hyperparameter_optimization.py`
 import os
 from pathlib import Path
