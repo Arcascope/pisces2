@@ -160,6 +160,10 @@ class CrossValidationScorer(CSVLogger):
             print(
                 f"Loaded {len(cached_results)} existing split records and {len(self.roc_curves.roc_list)} ROC curves"
             )
+        
+    @property
+    def num_classes(self) -> int:
+        return len(self.class_names)
 
     def _get_class_info(self) -> Dict[int, str]:
         """Get class index to name mapping based on num_classes."""

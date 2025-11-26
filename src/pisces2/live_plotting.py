@@ -6,6 +6,7 @@ with consistent colors and styling.
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -306,7 +307,7 @@ class LiveCVPlotter:
                     color=dataset_color,
                     linewidth=3,
                     ls=plotting.roc_style_mapper(dataset),
-                    label=f"{dataset} AUC CI: ({mean_auc-ci:3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
+                    label=f"{dataset} AUC CI: ({mean_auc-ci:.3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
                 )
 
                 # Add confidence interval for this dataset
@@ -442,9 +443,10 @@ class LiveCVPlotter:
         accuracy_cols = [c for c in df.columns if "accuracy" in c]
         if not accuracy_cols:
             raise ValueError("No columns of the data frame contain 'accuracy'.")
-        fig, ax = plt.subplots(ncols=len(accuracy_cols), figsize=(20, 10))
+        fig, ax = plt.subplots(ncols=len(accuracy_cols), figsize=(5 * len(accuracy_cols), 10))
         for i, c in enumerate(accuracy_cols):
-            sns.histplot(df, x=c, ax=ax[i], legend=True)
+            sns.histplot(df, x=c, ax=ax[i], hue="test_dataset", legend=True)
+            ax[i].set_xlim(0.0, 1.0)
         fig.savefig(self.fig_dir / "stages_histograms.png", dpi=250, bbox_inches="tight")
         plt.close(fig)
 
@@ -1116,9 +1118,14 @@ class LiveCVPlotter:
         axes[-1].set_xlabel("Time Index")
         plt.suptitle(f"Debug Plots for Subject {subject_id} from {dataset_name}")
         plt.tight_layout(rect=[0, 0.03, 1, 0.95])
+        hypno_dir = (output_dir
+            / "live_figures"
+            / "hypnograms")
+        os.makedirs(hypno_dir, exist_ok=True)
         debug_plot_path = (
             output_dir
             / "live_figures"
+            / "hypnograms"
             / f"{dataset_name}_{unique_key_suffix}_debug_plot_{subject_id}.png"
         )
         fig.savefig(debug_plot_path, dpi=250)
@@ -1271,6 +1278,8 @@ def main():
     plotter.create_summary_figure(df_concat, roc_concat)
     if args.triplot:
         plotter.create_tri_plot_histograms(df_concat)
+    if "rem_accuracy" in df_concat.columns:
+        plotter.create_stages_accuracy(df_concat)
     print(f"\nFigures saved to {plotter.fig_dir}")
 
 

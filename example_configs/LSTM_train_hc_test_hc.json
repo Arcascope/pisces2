@@ -1,8 +1,16 @@
 {
   "enable_plotting": true,
+  "processing_config": {
+    "type": "spectrogram",
+    "kwargs": {
+      "fmin": 0,
+      "fmax": 3.0,
+      "time_downsample_rate": 2
+    }
+  },
   "model_config": {
     "name": "lstm",
-    "num_classes": 2,
+    "num_classes": 3,
     "feature_channels": 1,
     "local_hidden_dim": 48,
     "global_hidden_dim": 96,

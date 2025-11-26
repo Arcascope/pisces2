@@ -401,13 +401,6 @@ class TwoPathSleepModel(keras.Model, CVModel):
             print(f"Setting fit seed to {fit_seed} for reproducibility")
             tf.config.experimental.enable_op_determinism()
             keras.utils.set_random_seed(fit_seed)
-        MaskedMetrics.num_classes = self.num_classes
-
-        # set alpha parameter, which controls class importance.
-        # high and low prevalence classes area already accounted for by focal loss.
-        class_weights = [1.0] * self.num_classes
-        class_weights[0] *= WAKE_TO_SLEEP_PENALTY  # Increase weight for wake class
-        MaskedMetrics.focal_alpha = class_weights
 
         # Compile model with masked metrics
         self.compile(
