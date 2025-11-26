@@ -368,9 +368,20 @@ class CrossValidationScorer(CSVLogger):
 
         return metrics
 
-    def has_unique_suffix_records(self, unique_suffix: str) -> bool:
+    def has_split_records(self, dataset_name, subject_id, unique_suffix: str) -> bool:
         key_col = self.results[self.unique_key_col]
-        return np.any(key_col.apply(lambda s: s.endswith(unique_suffix)))
+        expected_key = self.make_unique_id_str(
+            dataset_name,
+            subject_id,
+            unique_suffix)
+        return np.any(key_col.apply(lambda s: s == expected_key))
+
+    def make_unique_id_str(self, dataset_name, subject_id, unique_key_suffix: str = ""):
+        unique_key = f"{self.unique_key_prefix}{dataset_name}_{subject_id}"
+        if unique_key_suffix:
+            unique_key += f"_{unique_key_suffix}"
+        return unique_key
+
 
     @property
     def unique_key_col(self):
@@ -484,9 +495,8 @@ class CrossValidationScorer(CSVLogger):
             subject_id = test_ids[i]
             dataset_name = test_set_names[i]
             # Build unique key
-            unique_key = f"{self.unique_key_prefix}{dataset_name}_{subject_id}"
-            if unique_key_suffix:
-                unique_key += f"_{unique_key_suffix}"
+            unique_key = self.make_unique_id_str(
+                dataset_name, subject_id, unique_key_suffix)
 
             # Get predictions for this subject
             y_true_subj = test_y[i]
