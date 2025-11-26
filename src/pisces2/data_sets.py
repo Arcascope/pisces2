@@ -614,7 +614,10 @@ def find_spectrogram_peaks(
     n_timepoints: int,
     prominence_threshold: float = 0.2,
 ) -> np.ndarray:
-
+    """
+    Find the peaks in `power_spectrum` filtered by `prominence_threshold`. 
+    For each timepoint, returns the index of the peak with the highest power.
+    """
     peak_idx = np.zeros(n_timepoints, dtype=int)
     for i in range(n_timepoints):
         peaks, _ = signal.find_peaks(
@@ -988,9 +991,6 @@ def extract_motion(
     )
     # missing last 2 PSG epochs, due to 1024 NFFT = 32 seconds, specgram skips non-full windows
     aligned_labels = aligned_labels[:-2]
-
-    x_len = features.shape[0]
-    y_len = 2 * aligned_labels.shape[0]
 
     print(">>>>>> X features shape:", features.shape)
     print(">>>>>> y labels shape:", aligned_labels.shape)
