@@ -1,5 +1,13 @@
 {
   "enable_plotting": true,
+  "processing_config": {
+    "type": "spectrogram",
+    "kwargs": {
+      "fmin": 0,
+      "fmax": 3.0,
+      "time_downsample_rate": 2
+    }
+  },
   "model_config": {
     "name": "lstm",
     "num_classes": 3,
