@@ -22,7 +22,7 @@
     ],
     "testing_sets": [
       "walch_et_al",
-      "hybrid_motion"
+      "buzz_walch_et_al"
     ],
     "validation_sets": [
       "hf_healthy"
