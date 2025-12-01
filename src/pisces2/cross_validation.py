@@ -58,7 +58,7 @@ def leave_one_out_with_scorer(
     batch_size: int = 32,
     callbacks_factory: Callable[[str], List[keras.callbacks.Callback]] | None = None,
     verbose: int = 0,
-    allow_cache: bool = False,
+    allow_cache: bool = True,
     fit_seed: int | None = None,
 ) -> CrossValidationScorer:
     """Leave-one-out cross-validation with CrossValidationScorer integration.
