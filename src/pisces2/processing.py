@@ -16,27 +16,41 @@ import pisces2.utils as utils
 import pisces2.constants as constants
 import senpy
 
+from typing import TypeVar, Generic
+from pathlib import Path
+import numpy as np
 
-class ProcessingStep:
+# Assuming these exist based on your snippet
+import senpy
+import pisces2.features as pf
+
+# 1. Define your Type Variables
+InputT = TypeVar("InputT")
+OutputT = TypeVar("OutputT")
+
+# 2. Inherit from Generic[InputT, OutputT]
+class ProcessingStep(Generic[InputT, OutputT]):
     @property
     def name(self) -> str:
         return "ProcessingStep"
 
-    def transform(self, X: np.ndarray) -> np.ndarray:
+    # 3. Use the TypeVars in the method signature
+    def transform(self, X: InputT) -> OutputT:
         raise NotImplementedError("Override transform method in subclass")
 
-    def plot_transform(self, X: np.ndarray, saveto: Path) -> np.ndarray:
-        """Override this if you want this step to be plottable.
-        The definition of what it means to plot this step is defined here in subclasses. By default, it is identical to transform and ignores the plot_* part.
+    def plot_transform(self, X: InputT, saveto: Path) -> OutputT:
+        """
+        Since plot_transform returns the result of transform,
+        it shares the same return type.
         """
         return self.transform(X)
 
 
-class Resampling(ProcessingStep):
-    def __init__(
-        self,
-        target_hz: float,
-    ):
+# 4. Subclass with concrete types
+
+# Input: np.ndarray, Output: senpy.AccelerometerData
+class Resampling(ProcessingStep[np.ndarray, senpy.AccelerometerData]):
+    def __init__(self, target_hz: float):
         self.target_hz = target_hz
 
     @property
@@ -54,7 +68,8 @@ class Resampling(ProcessingStep):
         return accel_resampled
 
 
-class ComputeJerk(ProcessingStep):
+# Input: senpy.AccelerometerData, Output: senpy.JerkData
+class ComputeJerk(ProcessingStep[senpy.AccelerometerData, senpy.JerkData]):
     @property
     def name(self) -> str:
         return "jerk"
@@ -66,11 +81,11 @@ class ComputeJerk(ProcessingStep):
             y=accel.y,
             z=accel.z,
         )
-
         return jerk
 
 
-class ComputeSpectrogram(ProcessingStep):
+# Input: senpy.JerkData, Output: senpy.SpectrogramResult
+class ComputeSpectrogram(ProcessingStep[senpy.JerkData, senpy.SpectrogramResult]):
     def __init__(
         self,
         sample_rate_hz: float,
@@ -94,39 +109,70 @@ class ComputeSpectrogram(ProcessingStep):
         )
         return spectrogram
 
-    def plot_transform(self, X, saveto):
+    def plot_transform(self, X: senpy.JerkData, saveto: Path) -> senpy.SpectrogramResult:
         output = self.transform(X)
         pf.plot_output(output, freq_min=0.0, freq_max=None, saveto=saveto)
         return output
 
-class AddSinusoidalNoise(ProcessingStep):
-    def __init__(self, noise_hz: List[float], noise_amp: List[float], noise_slope: List[float] = [0.1]):
-        super().__init__()
+class AddSinusoidalNoise(ProcessingStep[senpy.AccelerometerData, Dict[tuple, senpy.AccelerometerData]]):
+    def __init__(
+        self, 
+        noise_hz: List[float], 
+        noise_amp: List[float], 
+        noise_slope: List[float] = [0.1]
+    ):
         self.noise_hz = noise_hz
         self.noise_amp = noise_amp
         self.noise_slope = noise_slope
-    
+
+    @property
+    def name(self) -> str:
+        return f"AddNoise(hz={self.noise_hz}, amp={self.noise_amp})"
+
     def transform(self, accel: senpy.AccelerometerData) -> Dict[tuple, senpy.AccelerometerData]:
         values = {}
         for freq in self.noise_hz:
-            injection_hz = freq 
-            cos_time = 2 * np.pi * injection_hz * accel.timestamps_s
+            # Create orthogonal motion to combat frequency banding
+            cos_time = 2 * np.pi * freq * accel.timestamps_s
             for amp in self.noise_amp:
                 for slope in self.noise_slope:
-                    # add orthogonal motion (circular) to combat frequency banding. (?)
-                    accel_x = accel.x.copy()
-                    accel_y = accel.y.copy()
-                    accel_x += amp * np.cos(cos_time) + slope * accel.timestamps_s
-                    accel_y += amp * np.sin(cos_time) + slope * accel.timestamps_s
+                    accel_x = accel.x.copy() + (amp * np.cos(cos_time)) + (slope * accel.timestamps_s)
+                    accel_y = accel.y.copy() + (amp * np.sin(cos_time)) + (slope * accel.timestamps_s)
+                    
                     values[(freq, amp, slope)] = senpy.AccelerometerData(
                         timestamps_us=accel.timestamps_us,
-                        x = accel_x,
-                        y = accel_y,
-                        z = accel.z
+                        x=accel_x,
+                        y=accel_y,
+                        z=accel.z
                     )
         return values
 
 
+class DictWrapperStep(ProcessingStep[Dict[any, any], Dict[any, any]]):
+    """
+    Applies a wrapped ProcessingStep to every value in a dictionary.
+    """
+    def __init__(self, step: ProcessingStep):
+        self.step = step
+
+    @property
+    def name(self) -> str:
+        return f"DictMap({self.step.name})"
+
+    def transform(self, X: Dict) -> Dict:
+        return {k: self.step.transform(v) for k, v in X.items()}
+
+    def plot_transform(self, X: Dict, saveto: Path) -> Dict:
+        results = {}
+        for k, v in X.items():
+            # Generate a unique filename suffix based on the dict key (e.g., freq/amp params)
+            suffix = "_".join(map(str, k))
+            # Insert suffix before file extension: "plot.png" -> "plot_0.5_0.1.png"
+            new_name = f"{saveto.stem}_{suffix}{saveto.suffix}"
+            new_path = saveto.parent / new_name
+            
+            results[k] = self.step.plot_transform(v, saveto=new_path)
+        return results
 
 
 class CompositeStep(ProcessingStep):
@@ -152,17 +198,21 @@ class CompositeStep(ProcessingStep):
             x_out = step.plot_transform(x_out, saveto=saveto)
         return x_out
 
-
-def make_resampled_jerk_spectrogram(
-    target_hz: float, n_fft: int, hop_length: int
+def make_jerk_spectrogram_features(
+    sample_rate_hz: float,
+    n_fft: int,
+    hop_length: int,
+    features: List[str],
+    feature_kwargs: dict = {},
 ) -> CompositeStep:
-    resampler = Resampling(target_hz=target_hz)
+    """Creates the chain: Jerk -> Spectrogram -> GetFeatures (No Resampling)"""
     cjerk = ComputeJerk()
     cspec = ComputeSpectrogram(
-        sample_rate_hz=target_hz, n_fft=n_fft, hop_length=hop_length
+        sample_rate_hz=sample_rate_hz, n_fft=n_fft, hop_length=hop_length
     )
-
-    return CompositeStep(substeps=[resampler, cjerk, cspec])
+    spec_feat = GetFeatures(features=features, feature_kwargs=feature_kwargs)
+    
+    return CompositeStep(substeps=[cjerk, cspec, spec_feat])
 
 
 def spectrogram_based_features(
@@ -172,13 +222,64 @@ def spectrogram_based_features(
     features: List[str],
     feature_kwargs: dict = {},
 ) -> CompositeStep:
-    jerk_spec = make_resampled_jerk_spectrogram(
-        target_hz=target_hz, n_fft=n_fft, hop_length=hop_length
+    """Standard pipeline: Resampling -> Jerk -> Spectrogram -> Features"""
+    resampler = Resampling(target_hz=target_hz)
+    
+    # Reuse the new helper for the rest of the chain
+    rest_of_pipeline = make_jerk_spectrogram_features(
+        sample_rate_hz=target_hz,
+        n_fft=n_fft,
+        hop_length=hop_length,
+        features=features,
+        feature_kwargs=feature_kwargs
     )
-    spec_feat = GetFeatures(features=features, feature_kwargs=feature_kwargs)
 
-    return CompositeStep(substeps=[jerk_spec, spec_feat])
+    return CompositeStep(substeps=[resampler, rest_of_pipeline])
 
+
+def noise_augmented_features(
+    target_hz: float,
+    n_fft: int,
+    hop_length: int,
+    noise_kwargs: dict,
+) -> CompositeStep:
+    """
+    Noise Pipeline: 
+    Resampling -> AddNoise -> DictWrapper(Jerk -> Spectrogram -> Features)
+    """
+    # 1. Resampling (First, as usual)
+    resampler = Resampling(target_hz=target_hz)
+
+    # 2. Parse Noise Kwargs
+    # Map JSON keys to class init args
+    cnoise = AddSinusoidalNoise(
+        noise_hz=noise_kwargs["frequencies_hz"],
+        noise_amp=noise_kwargs["amplitudes"],
+        noise_slope=noise_kwargs.get("noise_slope", [0.1])
+    )
+
+    # 3. Build the inner pipeline (Jerk -> Spec -> Features)
+    # We extract the subconfig to determine which features to calculate
+    subconfig = noise_kwargs.get("subconfig", {})
+    sub_type = subconfig.get("type", "spectrogram") # e.g. "spectrogram"
+    sub_kwargs = subconfig.get("kwargs", {})        # e.g. fmin, fmax
+
+    # Note: If 'type' is 'spectrogram', we usually calculate 'spectrogram' feature.
+    # If your subconfig strings differ from feature names, you might need a map here.
+    feature_names = [sub_type] if isinstance(sub_type, str) else sub_type
+
+    inner_pipeline = make_jerk_spectrogram_features(
+        sample_rate_hz=target_hz,
+        n_fft=n_fft,
+        hop_length=hop_length,
+        features=feature_names,
+        feature_kwargs=sub_kwargs
+    )
+
+    # 4. Wrap the inner pipeline so it applies to every noise variation
+    wrapped_inner = DictWrapperStep(inner_pipeline)
+
+    return CompositeStep(substeps=[resampler, cnoise, wrapped_inner])
 
 def spectrogram_features(
     target_hz: float, n_fft: int, hop_length: int
@@ -415,23 +516,42 @@ def prepare_io(
     data_tuples: List[NamedDF],
     feature_cache_dir: Optional[Path] = None,
     plots: bool = True,
-    fs=32.0,  # Target resampling frequency
+    fs=32.0,
     window_seconds=32,
     window_step_seconds=15,
     target_x_length: int = constants.MAX_INPUT_LEN,
     target_y_length: int | None = None,
     processing_kwargs: dict = {},
 ) -> ModelIOBundle:
+    
     overlap_seconds = window_seconds - window_step_seconds
     window_length = int(fs * window_seconds)
     window_hop = int(fs * window_step_seconds)
-    steps: CompositeStep = spectrogram_based_features(
-        target_hz=fs,
-        n_fft=window_length,
-        hop_length=window_hop,
-        features=processing_type.split(","),
-        feature_kwargs=processing_kwargs,
-    )
+
+    # Logic to choose the pipeline
+    if processing_type == "noise_added":
+        steps = noise_augmented_features(
+            target_hz=fs,
+            n_fft=window_length,
+            hop_length=window_hop,
+            noise_kwargs=processing_kwargs
+        )
+    else:
+        # Standard behavior (comma separated feature list)
+        steps = spectrogram_based_features(
+            target_hz=fs,
+            n_fft=window_length,
+            hop_length=window_hop,
+            features=processing_type.split(","),
+            feature_kwargs=processing_kwargs,
+        )
+
+    # Note: logic for tuple_processing_with_caching remains untouched as requested.
+    # Warning: If steps returns a Dict (from noise_added), the current 
+    # tuple_processing_with_caching will fail when creating ModelIOBundle
+    # because it expects a numpy array. You will likely need to handle 
+    # the Dict output (flattening it) inside tuple_processing_with_caching 
+    # or add a FlattenDictStep to the end of the pipeline.
 
     io_bundle = tuple_processing_with_caching(
         data_tuples=data_tuples,
