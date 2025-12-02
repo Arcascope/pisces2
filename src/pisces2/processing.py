@@ -174,6 +174,34 @@ class DictWrapperStep(ProcessingStep[Dict[any, any], Dict[any, any]]):
             results[k] = self.step.plot_transform(v, saveto=new_path)
         return results
 
+class FlattenDictStep(ProcessingStep[Dict[any, np.ndarray], np.ndarray]):
+    def __init__(self, axis: int = -1):
+        """
+        Stacks values from a dictionary into a single numpy array.
+        
+        Args:
+            axis: The axis in the result array along which the input arrays are stacked. 
+                  -1 (default) creates a new last axis (Channels Last).
+        """
+        self.axis = axis
+
+    @property
+    def name(self) -> str:
+        return f"FlattenDict(axis={self.axis})"
+
+    def transform(self, X: Dict[any, np.ndarray], sort_key: None = None) -> np.ndarray:
+        if not X:
+            raise ValueError("Cannot flatten an empty dictionary.")
+
+        # Sort keys to ensure deterministic channel ordering. 
+        # (e.g. so (0.5, ...) always comes before (1.0, ...))
+        sorted_keys = sorted(X.keys(), key=sort_key)
+        arrays_to_stack = [X[k] for k in sorted_keys]
+
+        # np.stack creates a new axis at the specified position.
+        # If inputs are (A, B) and axis=-1, result is (A, B, M)
+        return np.stack(arrays_to_stack, axis=self.axis)
+
 
 class CompositeStep(ProcessingStep):
     def __init__(
@@ -197,6 +225,19 @@ class CompositeStep(ProcessingStep):
         for step in self.substeps:
             x_out = step.plot_transform(x_out, saveto=saveto)
         return x_out
+    
+    def flatten(self, inplace: bool = True) -> 'CompositeStep':
+        flattened_steps = []
+        for step in self.substeps:
+            if isinstance(step, CompositeStep):
+                flattened_steps.extend(step.flatten().substeps)
+            else:
+                flattened_steps.append(step)
+        if inplace:
+            self.substeps = flattened_steps
+        flattened_obj = CompositeStep(substeps=flattened_steps)
+        return flattened_obj
+        
 
 def make_jerk_spectrogram_features(
     sample_rate_hz: float,
@@ -279,7 +320,10 @@ def noise_augmented_features(
     # 4. Wrap the inner pipeline so it applies to every noise variation
     wrapped_inner = DictWrapperStep(inner_pipeline)
 
-    return CompositeStep(substeps=[resampler, cnoise, wrapped_inner])
+    # 5. Flatten the dictionary into a single tensor (A, B, M)
+    flatten_step = FlattenDictStep(axis=-1)
+
+    return CompositeStep(substeps=[resampler, cnoise, wrapped_inner, flatten_step]).flatten()
 
 def spectrogram_features(
     target_hz: float, n_fft: int, hop_length: int
