@@ -276,6 +276,8 @@ class CrossValidationConfig:
     # Scoring parameters
     target_sleep_accuracy: float = 0.95
 
+    early_stopping_patience: int = 75
+
     def __post_init__(self):
         """Convert Path fields after initialization."""
         if self.results_base_dir is not None and not isinstance(

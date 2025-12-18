@@ -157,7 +157,7 @@ class ModelIOBundle:
             fig.colorbar(im, ax=ax[0], label="Amplitude")
         else:
             for i in range(self.X.shape[2]):
-                ax[0].plot(self.X[index, :, i] / np.max(self.X[index, :, i]), label=f"Feature {i}")
+                ax[0].plot(self.X[index, :, i], label=f"Feature {i}")
         ax[0].set_title(f"Features for subject {self.subject_ids[index]}")
         ax[0].set_xlim(0, self.X.shape[1])
         ax[0].legend()

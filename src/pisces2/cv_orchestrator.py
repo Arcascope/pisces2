@@ -343,7 +343,8 @@ class CVOrchestrator:
         """Get Keras callbacks for training."""
         checkpoint_path = self.training_artifacts / f"{split_id}_best_model.keras"
         return lr_adjust_and_early_stopping_callbacks(
-            checkpoint_path=checkpoint_path, monitor_metric="val_loss", metric_mode="min"
+            checkpoint_path=checkpoint_path, monitor_metric="val_loss", metric_mode="min",
+            early_stopping_patience=self.cv_config.early_stopping_patience
         )
 
     def _save_configs(self):
