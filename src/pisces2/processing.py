@@ -455,6 +455,7 @@ def load_data(
             # TODO: there should be a data set config for this
             if "dreamt" in data_set.name:
                 psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_DREAMT)
+                accel_df.iloc[:, 1:] /= 64.0
             if "hf" in data_set.name:
                 psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_NO_N4)
             loaded_data.append(

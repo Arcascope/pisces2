@@ -12,12 +12,13 @@ import pisces2.constants as constants
 
 
 def lr_adjust_and_early_stopping_callbacks(
-    checkpoint_path: Path, monitor_metric: str = "val_loss", metric_mode: str = "min"
+    checkpoint_path: Path, monitor_metric: str = "val_loss", metric_mode: str = "min",
+    early_stopping_patience: int = 75, reduce_lr_patience: int = 15
 ) -> List[keras.callbacks.Callback]:
     callbacks = [
         keras.callbacks.EarlyStopping(
             monitor=monitor_metric,
-            patience=30,
+            patience=early_stopping_patience,
             restore_best_weights=True,
             verbose=0,
             mode=metric_mode,
@@ -32,7 +33,7 @@ def lr_adjust_and_early_stopping_callbacks(
         keras.callbacks.ReduceLROnPlateau(
             monitor=monitor_metric,
             factor=0.8,
-            patience=15,
+            patience=reduce_lr_patience,
             min_lr=1e-6,
             verbose=0,
             mode=metric_mode,
@@ -229,7 +230,7 @@ def leave_one_out_with_scorer(
     print(f"\nCompleted {len(all_results)} leave-one-out iterations")
     return scorer
 
-def leave_one_out_with_noise(
+def leave_one_out_multi_channels(
     model_factory: Callable[[], CVModel],
     X_data: np.ndarray,
     y_data: np.ndarray,
@@ -248,7 +249,7 @@ def leave_one_out_with_noise(
     allow_cache: bool = False,
     fit_seed: int | None = None,
 ):
-    """Leave-one-out cross validation that explores the impact of frequency noise.
+    """Leave-one-out cross validation that enables scoring on a variety of 'versions' of a test subject.
 
     For each LOO split, the trained model is scored on the left out subject. Then by the provided process, increasingly more noise is added to this subject and the same trained model is re-evaluated on the noisy data.
     """
