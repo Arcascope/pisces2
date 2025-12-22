@@ -64,7 +64,7 @@ class LocalGlobalLSTM(keras.Model, CVModel):
 
         # Reshape: (batch, time_steps, channels, features) -> (batch*time_steps, channels, features)
         x_reshaped = keras.ops.reshape(
-            x, (batch_size * time_steps, feature_dim, self.feature_channels)
+            x, (batch_size, time_steps, feature_dim * self.feature_channels)
         )
 
         # Local LSTM
@@ -77,10 +77,10 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         local_lstm_out = self.local_dense2(local_lstm_out)
 
         # Reshape to (batch, time_steps, local_hidden_dim)
-        local_lstm_out = keras.ops.reshape(
-            local_lstm_out,
-            (batch_size, time_steps, feature_dim * self.local_hidden_dim),
-        )
+        # local_lstm_out = keras.ops.reshape(
+        #     local_lstm_out,
+        #     (batch_size, time_steps, feature_dim * self.local_hidden_dim),
+        # )
 
         # Create mask from lengths if provided
         mask = None

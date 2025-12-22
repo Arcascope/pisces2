@@ -94,7 +94,6 @@ def leave_one_out_with_scorer(
     dataset_names = np.array(dataset_names)
 
     # sort by subject ID, then data set name.
-    # This gives an exciting zipper in LOOX, you can see static and noisy predictions right after one another.
     sort_key = np.lexsort((dataset_names, subject_ids))
 
     subject_ids = subject_ids[sort_key]
@@ -230,13 +229,14 @@ def leave_one_out_with_scorer(
     print(f"\nCompleted {len(all_results)} leave-one-out iterations")
     return scorer
 
-def leave_one_out_multi_channels(
+def leave_one_out_x_channels(
     model_factory: Callable[[], CVModel],
     X_data: np.ndarray,
     y_data: np.ndarray,
     subject_ids: List[str],
     dataset_names: List[str],
     scorer: CrossValidationScorer,
+    training_channels: List[int] = [0],
     training_sets: List[str] | None = None,
     validation_sets: List[str] | None = None,
     testing_sets: List[str] | None = None,
@@ -249,8 +249,154 @@ def leave_one_out_multi_channels(
     allow_cache: bool = False,
     fit_seed: int | None = None,
 ):
-    """Leave-one-out cross validation that enables scoring on a variety of 'versions' of a test subject.
+    """LOOX: Leave-one-out cross validation that enables scoring on a variety of 'versions' of a test subject.
 
-    For each LOO split, the trained model is scored on the left out subject. Then by the provided process, increasingly more noise is added to this subject and the same trained model is re-evaluated on the noisy data.
+    LOO splits are done on axis 0 of the X_data. For each split, train on the provided channels treated as separate training examples. Then, evaluate the left-out subject channel by channel and report accuracy metrics per channel.
     """
-    pass
+    MaskedMetrics.num_classes = scorer.num_classes
+    MaskedMetrics.set_default_alpha()
+    all_results = []
+
+    subject_ids = np.array(subject_ids)
+    dataset_names = np.array(dataset_names)
+
+    # sort by subject ID, then data set name.
+    sort_key = np.lexsort((dataset_names, subject_ids))
+
+    subject_ids = subject_ids[sort_key]
+    dataset_names = dataset_names[sort_key]
+    X_data = X_data[sort_key]
+    y_data = y_data[sort_key]
+
+    X_val = None
+    y_val = None
+
+    if validation_sets:
+        val_select = np.isin(dataset_names, validation_sets)
+        X_val = X_data[val_select]
+        y_val = y_data[val_select]
+        X_data = X_data[~val_select]
+        y_data = y_data[~val_select]
+        dataset_names = dataset_names[~val_select]
+        subject_ids = subject_ids[~val_select]
+
+    # MARK: LOO
+    # Optimization: Cache models for test datasets not in training sets
+    cached_models = {}  # key: (test_dataset, fit_seed), value: trained_model
+    n_subjects = len(X_data)
+    for i in range(n_subjects):
+        subject_id = subject_ids[i]
+        data_set_i = dataset_names[i]
+
+        # Check if this subject should be tested
+        id_str = f"{subject_id} ({data_set_i})"
+        if testing_sets is not None and data_set_i not in testing_sets:
+            print(f"Skipping {id_str} (not in testing_sets)")
+            continue
+        print(f"\nLeave-one-out iteration {i+1}/{n_subjects}: Testing {id_str}")
+        fold_0_padded = str(i).zfill(3)
+        unique_run_id = f"LOO_{data_set_i}_{subject_id}_fold_{fold_0_padded}"
+        unique_key_suffix = f"LOO_fold_{fold_0_padded}"
+        pretty_test_set = constants.SET_NAMES_PRETTY.get(data_set_i, data_set_i)
+
+        if scorer.has_split_records(dataset_name=pretty_test_set, subject_id=subject_id, unique_suffix=unique_key_suffix):
+            print(f"Records found for this split. Skipping!")
+            continue
+
+        # Create train/test split
+        test_idx = i
+        train_idx = [j for j in range(n_subjects) if j != i]
+
+        # Filter training set if specified
+        if training_sets is not None:
+            train_idx = [j for j in train_idx if dataset_names[j] in training_sets]
+            # MARK: (LOOX)
+            # Also ensure we don't train on the test subject even
+            # if their dataset is in training_sets
+            train_idx = [j for j in train_idx if subject_ids[j] != subject_id]
+
+        if len(train_idx) == 0:
+            print(f"Warning: No training data for {subject_id}, skipping")
+            continue
+
+        X_train = X_data.copy()[train_idx]
+        y_train = y_data.copy()[train_idx]
+        X_test = X_data.copy()[test_idx : test_idx + 1]  # Keep batch dimension
+        y_test = y_data.copy()[test_idx : test_idx + 1]
+
+        # Determine training dataset name(s)
+        train_datasets = sorted(set([dataset_names[j] for j in train_idx]))
+        train_datasets_pretty = [
+            constants.SET_NAMES_PRETTY.get(s, s) for s in train_datasets
+        ]
+        train_dataset_name = "+".join(train_datasets_pretty)
+
+        test_dataset_not_in_training = training_sets and data_set_i not in np.unique(
+            training_sets
+        )
+        cache_key = (data_set_i, fit_seed)
+
+        # Use cached model if available, otherwise train once for this dataset
+        model: CVModel
+        if (
+            allow_cache
+            and test_dataset_not_in_training
+            and (cache_key in cached_models)
+        ):
+            print(f"Using cached model for dataset {data_set_i} (seed {fit_seed})")
+            model = cached_models[cache_key]
+        else:
+            # Create and train model
+            print(f"Training on {len(train_idx)} subjects...")
+            model = model_factory()
+            callbacks = (
+                callbacks_factory(unique_run_id)
+                if callbacks_factory is not None
+                else []
+            )
+            X_train = X_train[..., training_channels]
+            X_train = X_train.reshape(-1, X_train.shape[1:-1])
+            if len(training_channels) > 1:
+                y_train = np.repeat(y_train, len(training_channels), axis=0) 
+            model.train_with_callbacks(
+                train_x=X_train,
+                train_y=y_train,
+                val_x=X_val,
+                val_y=y_val,
+                initial_lr=initial_lr,
+                weight_decay=weight_decay,
+                epochs=epochs,
+                batch_size=batch_size,
+                callbacks=callbacks,
+                train_verbose=verbose,
+                fit_seed=fit_seed,
+            )
+
+            if allow_cache and test_dataset_not_in_training:
+                print(
+                    "Caching trained model for later test subjects from disjoing data set."
+                )
+                cached_models[cache_key] = model
+
+        # Evaluate and log using scorer
+        results = scorer.evaluate(
+            model=model,
+            val_x=X_val,
+            val_y=y_val,
+            test_x=X_test,
+            test_y=y_test,
+            test_set_names=[pretty_test_set],
+            test_ids=[subject_id],
+            train_dataset_name=train_dataset_name,
+            unique_key_suffix=unique_key_suffix,
+            verbose=True,
+        )
+
+        all_results.extend(results)
+
+        print(f"Wake accuracy: {results[0]['wake_accuracy_val_threshold']:.3f}")
+        print(f"Sleep accuracy: {results[0]['sleep_accuracy_val_threshold']:.3f}")
+
+    print(f"\nCompleted {len(all_results)} leave-one-out iterations")
+    return scorer
+

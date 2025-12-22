@@ -372,6 +372,8 @@ class LiveCVPlotter:
         """
         if len(df) == 0:
             return
+        df = df[df['test_dataset'] != "DREAMT"]
+        roc_curves.roc_list = [r for r in roc_curves.roc_list if r.test_data_set != "DREAMT"]
 
         # Create figure with subplots
         fig = plt.figure(figsize=(16, 10))
@@ -782,6 +784,152 @@ class LiveCVPlotter:
             self.fig_dir / f"tri_plot_histograms.png", dpi=250, bbox_inches="tight"
         )
         plt.close(fig)
+    
+
+    def make_figure_2_compact(
+        self,
+        rocs: roca.ROCResultCollection,
+        df: pd.DataFrame,
+        easy_df: pd.DataFrame,
+        return_counts: bool = False,
+        compute_easy_wakes: bool = True,
+        easy_wake_threshold: float = 5.0,
+    ):
+        cb_colors = plotting.set_colorblind_friendly_colors()
+
+        # Create a 2-row layout: large regplot on top, compact boxen plot below (shared x-axis).
+        fig, (ax_reg, ax_box) = plt.subplots(
+            2,
+            1,
+            figsize=(10, 6),
+            gridspec_kw={"height_ratios": [3, 1], "hspace": 0.08},
+            sharex=True,
+        )
+
+
+        aurocs = {
+            k.unique_id: k.auroc for k in rocs.roc_list
+        }
+        auroc_df = pd.DataFrame(list(aurocs.items()), columns=["unique_key", "auroc"])
+        cv_auc = pd.merge(df, auroc_df, on="unique_key")
+
+        easy_df_subset = pd.DataFrame({'subject_id': easy_df['subject_id'], 'easy_wakes': easy_df['wake_accuracy_val_threshold']})
+        cvr_plus = pd.merge(cv_auc, easy_df_subset, on="subject_id")
+        cvr_plus["total_epochs"] = cvr_plus["wake_count"] + cvr_plus["sleep_count"]
+        cvr_plus["fraction_wake"] = cvr_plus["wake_count"] / cvr_plus["total_epochs"]
+
+        cvr_diag = cvr_plus[(cvr_plus["train_dataset"] == cvr_plus["test_dataset"])]
+
+        # datasets of interest and mapping -> colors/markers/pretty names
+        # sets = ["walch_et_al", "hf_cleaned", "dreamt"]
+        sets = ["Healthy", "Clinical", "DREAMT"]
+        # marker_map = {"walch_et_al": "o", "hf_cleaned": "s", "dreamt": "^"}
+        marker_map = {sets[0]: "o", sets[1]: "s", sets[2]: "^"}
+        colors_map = dict(zip(sets, [cb_colors[0], cb_colors[1], cb_colors[6]]))
+
+        x_col = (
+            "easy_wakes"
+            if compute_easy_wakes
+            else ("fraction_wake" if not return_counts else "wake_count")
+        )
+        y_col = "auroc"
+
+        # --- Regression line fitted to all points (no scatter) ---
+        if len(cvr_diag) > 1:
+            sns.regplot(
+                data=cvr_diag,
+                x=x_col,
+                y=y_col,
+                scatter=False,
+                ax=ax_reg,
+                line_kws={"color": "black", "linewidth": 2},
+                ci=95,
+            )
+
+        # --- Scatter points per dataset with different symbols, plotted on same axes ---
+        for ds in sets:
+            sub = cvr_diag[cvr_diag["test_dataset"] == ds]
+            if sub.shape[0] == 0:
+                print(f"No data for dataset {ds}, skipping scatter points.")
+                continue
+            ax_reg.scatter(
+                sub[x_col],
+                sub[y_col],
+                # label=pretty[ds],
+                marker=marker_map[ds],
+                s=60,
+                c=[colors_map[ds]],
+                edgecolor="k",
+                alpha=0.9,
+            )
+            easy_wake_max = sub[x_col].max()
+            easy_wake_index = sub[x_col].idxmax()
+            easy_wake_auroc = sub.loc[easy_wake_index, y_col]
+            print(
+                f"Dataset {ds}: max {x_col}={easy_wake_max:.3f} with {y_col}={easy_wake_auroc:.3f}, subject id={sub.loc[easy_wake_index, 'subject_id']}"
+            )
+
+        ax_reg.set_ylim(0.0, 1.05)
+        ax_reg.set_ylabel("AUROC" if y_col == "auroc" else y_col)
+        ax_reg.set_xlabel("")  # shared x-label shown on the bottom axis
+        plotting.make_plot_pretty(ax_reg, fontsize_labels=16, fontsize_ticks=14)
+        # moved legend to bottom-right as requested
+        ax_reg.legend(frameon=False, fontsize=12, loc="lower right")
+
+        # compute p-value for the overall fit and add bottom-center text
+        p_value = np.nan
+        if cvr_diag.shape[0] >= 2:
+            x = cvr_diag[x_col].to_numpy(dtype=float)
+            y = cvr_diag[y_col].to_numpy(dtype=float)
+            try:
+
+                lr = stats.linregress(x, y)
+                p_value = lr.pvalue
+            except Exception:
+                p_value = np.nan
+
+        # --- Embedded horizontal boxen (boxen ~ catplot boxen style) on bottom axis ---
+        order = sets[::-1]
+        cvr_diag["test_dataset"] = pd.Categorical(
+            cvr_diag["test_dataset"], categories=order, ordered=True
+        )
+
+        sns.boxenplot(
+            data=cvr_diag,
+            x=x_col,
+            y="test_dataset",
+            order=order,
+            orient="h",
+            ax=ax_box,
+            palette=[colors_map[k] for k in order],
+            linewidth=1.0,
+        )
+
+        # Replace categorical tick labels with pretty names and remove spines for a cleaner look
+        # ax_box.set_yticklabels([pretty[k] for k in order])
+        easy_wake_threshold = 1 - easy_df['val_threshold']
+        x_label = "Fraction of wake scored correctly by ETC"
+        ax_box.set_xlabel(x_label)
+        ax_box.set_ylabel("")
+        plotting.make_plot_pretty(ax_box, fontsize_labels=14, fontsize_ticks=12)
+        ax_box.spines["top"].set_visible(False)
+        ax_box.spines["right"].set_visible(False)
+        ax_box.spines["left"].set_visible(False)
+
+        # Align x-limits between plots (use combined data extents with a small margin)
+        if not cvr_diag[x_col].empty:
+            xmin, xmax = cvr_diag[x_col].min(), cvr_diag[x_col].max()
+            margin = max(0.01, (xmax - xmin) * 0.05)
+            ax_reg.set_xlim(xmin - margin, xmax + margin)
+            ax_box.set_xlim(xmin - margin, xmax + margin)
+
+        fig.tight_layout()
+
+        # embed p-value text at bottom-center of the figure
+        p_text = f"p={p_value:.3g}" if not np.isnan(p_value) else "p=nan"
+        fig.text(0.5, 0.5, p_text, ha="center", va="bottom", fontsize=12)
+
+        fig.savefig(self.fig_dir / "auroc_etc.png", dpi=300)
 
     def _plot_spectrogram_and_predictions(
         self,
@@ -1232,6 +1380,12 @@ def parse_args():
         action="store_true",
         help="Generate tri plot figures for each train/test combo",
     )
+    parser.add_argument(
+        "--etc",
+        "-e",
+        type=str,
+        help="Path to CSV to be used as easy wake baseline."
+    )
 
     return parser.parse_args()
 
@@ -1280,6 +1434,14 @@ def main():
         plotter.create_tri_plot_histograms(df_concat)
     if "rem_accuracy" in df_concat.columns:
         plotter.create_stages_accuracy(df_concat)
+    
+    if args.etc is not None:
+        easy_df, _ = load_results_from_dirs([Path(args.etc)])
+        plotter.make_figure_2_compact(
+            rocs=roc_concat,
+            df=df_concat,
+            easy_df=easy_df,
+        )
     print(f"\nFigures saved to {plotter.fig_dir}")
 
 
