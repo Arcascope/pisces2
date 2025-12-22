@@ -320,6 +320,7 @@ DEFAULT_PALETTE = {
     "walch_et_al": HEALTHY_COLOR,
     "hf_cleaned": CLINICAL_COLOR,
     "hf_cleaned+walch_et_al": HC_COLOR,
+    "walch_et_al+hf_cleaned": HC_COLOR,
     "hybrid_motion": NOISE_COLOR,
     "chop": DREAMT_COLOR,
     "dreamt": DREAMT_COLOR,

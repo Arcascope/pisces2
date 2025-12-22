@@ -313,7 +313,10 @@ class HeartRateFeature(FrequencyBandPeaks):
 
     def __init__(self, **kwargs):
         # Typical heart rate band: 30 BPM to 120 BPM
-        super().__init__(fmin=30 / 60, fmax=120 / 60, peak_scalar=60.0, **kwargs)
+        super().__init__(
+            fmin=30 / 60,
+            fmax=120 / 60,
+            peak_scalar=1.0, **kwargs)
 
     @property
     def name(self):
