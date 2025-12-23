@@ -473,6 +473,9 @@ class CrossValidationScorer(CSVLogger):
         test_pred_logits = model(test_x, training=False)
         test_pred_proba = tf.nn.softmax(test_pred_logits, axis=-1).numpy()
 
+        n_classes = test_pred_proba.shape[-1]
+
+
         # Find threshold on test data
         # Flatten test data for threshold finding
 
@@ -501,6 +504,10 @@ class CrossValidationScorer(CSVLogger):
             # Get predictions for this subject
             y_true_subj = test_y[i]
             y_pred_proba_subj = test_pred_proba[i]
+            # Save test_pred_proba to a file
+            np.savetxt(
+                self.output_dir / f"{subject_id}_pred_from_{train_dataset_name}.csv",
+                y_pred_proba_subj.reshape(-1, n_classes))
 
             # Evaluate with both thresholds
             print(f"!!! EVALUATING {subject_id}")
