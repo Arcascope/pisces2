@@ -19,6 +19,7 @@
   },
   "cv_config": {
     "run_extn": "LSTM-tr-dreamt-test-all",
+    "early_stopping_patience": 100,
     "training_sets": [
       "dreamt"
     ],
@@ -36,7 +37,7 @@
   },
   "training_config": {
     "run_seed": 123,
-    "epochs": 100,
+    "epochs": 200,
     "batch_size": 16,
     "lr": 0.00445,
     "weight_decay": 0.003

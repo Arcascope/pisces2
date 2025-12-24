@@ -509,7 +509,7 @@ class CrossValidationScorer(CSVLogger):
             y_pred_proba_subj = test_pred_proba[i]
             # Save test_pred_proba to a file
             np.savetxt(
-                self.output_dir / f"{subject_id}_pred_from_{train_dataset_name}.csv",
+                self.output_dir / "training_artifacts" / f"{subject_id}_pred_from_{train_dataset_name}.csv",
                 y_pred_proba_subj.reshape(-1, n_classes))
 
             # Evaluate with both thresholds
@@ -583,6 +583,9 @@ class CrossValidationScorer(CSVLogger):
             self.results.loc[len(self.results)] = row
         if self.plotter is not None:
             self.plotter.create_summary_figure(
+                df=self.results, roc_curves=self.roc_curves
+            )
+            self.plotter.make_roc_two_boxen_story(
                 df=self.results, roc_curves=self.roc_curves
             )
             if self.config.num_classes > 2:

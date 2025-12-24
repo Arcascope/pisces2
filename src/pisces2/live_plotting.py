@@ -372,8 +372,6 @@ class LiveCVPlotter:
         """
         if len(df) == 0:
             return
-        df = df[df['test_dataset'] != "DREAMT"]
-        roc_curves.roc_list = [r for r in roc_curves.roc_list if r.test_data_set != "DREAMT"]
 
         # Create figure with subplots
         fig = plt.figure(figsize=(16, 10))
@@ -383,6 +381,7 @@ class LiveCVPlotter:
         ax1 = fig.add_subplot(gs[0, 0])
         # Top right: Sleep accuracy boxenplot
         ax2 = fig.add_subplot(gs[0, 1])
+
         try:
             self._add_wake_accuracy_subplot(df, ax1)
             self._add_sleep_accuracy_subplot(df, ax2)
@@ -786,7 +785,50 @@ class LiveCVPlotter:
         plt.close(fig)
     
 
-    def make_figure_2_compact(
+    def make_roc_two_boxen_story(
+            self,
+            df: pd.DataFrame,
+            roc_curves: roca.ROCResultCollection,
+    ):
+        """Figure 1
+
+        ROC curve in 2x2 grid, then 4x1 grid of
+        [wake acc at val threshold, wake acc at special threshold],
+        [sleep acc at val threshold, sleep acc at special threshold]
+        """
+        roc_key = 'roc_curve'
+        wake_val = 'wake_accuracy_val_threshold'
+        wake_special = 'wake_accuracy_test_threshold'
+        sleep_val = 'sleep_accuracy_val_threshold'
+        sleep_special = 'sleep_accuracy_test_threshold'
+        x_col = self.x_col()
+        hue_col = self.hue_col()
+        df_enriched = self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col)
+
+        mosaic = [
+            [roc_key, roc_key, wake_val, wake_special],
+            [roc_key, roc_key, sleep_val, sleep_special]
+        ]
+        fig, ax = plt.subplot_mosaic(mosaic=mosaic,
+                                     figsize=(25, 10),
+                                     width_ratios=[1.3 / 2, 1.3 / 2, 1.0, 1.0])
+        self.plot_roc_curves(ax=ax[roc_key],
+                             roc_curves=roc_curves)
+        plotting.make_plot_pretty(ax[roc_key])
+        boxens = [*mosaic[0][2:], *mosaic[1][2:]]        
+        for box in boxens:
+            sns.boxenplot(df_enriched,
+                          x=x_col,
+                          y=box,
+                          hue=hue_col,
+                          ax=ax[box],
+                          **self._get_boxen_kws(df_enriched[hue_col].unique())
+                          )
+            plotting.make_plot_pretty(ax[box])
+        fig.tight_layout()
+        fig.savefig(self.output_dir / "live_figures" / "figure_1_revised.png", dpi=300)
+
+    def make_auroc_vs_etcwake(
         self,
         rocs: roca.ROCResultCollection,
         df: pd.DataFrame,
@@ -795,6 +837,7 @@ class LiveCVPlotter:
         compute_easy_wakes: bool = True,
         easy_wake_threshold: float = 5.0,
     ):
+        """Figure 2"""
         cb_colors = plotting.set_colorblind_friendly_colors()
 
         # Create a 2-row layout: large regplot on top, compact boxen plot below (shared x-axis).
@@ -889,7 +932,7 @@ class LiveCVPlotter:
                 p_value = np.nan
 
         # --- Embedded horizontal boxen (boxen ~ catplot boxen style) on bottom axis ---
-        order = sets[::-1]
+        order = sets[:-1][::-1]
         cvr_diag["test_dataset"] = pd.Categorical(
             cvr_diag["test_dataset"], categories=order, ordered=True
         )
@@ -898,6 +941,8 @@ class LiveCVPlotter:
             data=cvr_diag,
             x=x_col,
             y="test_dataset",
+            hue="test_dataset",
+            legend=False,
             order=order,
             orient="h",
             ax=ax_box,
@@ -1429,17 +1474,20 @@ def main():
         title_tag=args.title_tag,
     )
 
-    plotter.create_summary_figure(df_concat, roc_concat)
+    df_filt = df_concat[df_concat['test_dataset'] != "DREAMT"]
+    roc_filt = roca.ROCResultCollection([r for r in roc_concat.roc_list if r.test_data_set != "DREAMT"])
+    plotter.create_summary_figure(df_filt, roc_filt)
+    plotter.make_roc_two_boxen_story(df_filt, roc_filt)
     if args.triplot:
-        plotter.create_tri_plot_histograms(df_concat)
-    if "rem_accuracy" in df_concat.columns:
-        plotter.create_stages_accuracy(df_concat)
+        plotter.create_tri_plot_histograms(df_filt)
+    if "rem_accuracy" in df_filt.columns:
+        plotter.create_stages_accuracy(df_filt)
     
     if args.etc is not None:
         easy_df, _ = load_results_from_dirs([Path(args.etc)])
-        plotter.make_figure_2_compact(
-            rocs=roc_concat,
-            df=df_concat,
+        plotter.make_auroc_vs_etcwake(
+            rocs=roc_filt,
+            df=df_filt,
             easy_df=easy_df,
         )
     print(f"\nFigures saved to {plotter.fig_dir}")
