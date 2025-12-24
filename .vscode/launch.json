@@ -5,30 +5,6 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Combine ETC Experiments",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/src/pisces2/live_plotting.py",
-            "console": "integratedTerminal",
-            "args": [
-                "--title-tag",
-                "Gaussian/ETC",
-                "-o",
-                "${workspaceFolder}/results/ETC/",
-                "-d",
-                "${workspaceFolder}/results/ETC-wake-healthy",
-                "-d",
-                "${workspaceFolder}/results/ETC-wake-hc",
-                "-d",
-                "${workspaceFolder}/results/ETC-wake-clinical",
-                "-d",
-                "${workspaceFolder}/results/ETC-wake-dreamt",
-                "--diagnosis-csv",
-                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv",
-                "-3"
-            ]
-        },
-        {
             "name": "Log Reg: AUROC vs ETC",
             "type": "debugpy",
             "request": "launch",
@@ -161,14 +137,14 @@
             ]
         },
         {
-            "name": "LSTM: Healthy",
+            "name": "LSTM: Train on DREAMT",
             "type": "debugpy",
             "request": "launch",
             "program": "${workspaceFolder}/run_config.py",
             "console": "integratedTerminal",
             "args": [
                 "--json",
-                "${workspaceFolder}/example_configs/LSTM_healthy.json",
+                "${workspaceFolder}/example_configs/LSTM_train_dreamt_test_all.json",
                 "--output-dir",
                 "${workspaceFolder}/results",
                 "--diagnosis-csv",
@@ -214,21 +190,6 @@
             "args": [
                 "--json",
                 "${workspaceFolder}/example_configs/LSTM_train_clinical_test_hc.json",
-                "--output-dir",
-                "${workspaceFolder}/results",
-                "--diagnosis-csv",
-                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
-            ]
-        },
-        {
-            "name": "ETC wake: spectrogram",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/run_config.py",
-            "console": "integratedTerminal",
-            "args": [
-                "--json",
-                "${workspaceFolder}/example_configs/EasyToClassify_spectrogram.json",
                 "--output-dir",
                 "${workspaceFolder}/results",
                 "--diagnosis-csv",
@@ -328,19 +289,6 @@
             "args": [
                 "--json",
                 "${workspaceFolder}/example_configs/LSTM_spec_hybrid_loox.json",
-                "--output-dir",
-                "${workspaceFolder}/results",
-            ]
-        },
-        {
-            "name": "TimePCA specgram LOOX healthy/hybrid",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/run_config.py",
-            "console": "integratedTerminal",
-            "args": [
-                "--json",
-                "${workspaceFolder}/example_configs/TimePCA_spec_hybrid_loox.json",
                 "--output-dir",
                 "${workspaceFolder}/results",
             ]
