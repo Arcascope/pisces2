@@ -47,11 +47,31 @@ RESULTS_BASE_DIR = PISCES_DIR / "results"
 def expected_data_dir(data_set_name: str) -> Path:
     return PISCES_DIR / "data" / data_set_name
 
+DREAMT_NO_OSA = ["S015",
+"S016",
+"S020",
+"S027",
+"S036",
+"S049",
+"S050",
+"S052",
+"S063",
+"S065",
+"S069",
+"S070",
+"S079",
+"S080",
+"S087",
+"S088",
+"S092",
+"S094",
+"S095",
+"S098",]
 
 dataset_ignore_ids = {
     "buzz_walch_et_al": ["7749105", "8258170", "5383425"],
     "walch_et_al": ["7749105", "8258170", "5383425"],
-    "dreamt": ["S098", "S092", "S088", "S079", "S070", "S069", "S052", "S049", "S046"],
+    "dreamt": list(set(DREAMT_NO_OSA + ["S098", "S092", "S088", "S079", "S070", "S069", "S052", "S049", "S046"])),
     "hf_cleaned": [
         "AWS001",
         "AWS002",

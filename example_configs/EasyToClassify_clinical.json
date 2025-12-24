@@ -10,12 +10,11 @@
     "num_classes": 2
   },
   "cv_config": {
-    "run_extn": "ETC-wake-clinical",
+    "run_extn": "ETC-wake",
     "training_sets": [
       "hf_cleaned"
     ],
     "testing_sets": [
-      "walch_et_al",
       "hf_cleaned"
     ],
     "validation_sets": [
