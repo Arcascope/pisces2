@@ -183,19 +183,19 @@ class CVOrchestrator:
         print(f"RUNNING {self.cv_config.cv_type} CROSS-VALIDATION")
         print("=" * 80 + "\n")
 
-        if self.cv_config.cv_type == "LOO":
-            results = self._run_loo(X, y, subject_ids, dataset_names)
-        elif self.cv_config.cv_type == "LKO":
-            results = self._run_lko(X, y, subject_ids, dataset_names)
-        elif self.cv_config.cv_type == "MC_LOO":
-            for mc_iter in range(self.cv_config.mc_iterations):
-                progress_str = f"{mc_iter + 1} / {self.cv_config.mc_iterations}"
-                print(f"\n=== MC_LOO Iteration {progress_str} ===\n")
+        for mc_iter in range(self.cv_config.mc_iterations):
+            progress_str = f"{mc_iter + 1} / {self.cv_config.mc_iterations}"
+            print(f"\n=== MC_LOO Iteration {progress_str} ===\n")
+            if self.cv_config.cv_type == "LOO":
                 results = self._run_loo(
                     X, y, subject_ids, dataset_names, mc_iter=mc_iter
                 )
-        else:
-            raise ValueError(f"Unknown cv_type: {self.cv_config.cv_type}")
+            elif self.cv_config.cv_type == "LKO":
+                results = self._run_lko(
+                    X, y, subject_ids, dataset_names, mc_iter=mc_iter
+                )
+            else:
+                raise ValueError(f"Unknown cv_type: {self.cv_config.cv_type}")
 
         # 5. Save configurations
         self._save_configs()
@@ -343,8 +343,10 @@ class CVOrchestrator:
         """Get Keras callbacks for training."""
         checkpoint_path = self.training_artifacts / f"{split_id}_best_model.keras"
         return lr_adjust_and_early_stopping_callbacks(
-            checkpoint_path=checkpoint_path, monitor_metric="val_loss", metric_mode="min",
-            early_stopping_patience=self.cv_config.early_stopping_patience
+            checkpoint_path=checkpoint_path,
+            monitor_metric="val_loss",
+            metric_mode="min",
+            early_stopping_patience=self.cv_config.early_stopping_patience,
         )
 
     def _save_configs(self):
