@@ -1,3 +1,4 @@
+from time import time
 from typing import List, Callable
 from pathlib import Path
 import numpy as np
@@ -11,9 +12,23 @@ from pisces2.models import CVModel
 import pisces2.constants as constants
 
 
+def print_timing_report(timings: List[float], tag: str = ""):
+    if len(timings) == 0:
+        print("Timings: Empty list!")
+    mean = np.mean(timings)
+    stdev = 0.0
+    if len(timings) > 1:
+        stdev = np.std(timings)
+    print(f"{tag} > LAST: {timings[-1]:0.3f} seconds")
+    print(f"{tag} > MEAN: {mean:0.3f}±{stdev:0.3f} seconds")
+
+
 def lr_adjust_and_early_stopping_callbacks(
-    checkpoint_path: Path, monitor_metric: str = "val_loss", metric_mode: str = "min",
-    early_stopping_patience: int = 75, reduce_lr_patience: int = 15
+    checkpoint_path: Path,
+    monitor_metric: str = "val_loss",
+    metric_mode: str = "min",
+    early_stopping_patience: int = 75,
+    reduce_lr_patience: int = 15,
 ) -> List[keras.callbacks.Callback]:
     callbacks = [
         keras.callbacks.EarlyStopping(
@@ -117,7 +132,10 @@ def leave_one_out_with_scorer(
     # Optimization: Cache models for test datasets not in training sets
     cached_models = {}  # key: (test_dataset, fit_seed), value: trained_model
     n_subjects = len(X_data)
+    training_times = []
+    loop_iter_times = []
     for i in range(n_subjects):
+        loop_start = time()
         subject_id = subject_ids[i]
         data_set_i = dataset_names[i]
 
@@ -132,7 +150,11 @@ def leave_one_out_with_scorer(
         unique_key_suffix = f"LOO_fold_{fold_0_padded}"
         pretty_test_set = constants.SET_NAMES_PRETTY.get(data_set_i, data_set_i)
 
-        if scorer.has_split_records(dataset_name=pretty_test_set, subject_id=subject_id, unique_suffix=unique_key_suffix):
+        if scorer.has_split_records(
+            dataset_name=pretty_test_set,
+            subject_id=subject_id,
+            unique_suffix=unique_key_suffix,
+        ):
             print(f"Records found for this split. Skipping!")
             continue
 
@@ -187,6 +209,7 @@ def leave_one_out_with_scorer(
                 if callbacks_factory is not None
                 else []
             )
+            train_start = time()
             model.train_with_callbacks(
                 train_x=X_train,
                 train_y=y_train,
@@ -200,6 +223,10 @@ def leave_one_out_with_scorer(
                 train_verbose=verbose,
                 fit_seed=fit_seed,
             )
+            train_end = time()
+
+            training_times.append(train_end - train_start)
+            print_timing_report(training_times, "TRAINING")
 
             if allow_cache and test_dataset_not_in_training:
                 print(
@@ -225,9 +252,13 @@ def leave_one_out_with_scorer(
 
         print(f"Wake accuracy: {results[0]['wake_accuracy_val_threshold']:.3f}")
         print(f"Sleep accuracy: {results[0]['sleep_accuracy_val_threshold']:.3f}")
+        loop_end = time()
+        loop_iter_times.append(loop_end - loop_start)
+        print_timing_report(loop_iter_times, "LOOP")
 
     print(f"\nCompleted {len(all_results)} leave-one-out iterations")
     return scorer
+
 
 def leave_one_out_x_channels(
     model_factory: Callable[[], CVModel],
@@ -299,7 +330,11 @@ def leave_one_out_x_channels(
         unique_key_suffix = f"LOO_fold_{fold_0_padded}"
         pretty_test_set = constants.SET_NAMES_PRETTY.get(data_set_i, data_set_i)
 
-        if scorer.has_split_records(dataset_name=pretty_test_set, subject_id=subject_id, unique_suffix=unique_key_suffix):
+        if scorer.has_split_records(
+            dataset_name=pretty_test_set,
+            subject_id=subject_id,
+            unique_suffix=unique_key_suffix,
+        ):
             print(f"Records found for this split. Skipping!")
             continue
 
@@ -357,7 +392,7 @@ def leave_one_out_x_channels(
             X_train = X_train[..., training_channels]
             X_train = X_train.reshape(-1, X_train.shape[1:-1])
             if len(training_channels) > 1:
-                y_train = np.repeat(y_train, len(training_channels), axis=0) 
+                y_train = np.repeat(y_train, len(training_channels), axis=0)
             model.train_with_callbacks(
                 train_x=X_train,
                 train_y=y_train,
@@ -399,4 +434,3 @@ def leave_one_out_x_channels(
 
     print(f"\nCompleted {len(all_results)} leave-one-out iterations")
     return scorer
-
