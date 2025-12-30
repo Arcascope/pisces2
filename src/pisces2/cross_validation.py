@@ -101,6 +101,8 @@ def leave_one_out_with_scorer(
         List of all evaluation results
 
     """
+    if fit_seed is None:
+        fit_seed = int(time())
     MaskedMetrics.num_classes = scorer.num_classes
     MaskedMetrics.set_default_alpha()
     all_results = []
@@ -146,8 +148,10 @@ def leave_one_out_with_scorer(
             continue
         print(f"\nLeave-one-out iteration {i+1}/{n_subjects}: Testing {id_str}")
         fold_0_padded = str(i).zfill(3)
-        unique_run_id = f"LOO_{data_set_i}_{subject_id}_fold_{fold_0_padded}"
-        unique_key_suffix = f"LOO_fold_{fold_0_padded}"
+        unique_run_id = (
+            f"LOO_{data_set_i}_{subject_id}_fold_{fold_0_padded}_seed_{fit_seed}"
+        )
+        unique_key_suffix = unique_run_id
         pretty_test_set = constants.SET_NAMES_PRETTY.get(data_set_i, data_set_i)
 
         if scorer.has_split_records(
