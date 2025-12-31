@@ -255,7 +255,8 @@ class FrequencyBandPeaks(FrequencyFeature):
         sxx_search = spectrogram_result.Sxx[:, freq_select]
         sxx_max = np.max(sxx_search, axis=1, keepdims=True)
         # sxx_min = np.min(spectrogram_result.Sxx[:, freq_select], axis=1)
-        sxx_search /= sxx_max
+        if sxx_max != 0.0:
+            sxx_search /= sxx_max
         sxx_min = np.min(sxx_search)
         sxx_range = 1.0 - sxx_min + 1e-10
         freq_search = spectrogram_result.frequencies[freq_select]
