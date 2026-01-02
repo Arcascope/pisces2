@@ -1,10 +1,72 @@
+from dataclasses import asdict, dataclass
+import json
+from pathlib import Path
 from typing import List
 import keras
 import numpy as np
 from keras import layers
 
+from pisces2 import constants
+from pisces2.configuration.model_configuration import ModelConfig
 from pisces2.models.cv_model import CVModel
 
+
+@dataclass
+class EasyToClassifyWakeConfig(ModelConfig):
+    """A simple model to classify easy-to-classify wake segments.
+
+    This model sums the input spectrogram along the frequency axis,
+    applies Gaussian smoothing, centers the signal by subtracting
+    a time-averaged version, and applies ReLU activation.
+
+    Attributes:
+        kernel_width: Width of the Gaussian kernel for smoothing
+        mean_cutoff_scalar: Scalar to multiply the time-averaged signal
+    """
+
+    num_classes: int = 2
+    kernel_width: int = 31
+    mean_cutoff_scalar: float = 1.0
+    x_length: int = constants.MAX_INPUT_LEN
+    y_length: int = constants.MAX_INPUT_LEN // 2
+    returns_logits = True
+
+    def to_dict(self) -> dict:
+        """Convert to dictionary."""
+        return asdict(self)
+
+    def to_json(self, filepath: str | Path):
+        """Serialize to JSON file.
+
+        Args:
+            filepath: Path to save JSON file
+        """
+        filepath = Path(filepath)
+        with open(filepath, "w") as f:
+            json.dump(self.to_dict(), f, indent=2)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ModelConfig":
+        """Create ModelConfig from dictionary."""
+        return cls(**data)
+
+    @classmethod
+    def from_json(cls, filepath: str | Path) -> "ModelConfig":
+        """Deserialize from JSON file.
+
+        Args:
+            filepath: Path to JSON file
+
+        Returns:
+            ModelConfig instance
+        """
+        filepath = Path(filepath)
+        with open(filepath, "r") as f:
+            data = json.load(f)
+        return cls.from_dict(data)
+    
+    def make_model(self):
+        return EasyToClassifyWakeClassifier(config=self)
 
 class EasyToClassifyWakeClassifier(keras.Model, CVModel):
     """For spectrogram inputs.
@@ -13,27 +75,33 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
 
     def __init__(
         self,
-        x_length: int,
-        y_length: int,
-        kernel_width: int = 5,
-        mean_cutoff_scalar=1.0,
-        num_classes: int = 2,
+        config: EasyToClassifyWakeConfig,
+        # x_length: int,
+        # y_length: int,
+        # kernel_width: int = 5,
+        # mean_cutoff_scalar=1.0,
+        # num_classes: int = 2,
         **kwargs,
     ):
-        super(EasyToClassifyWakeClassifier, self).__init__(**kwargs)
-        self.x_length = x_length
-        self.y_length = y_length
-        self.time_downsample_rate = x_length // y_length
+        super(EasyToClassifyWakeClassifier, self).__init__(config=config, **kwargs)
+        self.x_length = config.x_length
+        self.y_length = config.y_length
+        self.time_downsample_rate = config.x_length // config.y_length
 
         if self.x_length != self.y_length * self.time_downsample_rate:
+            x_length = config.x_length
+            y_length = config.y_length
             raise ValueError(
                 f"{type(self)} requires `x_length` ({x_length}) to be an integer multiple of `y_length` ({y_length}) but got x_length = {x_length / y_length:0.2f} y_length"
             )
 
-        self.kernel_width = kernel_width
+        self.kernel_width = config.kernel_width
         self.smoother = self._generate_gaussian_kernel()
-        self.mean_cutoff_scalar = mean_cutoff_scalar
-        self.num_classes = num_classes
+        self.mean_cutoff_scalar = config.mean_cutoff_scalar
+        self.num_classes = config.num_classes
+
+    def returns_logits(self) -> bool:
+        return True
 
     def _generate_gaussian_kernel(self):
         """Compute the gaussian coefficients, then store in Conv1D weights.
@@ -78,6 +146,9 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         fit_seed: int | None = None,
     ):
         pass
+
+    def infer(self, input_x: np.ndarray) -> np.ndarray:
+        return self.call(input_x)
 
     def call(self, inputs, training=False):
         smooth_freq_sum = self._smooth_frequency_sum(inputs)

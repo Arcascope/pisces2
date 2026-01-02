@@ -1,6 +1,10 @@
 """Gaussian Processes and the Karhunen–Loève representation (PCA for temporal RVs) of a stochastic process.
 """
 
+import json
+from dataclasses import dataclass, asdict, field
+from pathlib import Path
+from typing import List, Optional
 from typing import List, Tuple
 import tensorflow as tf
 import numpy as np
@@ -12,11 +16,28 @@ import keras
 from scipy.ndimage import gaussian_filter1d
 
 from pisces2 import utils
+from pisces2.configuration.model_configuration import ModelConfig
 import pisces2.data_sets as pds
 import pisces2.processing as pproc
 from pisces2.constants import get_class_names
 from pisces2.models.cv_model import CVModel
 from pisces2.models.conv_models import TwoPathSleepModel
+
+from pisces2 import constants
+
+
+
+@dataclass
+class TimePCAClassifierConfig(ModelConfig):
+    num_modes: int
+    smoothing: float | None = None
+    x_length = constants.MAX_INPUT_LEN // 2
+    y_length = constants.MAX_INPUT_LEN // 2
+    returns_logits = True
+
+    def make_model(self):
+        return TimePCAClassifier(config=self)
+
 
 class MatrixKLExpansionLogSpace:
     """
@@ -226,19 +247,22 @@ class TimePCAClassifier(CVModel):
     
     """
     def __init__(self,
-                 num_classes: int,
-                 num_modes: int,
-                 x_length: int,
-                 y_length: int,
-                 smoothing: float | None = None):
-        self.num_classes = num_classes
+                 config: TimePCAClassifierConfig,
+                #  num_classes: int,
+                #  num_modes: int,
+                #  x_length: int,
+                #  y_length: int,
+                #  smoothing: float | None = None
+                 ):
+        super().__init__(config=config)
+        self.num_classes = config.num_classes
         self.mixing_coefficient_model = LogSpaceRegimeSwitchingSimulator(
-            num_modes=num_modes, smoothing_sigma=smoothing)
+            num_modes=config.num_modes, smoothing_sigma=config.smoothing)
         
         self.coeff_classifier = TwoPathSleepModel(
-            x_length=x_length,
-            y_length=y_length,
-            num_classes=num_classes,
+            x_length=config.x_length,
+            y_length=config.y_length,
+            num_classes=config.num_classes,
             n_main_layers=1,
             n_dilated_layers=0
         )
@@ -300,6 +324,8 @@ class TimePCAClassifier(CVModel):
     def _rebatch_x(cls, x: np.ndarray | tf.Tensor, n_t: int):
         return tf.reshape(x, [x.shape[0] // n_t, n_t, *x.shape[1:]])
         
+    def infer(self, input_x: np.ndarray) -> np.ndarray:
+        return self.call(input_x, training=False)
         
     def call(self, input, training=False):
         return self.__call__(input, training=training)

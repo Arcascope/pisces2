@@ -6,6 +6,8 @@ of a cross-validation loop with comprehensive metrics tracking.
 
 import json
 from dataclasses import dataclass
+import keras
+import matplotlib.pyplot as plt
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Tuple
 import numpy as np
@@ -13,6 +15,7 @@ from pisces2.live_plotting import LiveCVPlotter, load_results_from_dirs
 import tensorflow as tf
 import pandas as pd
 
+from pisces2.models.cv_model import CVModel
 from pisces2.scoring import (
     CSVLogger,
     ThresholdFinder,
@@ -389,7 +392,7 @@ class CrossValidationScorer(CSVLogger):
 
     def evaluate(
         self,
-        model: tf.keras.Model,
+        model: CVModel,
         val_x: np.ndarray | None,
         val_y: np.ndarray | None,
         test_x: np.ndarray,
@@ -448,8 +451,10 @@ class CrossValidationScorer(CSVLogger):
             print("Getting predictions on training data for threshold finding...")
 
         # Get predictions
-        val_pred_logits = model(val_x, training=False)
-        val_pred_proba = tf.nn.softmax(val_pred_logits, axis=-1).numpy()
+        val_pred_logits = model.infer(val_x)
+
+        val_pred_proba = tf.nn.softmax(val_pred_logits, axis=-1).numpy() \
+            if not model.returns_logits() else val_pred_logits
 
         # Find threshold on training data
         if verbose:
@@ -470,8 +475,9 @@ class CrossValidationScorer(CSVLogger):
         # Get predictions for test data
         if verbose:
             print("Getting predictions on test data...")
-        test_pred_logits = model(test_x, training=False)
-        test_pred_proba = tf.nn.softmax(test_pred_logits, axis=-1).numpy()
+        test_pred_logits = model.infer(test_x)
+        test_pred_proba = tf.nn.softmax(test_pred_logits, axis=-1).numpy() \
+            if not model.returns_logits() else test_pred_logits
 
         n_classes = test_pred_proba.shape[-1]
 

@@ -1,3 +1,5 @@
+from dataclasses import asdict, dataclass
+import json
 from typing import List, Optional
 from pathlib import Path
 import keras
@@ -11,6 +13,83 @@ import senpy
 from pisces2.constants import get_class_names, WAKE_TO_SLEEP_PENALTY
 from pisces2.masked_metrics import MaskedMetrics
 from pisces2.models.cv_model import CVModel
+
+from pisces2 import constants
+from pisces2.configuration.model_configuration import ModelConfig
+
+
+@dataclass
+class TwoPathModelConfig(ModelConfig):
+    """Configuration for Two Path model architecture and hyperparameters.
+
+    This class defines the model structure and training hyperparameters
+    that are specific to the model architecture itself.
+
+    Attributes:
+        num_classes: Number of output classes (2 for sleep/wake, 4 for full stages)
+        kernel_width: Width of convolutional kernels
+        base_filters: Initial number of filters in convolutional layers
+        base_dilation: Initial dilation rate for convolutions
+        dilation_multiplier: Factor to multiply dilation by in each layer
+        filters_multiplier: Factor to multiply filters by in each layer
+        l1reg: L1 regularization strength
+    """
+
+    kernel_width: int = 61
+    base_filters: int = 4
+    base_dilation: int = 2
+    filters_multiplier: int = 3
+    dilation_multiplier: int = 3
+    n_main_layers: int = 2
+    n_dilated_layers: int = 2
+    l1reg: float = 3e-5
+    channels: int = 1
+    x_length: int = constants.MAX_INPUT_LEN
+    y_length: int = constants.MAX_INPUT_LEN // 2
+    returns_logits = True
+
+    def to_dict(self) -> dict:
+        """Convert to dictionary."""
+        return asdict(self)
+
+    def to_json(self, filepath: str | Path):
+        """Serialize to JSON file.
+
+        Args:
+            filepath: Path to save JSON file
+        """
+        filepath = Path(filepath)
+        with open(filepath, "w") as f:
+            json.dump(self.to_dict(), f, indent=2)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ModelConfig":
+        """Create ModelConfig from dictionary."""
+        return cls(**data)
+
+    @classmethod
+    def from_json(cls, filepath: str | Path) -> "ModelConfig":
+        """Deserialize from JSON file.
+
+        Args:
+            filepath: Path to JSON file
+
+        Returns:
+            ModelConfig instance
+        """
+        filepath = Path(filepath)
+        with open(filepath, "r") as f:
+            data = json.load(f)
+        return cls.from_dict(data)
+    
+    def make_model(self):
+        return TwoPathSleepModel(config=self)
+
+@dataclass
+class LogRegConfig(TwoPathModelConfig):
+    n_main_layers = 0
+    n_dilated_layers = 0
+
 
 
 @keras.saving.register_keras_serializable()
@@ -178,66 +257,69 @@ class StackedNormedConvBlocks(layers.Layer):
 class TwoPathSleepModel(keras.Model, CVModel):
     def __init__(
         self,
-        x_length: int,
-        y_length: int,
-        num_classes: int = 2,
-        kernel_width: int = 61,
-        base_filters: int = 4,
-        base_dilation: int = 2,
-        filters_multiplier: int = 3,
-        dilation_multiplier: int = 3,
-        l1reg: float = 1e-5,
-        regularizer: str | None = "l1",  # "l1" or "l1l2" or None
-        softmax_output: bool = False,
-        channels: int | None = None,
-        n_dilated_layers: int = 3,
-        n_main_layers: int = 3,
+        config: TwoPathModelConfig,
+        # x_length: int,
+        # y_length: int,
+        # num_classes: int = 2,
+        # kernel_width: int = 61,
+        # base_filters: int = 4,
+        # base_dilation: int = 2,
+        # filters_multiplier: int = 3,
+        # dilation_multiplier: int = 3,
+        # l1reg: float = 1e-5,
+        # regularizer: str | None = "l1",  # "l1" or "l1l2" or None
+        # softmax_output: bool = False,
+        # channels: int | None = None,
+        # n_dilated_layers: int = 3,
+        # n_main_layers: int = 3,
         **kwargs,
     ):
-        super(TwoPathSleepModel, self).__init__(**kwargs)
-        self.num_classes = num_classes
-        self.base_filters = base_filters
-        self.filters_multiplier = filters_multiplier
-        self.kernel_width = kernel_width
-        self.base_dilation = base_dilation
-        self.dilation_multiplier = dilation_multiplier
-        self.layer_regularization = l1reg
-        self.regularizer = regularizer
-        self.channels = channels
+        super(TwoPathSleepModel, self).__init__(config=config, **kwargs)
+        self.num_classes = config.num_classes
+        self.base_filters = config.base_filters
+        self.filters_multiplier = config.filters_multiplier
+        self.kernel_width = config.kernel_width
+        self.base_dilation = config.base_dilation
+        self.dilation_multiplier = config.dilation_multiplier
+        self.layer_regularization = config.l1reg
+        self.regularizer = config.regularizer
+        self.channels = config.channels
 
-        self.x_length = x_length
-        self.y_length = y_length
-        self.time_downsample_rate = x_length // y_length
+        self.x_length = config.x_length
+        self.y_length = config.y_length
+        self.time_downsample_rate = self.x_length // self.y_length
 
         if self.x_length != self.y_length * self.time_downsample_rate:
+            x_length = self.x_length
+            y_length = self.y_length
             raise ValueError(
                 f"{type(self)} requires `x_length` ({x_length}) to be an integer multiple of `y_length` ({y_length}) but got x_length = {x_length / y_length:0.2f} y_length"
             )
 
-        self.softmax_output = softmax_output
+        self.softmax_output = not config.returns_logits
 
         self._regularizer = self._get_regularizer()
 
         # Main branch - existing architecture
         self.main_branch = (
             StackedNormedConvBlocks(
-                n_layers=n_main_layers,
+                n_layers=config.n_main_layers,
                 base_filters=self.base_filters,
                 filters_multiplier=self.filters_multiplier,
                 kernel_size=self.kernel_width,
                 regularizer=self._regularizer,
                 name="main_branch",
-                channels_in=bool(channels),
+                channels_in=bool(config.channels),
                 channels_out=True,
             )
-            if n_main_layers > 0
+            if config.n_main_layers > 0
             else None
         )
 
         # Wide/dilated branch for long-term temporal context
         self.wide_branch = (
             StackedNormedConvBlocks(
-                n_layers=n_dilated_layers,
+                n_layers=config.n_dilated_layers,
                 base_filters=self.base_filters,
                 filters_multiplier=self.filters_multiplier,
                 kernel_size=self.kernel_width,
@@ -245,10 +327,10 @@ class TwoPathSleepModel(keras.Model, CVModel):
                 dilation_multiplier=self.dilation_multiplier,
                 regularizer=self._regularizer,
                 name="wide_branch",
-                channels_in=bool(channels),
+                channels_in=bool(config.hannels),
                 channels_out=True,
             )
-            if n_dilated_layers > 0
+            if config.n_dilated_layers > 0
             else None
         )
 
@@ -291,6 +373,9 @@ class TwoPathSleepModel(keras.Model, CVModel):
                 self.call = self._call_with_main_only
             else:
                 self.call = self._call_with_wide_only
+    
+    def returns_logits(self) -> bool:
+        return not self.softmax_output
 
     @property
     def has_wide_branch(self):
@@ -368,6 +453,9 @@ class TwoPathSleepModel(keras.Model, CVModel):
                 ),
             ]
         )
+    
+    def infer(self, input_x: np.ndarray) -> np.ndarray:
+        return self.call(input_x, training=False)
 
     def train_with_callbacks(
         self,

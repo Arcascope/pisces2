@@ -1,3 +1,5 @@
+from dataclasses import asdict, dataclass
+import json
 from pathlib import Path
 from typing import List
 import numpy as np
@@ -5,57 +7,106 @@ import keras
 from keras import layers
 import tensorflow as tf
 
+from pisces2 import constants
+from pisces2.configuration.model_configuration import ModelConfig
 from pisces2.masked_metrics import MaskedMetrics
 from pisces2.models.cv_model import CVModel
+
+@dataclass
+class LocalGlobalLSTMConfig(ModelConfig):
+    feature_channels: int = 1
+    local_hidden_dim: int = 128
+    global_hidden_dim: int = 256
+    x_length: int = constants.MAX_INPUT_LEN
+    y_length: int = constants.MAX_INPUT_LEN // 2
+    returns_logits = True
+
+    def to_dict(self) -> dict:
+        """Convert to dictionary."""
+        return asdict(self)
+
+    def to_json(self, filepath: str | Path):
+        """Serialize to JSON file.
+
+        Args:
+            filepath: Path to save JSON file
+        """
+        filepath = Path(filepath)
+        with open(filepath, "w") as f:
+            json.dump(self.to_dict(), f, indent=2)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ModelConfig":
+        """Create ModelConfig from dictionary."""
+        return cls(**data)
+
+    @classmethod
+    def from_json(cls, filepath: str | Path) -> "ModelConfig":
+        """Deserialize from JSON file.
+
+        Args:
+            filepath: Path to JSON file
+
+        Returns:
+            ModelConfig instance
+        """
+        filepath = Path(filepath)
+        with open(filepath, "r") as f:
+            data = json.load(f)
+        return cls.from_dict(data)
+    
 
 
 @keras.saving.register_keras_serializable()
 class LocalGlobalLSTM(keras.Model, CVModel):
     def __init__(
         self,
-        x_length: int,
-        y_length: int,
-        num_classes=2,
-        feature_channels=3,
-        local_hidden_dim=128,
-        global_hidden_dim=256,
-        dropout=0.1,
+        config: LocalGlobalLSTMConfig,
     ):
+
         super(LocalGlobalLSTM, self).__init__()
 
         # Store initialization parameters for serialization
-        self.feature_channels = feature_channels or 1
-        self.local_hidden_dim = local_hidden_dim
-        self.global_hidden_dim = global_hidden_dim
-        self.dropout_rate = dropout
-        self.num_classes = num_classes
-        self.x_length = x_length
-        self.y_length = y_length
-        self.time_downsample_rate = x_length // y_length
+        self.feature_channels = config.feature_channels or 1
+        self.local_hidden_dim = config.local_hidden_dim
+        self.global_hidden_dim = config.global_hidden_dim
+        self.dropout_rate = config.dropout
+        self.num_classes = config.num_classes
+        self.x_length = config.x_length
+        self.y_length = config.y_length
+        self.time_downsample_rate = config.x_length // config.y_length
 
         if self.x_length != self.y_length * self.time_downsample_rate:
+            x_length = self.x_length
+            y_length = self.y_length
             raise ValueError(
                 f"{type(self)} requires `x_length` ({x_length}) to be an integer multiple of `y_length` ({y_length}) but got x_length = {x_length / y_length:0.2f} y_length"
             )
 
         # Local LSTM - bidirectional
         self.local_lstm = layers.Bidirectional(
-            layers.LSTM(local_hidden_dim, return_sequences=True)
+            layers.LSTM(config.local_hidden_dim, return_sequences=True)
         )
 
         # Local FC layers
-        self.local_dense1 = layers.Dense(local_hidden_dim, activation="relu")
-        self.local_dropout = layers.Dropout(dropout)
-        self.local_dense2 = layers.Dense(local_hidden_dim)
+        self.local_dense1 = layers.Dense(config.local_hidden_dim, activation="relu")
+        self.local_dropout = layers.Dropout(config.dropout)
+        self.local_dense2 = layers.Dense(config.local_hidden_dim)
 
         # Global LSTM - bidirectional
         self.global_lstm = layers.Bidirectional(
-            layers.LSTM(global_hidden_dim, return_sequences=True)
+            layers.LSTM(config.global_hidden_dim, return_sequences=True)
         )
 
         # Final classification layer
-        self.fc = layers.Dense(num_classes)
+        self.fc = layers.Dense(config.num_classes)
         self.softmax = layers.Softmax(axis=-1)
+
+    def infer(self, input_x: np.ndarray) -> np.ndarray:
+        return self.call(input_x)
+    
+    def returns_logits(self) -> bool:
+        return True
 
     def call(self, x, lengths=None, training=None):
         batch_size = keras.ops.shape(x)[0]
