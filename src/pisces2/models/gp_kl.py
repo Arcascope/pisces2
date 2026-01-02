@@ -27,13 +27,13 @@ from pisces2 import constants
 
 
 
-@dataclass
+@dataclass(kw_only=True)
 class TimePCAClassifierConfig(ModelConfig):
     num_modes: int
     smoothing: float | None = None
-    x_length = constants.MAX_INPUT_LEN // 2
-    y_length = constants.MAX_INPUT_LEN // 2
-    returns_logits = True
+    x_length: int = constants.MAX_INPUT_LEN // 2
+    y_length: int = constants.MAX_INPUT_LEN // 2
+    returns_logits: bool = True
 
     def make_model(self):
         return TimePCAClassifier(config=self)

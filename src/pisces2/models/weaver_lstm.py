@@ -21,7 +21,7 @@ class LocalGlobalLSTMConfig(ModelConfig):
     dropout: float = 0.1
     x_length: int = constants.MAX_INPUT_LEN
     y_length: int = constants.MAX_INPUT_LEN // 2
-    returns_logits = True
+    returns_logits: bool = True
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""

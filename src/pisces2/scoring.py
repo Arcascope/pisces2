@@ -6,6 +6,8 @@ import tensorflow as tf
 
 from sklearn.metrics import balanced_accuracy_score, cohen_kappa_score
 
+from pisces2.utils import to_numpy
+
 
 TST_ERROR_COL = "tst_error"
 TRUE_SLEEP_COL = "true_sleep_minutes"
@@ -93,22 +95,13 @@ class ThresholdFinder:
 
         # Convert logits to probabilities
         # elements here represent the probability of the target class
-        y_pred_prob = (
-            tf.softmax(y_pred, axis=-1).numpy().flatten()
-            if from_logits
-            else (
-                y_pred.flatten()
-                if isinstance(y_pred, np.ndarray)
-                else y_pred.numpy().flatten()
-            )
-        )
+        y_pred_prob = to_numpy(
+            tf.softmax(y_pred, axis=-1)
+            if from_logits else y_pred
+        ).flatten()
 
         # Filter out masked values
-        y_true = (
-            y_true.flatten()
-            if isinstance(y_true, np.ndarray)
-            else y_true.numpy().flatten()
-        )
+        y_true = to_numpy(y_true).flatten()
         mask = y_true >= 0  # unmasked values
         # apply the mask to both y_true and y_pred_prob, so target_mask and y_pred_filtered have the same length
         y_true_filtered = y_true[mask]
