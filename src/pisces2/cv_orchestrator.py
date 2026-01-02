@@ -65,7 +65,7 @@ class CVOrchestrator:
             data_sets: List of DataSetObject instances
             ignore_ids: Optional dict mapping dataset names to subject IDs to ignore
         """
-        self.model_factory = get_model_factory_from_config(model_config)
+        self.model_factory = model_config.make_model
         self.model_config = model_config
         self.cv_config = cv_config
         self.training_config = training_config
