@@ -13,7 +13,7 @@
         "num_classes": 2,
         "x_length": 1024,
         "y_length": 1024,
-        "window": 9
+        "window": 19
     },
     "cv_config": {
         "run_extn": "RandomForest-healthy",
