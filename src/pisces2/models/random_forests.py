@@ -108,7 +108,8 @@ class RandomForest(CVModel):
             # NB: probably better to trim the corresponding y instead.
             pred_b = pad_or_truncate(pred_b,
                                      target_length=self.config.y_length,
-                                     axis=1)
+                                     axis=1,
+                                     mode='sym')
         if self.config.num_classes < 3:
             pred_b = np.concatenate([1 - pred_b, pred_b], axis=-1)
         return pred_b
@@ -125,8 +126,7 @@ class RandomForest(CVModel):
     def _unbatch_y(self, y):
         y_rolling = np.lib.stride_tricks.sliding_window_view(
             x=y, window_shape=self.config.window, axis=1)
-      
-        y_1d = y_rolling[..., 0].reshape(-1)
+        y_1d = y_rolling[..., self.config.window // 2].reshape(-1)
         return y_1d
     
     def make_input(self, x, y) -> Dict[str, np.ndarray]:
