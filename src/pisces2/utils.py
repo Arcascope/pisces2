@@ -55,40 +55,74 @@ def to_numpy(arr) -> np.ndarray:
 #MARK: Pad Or Truncate
 # Pads or truncates numpy arrays, ensuring they are all the same length on some axis.
 def pad_or_truncate(
-    array: np.ndarray, target_length: int, pad_value: float = 0.0, axis: int = 0
+    array: np.ndarray,
+    target_length: int,
+    pad_value: float = 0.0,
+    axis: int = 0,
+    mode: str = 'post'
 ) -> np.ndarray:
     current_length = array.shape[axis]
+    
     if current_length > target_length:
         # Truncate the array
         slices = [slice(None)] * array.ndim
         slices[axis] = slice(0, target_length)
         return array[tuple(slices)]
+    
     elif current_length < target_length:
-        # Pad the array
-        pad_amount = target_length - current_length
+        total_pad_amount = target_length - current_length
         
-        # Handle per-feature padding values
-        if isinstance(pad_value, np.ndarray):
-            # Create padding array with the same shape as array except along the padding axis
-            pad_shape = list(array.shape)
-            pad_shape[axis] = pad_amount
-            
-            # Broadcast pad_value to match the feature dimensions
-            # Reshape pad_value to broadcast correctly
-            broadcast_shape = [1] * array.ndim
-            broadcast_shape[-1] = len(pad_value)  # Assuming features are on last axis
-            pad_value_reshaped = pad_value.reshape(broadcast_shape)
-            
-            # Create the padding array
-            padding = np.broadcast_to(pad_value_reshaped, pad_shape)
-            
-            # Concatenate along the specified axis
-            return np.concatenate([array, padding], axis=axis)
+        # Determine padding amounts based on mode
+        if mode == 'pre':
+            pad_before = total_pad_amount
+            pad_after = 0
+        elif mode == 'post':
+            pad_before = 0
+            pad_after = total_pad_amount
+        elif mode == 'sym':
+            pad_before = total_pad_amount // 2
+            pad_after = total_pad_amount - pad_before
         else:
-            # Scalar padding - use np.pad as before
+            raise ValueError(f"Unsupported mode '{mode}'. Use 'pre', 'post', or 'sym'.")
+
+        # Handle per-feature padding values (vector padding)
+        if isinstance(pad_value, np.ndarray):
+            # We need to construct the padding arrays manually and concatenate
+            
+            # Helper to create a padding block of a specific size
+            def make_pad_block(size):
+                if size == 0:
+                    return None
+                pad_shape = list(array.shape)
+                pad_shape[axis] = size
+                
+                # Broadcast pad_value to match the feature dimensions
+                # Assuming features are on the last axis for broadcasting logic
+                broadcast_shape = [1] * array.ndim
+                broadcast_shape[-1] = len(pad_value)
+                pad_value_reshaped = pad_value.reshape(broadcast_shape)
+                
+                return np.broadcast_to(pad_value_reshaped, pad_shape)
+
+            parts = []
+            pre_pad = make_pad_block(pad_before)
+            if pre_pad is not None:
+                parts.append(pre_pad)
+            
+            parts.append(array)
+            
+            post_pad = make_pad_block(pad_after)
+            if post_pad is not None:
+                parts.append(post_pad)
+                
+            return np.concatenate(parts, axis=axis)
+
+        else:
+            # Scalar padding - use np.pad
             pad_width = [(0, 0)] * array.ndim
-            pad_width[axis] = (0, pad_amount)
+            pad_width[axis] = (pad_before, pad_after)
             return np.pad(array, pad_width, mode="constant", constant_values=pad_value)
+            
     else:
         return array
 
