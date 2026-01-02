@@ -12,11 +12,13 @@ from pisces2.configuration.model_configuration import ModelConfig
 from pisces2.masked_metrics import MaskedMetrics
 from pisces2.models.cv_model import CVModel
 
+
 @dataclass
 class LocalGlobalLSTMConfig(ModelConfig):
     feature_channels: int = 1
     local_hidden_dim: int = 128
     global_hidden_dim: int = 256
+    dropout: float = 0.1
     x_length: int = constants.MAX_INPUT_LEN
     y_length: int = constants.MAX_INPUT_LEN // 2
     returns_logits = True
@@ -54,7 +56,9 @@ class LocalGlobalLSTMConfig(ModelConfig):
         with open(filepath, "r") as f:
             data = json.load(f)
         return cls.from_dict(data)
-    
+
+    def make_model(self):
+        return LocalGlobalLSTM(config=self)
 
 
 @keras.saving.register_keras_serializable()
@@ -104,7 +108,7 @@ class LocalGlobalLSTM(keras.Model, CVModel):
 
     def infer(self, input_x: np.ndarray) -> np.ndarray:
         return self.call(input_x)
-    
+
     def returns_logits(self) -> bool:
         return True
 

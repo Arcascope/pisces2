@@ -33,7 +33,7 @@
     ],
     "cv_type": "LOO",
     "leave_k_out": null,
-    "mc_iterations": 5
+    "mc_iterations": 1
   },
   "training_config": {
     "run_seed": 123,
