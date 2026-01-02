@@ -90,6 +90,19 @@
             ]
         },
         {
+            "name": "Random Forest: Clinical",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/RandomForest_clinical.json",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+            ]
+        },
+        {
             "name": "Log Reg: Healthy",
             "type": "debugpy",
             "request": "launch",
