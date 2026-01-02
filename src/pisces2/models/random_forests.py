@@ -9,13 +9,15 @@ import ydf
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
 from pisces2.models.cv_model import CVModel
+from pisces2.utils import pad_or_truncate
 
 
 @dataclass
 class RandomForestConfig(ModelConfig):
-    x_length = constants.MAX_INPUT_LEN // 2
-    y_length = constants.MAX_INPUT_LEN // 2
-    returns_logits = False
+    x_length: int = constants.MAX_INPUT_LEN // 2
+    y_length: int = constants.MAX_INPUT_LEN // 2
+    window: int = 2 * 45
+    returns_logits: bool = False
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -59,6 +61,7 @@ class RandomForestConfig(ModelConfig):
 class RandomForest(CVModel):
     def __init__(self, config: RandomForestConfig):
         super().__init__(config=config)
+        self.config: RandomForestConfig
 
         self.forest = None
     
@@ -77,6 +80,10 @@ class RandomForest(CVModel):
     def mask_name(self) -> str:
         return "sample_weights"
     
+    @property
+    def y_len(self) -> int:
+        return self.config.y_length - self.config.window + 1
+    
     def _make_learner(self, fit_seed: int | None = None) -> ydf.RandomForestLearner:
         return ydf.RandomForestLearner(
             label=self.label_name,
@@ -85,8 +92,9 @@ class RandomForest(CVModel):
     
     def train_with_callbacks(self, train_x, train_y, val_x, val_y, initial_lr, weight_decay, epochs, batch_size, callbacks, train_verbose = 1, fit_seed = None):
         learner = self._make_learner(fit_seed=fit_seed)
+        training_ds = self.make_input(train_x, train_y)
         self.forest = learner.train(
-            ds=self.make_input(train_x, train_y),)
+            ds=training_ds,)
     
     def infer(self, input_x: np.ndarray) -> np.ndarray:
         x_b = input_x.shape[0]
@@ -94,36 +102,41 @@ class RandomForest(CVModel):
             {
                 self.input_name: self._unbatch_x(input_x)
             })
-        pred_b = pred.reshape(x_b, self.config.y_length, -1)
+        pred_b = pred.reshape(x_b, self.y_len, -1)
+        if self.config.window > 1:
+            # adjust output length to match expected
+            # NB: probably better to trim the corresponding y instead.
+            pred_b = pad_or_truncate(pred_b,
+                                     target_length=self.config.y_length,
+                                     axis=1)
         if self.config.num_classes < 3:
             pred_b = np.concatenate([1 - pred_b, pred_b], axis=-1)
         return pred_b
     
-    @classmethod
-    def _unbatch_x(cls, x):
-        if len(x.shape) < 3:
-            return x
-        x_b = x.shape[0]
-        x_t = x.shape[1]
-        x_2d = x.reshape(x_b * x_t, -1)
+    def _unbatch_x(self, x):
+        # (batch, (time - window + 1), features, window)
+        x_rolling = np.lib.stride_tricks.sliding_window_view(
+            x=x, window_shape=self.config.window, axis=1)
+        x_b = x_rolling.shape[0]
+        x_t = x_rolling.shape[1]
+        x_2d = x_rolling.reshape(x_b * x_t, -1)
         return x_2d
     
-    @classmethod
-    def _unbatch_y(cls, y):
-        if len(y.shape) < 2:
-            return y
-        y_b = y.shape[0]
-        y_t = y.shape[1]
-        y_1d = y.reshape(y_b * y_t)
+    def _unbatch_y(self, y):
+        y_rolling = np.lib.stride_tricks.sliding_window_view(
+            x=y, window_shape=self.config.window, axis=1)
+      
+        y_1d = y_rolling[..., 0].reshape(-1)
         return y_1d
     
     def make_input(self, x, y) -> Dict[str, np.ndarray]:
+        x_2d = self._unbatch_x(x)
         y_1d = self._unbatch_y(y)
         mask = np.where(
                 y_1d < 0, 0.0, 1.0)
         y_1d = np.where(y_1d < 0, 0, y_1d)
         return {
-            self.input_name: self._unbatch_x(x),
+            self.input_name: x_2d,
             self.label_name: y_1d,
             self.mask_name: mask
         }

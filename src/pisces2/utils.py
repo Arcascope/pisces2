@@ -44,6 +44,14 @@ def get_memory_size(obj, units="MB"):
         nbytes = sys.getsizeof(obj)
     return convert_bytes(nbytes, units)
 
+def to_numpy(arr) -> np.ndarray:
+    if isinstance(arr, np.ndarray):
+        return arr
+    if isinstance(arr, list):
+        return np.array(list)
+    if isinstance(arr, tf.Tensor):
+        return arr.numpy()
+
 #MARK: Pad Or Truncate
 # Pads or truncates numpy arrays, ensuring they are all the same length on some axis.
 def pad_or_truncate(
@@ -113,3 +121,4 @@ def keras_to_tflite(
     with open(save_path, "wb") as f:
         f.write(tflite_model)
     print(f"Converted Keras model to TFLite and saved to {save_path}")
+

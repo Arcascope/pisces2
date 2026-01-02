@@ -28,6 +28,7 @@ from pisces2.scoring import (
 )
 
 import pisces2.roc_analysis as roca
+from pisces2.utils import to_numpy
 
 
 class MetricSpec(NamedTuple):
@@ -449,8 +450,8 @@ class CrossValidationScorer(CSVLogger):
         # Get predictions
         val_pred_logits = model.infer(val_x)
 
-        val_pred_proba = (
-            tf.nn.softmax(val_pred_logits, axis=-1).numpy()
+        val_pred_proba = to_numpy(
+            tf.nn.softmax(val_pred_logits, axis=-1)
             if not model.returns_logits()
             else val_pred_logits
         )
