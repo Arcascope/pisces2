@@ -162,7 +162,7 @@ class CrossValidationScorer(CSVLogger):
             print(
                 f"Loaded {len(cached_results)} existing split records and {len(self.roc_curves.roc_list)} ROC curves"
             )
-        
+
     @property
     def num_classes(self) -> int:
         return len(self.class_names)
@@ -375,10 +375,7 @@ class CrossValidationScorer(CSVLogger):
 
     def has_split_records(self, dataset_name, subject_id, unique_suffix: str) -> bool:
         key_col = self.results[self.unique_key_col]
-        expected_key = self.make_unique_id_str(
-            dataset_name,
-            subject_id,
-            unique_suffix)
+        expected_key = self.make_unique_id_str(dataset_name, subject_id, unique_suffix)
         return np.any(key_col.apply(lambda s: s == expected_key))
 
     def make_unique_id_str(self, dataset_name, subject_id, unique_key_suffix: str = ""):
@@ -386,7 +383,6 @@ class CrossValidationScorer(CSVLogger):
         if unique_key_suffix:
             unique_key += f"_{unique_key_suffix}"
         return unique_key
-
 
     @property
     def unique_key_col(self):
@@ -455,8 +451,11 @@ class CrossValidationScorer(CSVLogger):
         # Get predictions
         val_pred_logits = model.infer(val_x)
 
-        val_pred_proba = tf.nn.softmax(val_pred_logits, axis=-1).numpy() \
-            if not model.returns_logits() else val_pred_logits
+        val_pred_proba = (
+            tf.nn.softmax(val_pred_logits, axis=-1).numpy()
+            if not model.returns_logits()
+            else val_pred_logits
+        )
 
         # Find threshold on training data
         if verbose:
@@ -478,11 +477,13 @@ class CrossValidationScorer(CSVLogger):
         if verbose:
             print("Getting predictions on test data...")
         test_pred_logits = model.infer(test_x)
-        test_pred_proba = tf.nn.softmax(test_pred_logits, axis=-1).numpy() \
-            if not model.returns_logits() else test_pred_logits
+        test_pred_proba = (
+            tf.nn.softmax(test_pred_logits, axis=-1).numpy()
+            if not model.returns_logits()
+            else np.array(test_pred_logits)
+        )
 
         n_classes = test_pred_proba.shape[-1]
-
 
         # Find threshold on test data
         # Flatten test data for threshold finding
@@ -507,15 +508,19 @@ class CrossValidationScorer(CSVLogger):
             dataset_name = test_set_names[i]
             # Build unique key
             unique_key = self.make_unique_id_str(
-                dataset_name, subject_id, unique_key_suffix)
+                dataset_name, subject_id, unique_key_suffix
+            )
 
             # Get predictions for this subject
             y_true_subj = test_y[i]
             y_pred_proba_subj = test_pred_proba[i]
             # Save test_pred_proba to a file
             np.savetxt(
-                self.output_dir / "training_artifacts" / f"{subject_id}_pred_from_{train_dataset_name}.csv",
-                y_pred_proba_subj.reshape(-1, n_classes))
+                self.output_dir
+                / "training_artifacts"
+                / f"{subject_id}_pred_from_{train_dataset_name}.csv",
+                y_pred_proba_subj.reshape(-1, n_classes),
+            )
 
             # Evaluate with both thresholds
             print(f"!!! EVALUATING {subject_id}")
