@@ -22,6 +22,7 @@ from pisces2.cross_validation import (
     leave_one_out_with_scorer,
     # leave_k_out_with_scorer,
     lr_adjust_and_early_stopping_callbacks,
+    lr_scheduler_callback
 )
 from pisces2.models import CVModel, get_model_factory_from_config
 from pisces2.model_io import ModelIOBundle
@@ -318,6 +319,7 @@ class CVOrchestrator:
 
     def _run_lko(self, X, y, subject_ids, dataset_names):
         """Run leave-k-out cross-validation."""
+        raise NotImplementedError("LKO is not implemented at this time.")
         if self.cv_config.leave_k_out is None:
             raise ValueError("leave_k_out must be specified for LKO cross-validation")
 
@@ -342,12 +344,13 @@ class CVOrchestrator:
     def _get_callbacks(self, split_id: str) -> List[keras.callbacks.Callback]:
         """Get Keras callbacks for training."""
         checkpoint_path = self.training_artifacts / f"{split_id}_best_model.keras"
-        return lr_adjust_and_early_stopping_callbacks(
-            checkpoint_path=checkpoint_path,
-            monitor_metric="val_loss",
-            metric_mode="min",
-            early_stopping_patience=self.cv_config.early_stopping_patience,
-        )
+        # return lr_adjust_and_early_stopping_callbacks(
+        #     checkpoint_path=checkpoint_path,
+        #     monitor_metric="val_loss",
+        #     metric_mode="min",
+        #     early_stopping_patience=self.cv_config.early_stopping_patience,
+        # )
+        return lr_scheduler_callback(checkpoint_path=checkpoint_path)
 
     def _save_configs(self):
         """Save model and CV configs to JSON for reproducibility."""

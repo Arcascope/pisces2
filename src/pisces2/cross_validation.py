@@ -22,6 +22,34 @@ def print_timing_report(timings: List[float], tag: str = ""):
     print(f"{tag} > LAST: {timings[-1]:0.3f} seconds")
     print(f"{tag} > MEAN: {mean:0.3f}±{stdev:0.3f} seconds")
 
+def lr_scheduler_callback(
+    checkpoint_path: Path,
+    monitor_metric: str = "val_loss",
+    metric_mode: str = "min",
+    initial_patience: int = 10,
+    reduce_every: int = 10,
+    natural_decay_rate: float = -0.1
+) -> List[keras.callbacks.Callback]:
+    """Exponential decay on LR on fixed epoch schedule, after initial patience."""
+    def scheduler(epoch: int, lr: float) -> float:
+        # if initial period is over, and epoch is divisible by step frequency, 
+        # scale `lr` by `e^(lnr)` where `lnr` = natural decay rate
+        if (epoch >= initial_patience) and (epoch % reduce_every == 0):
+            return lr * np.exp(natural_decay_rate)
+        return lr
+
+    callbacks = [
+        keras.callbacks.ModelCheckpoint(
+            checkpoint_path,
+            monitor=monitor_metric,
+            save_best_only=True,
+            verbose=0,
+            mode=metric_mode,
+        ),
+        keras.callbacks.LearningRateScheduler(scheduler, verbose=0)
+    ]
+
+    return callbacks
 
 def lr_adjust_and_early_stopping_callbacks(
     checkpoint_path: Path,
@@ -30,6 +58,9 @@ def lr_adjust_and_early_stopping_callbacks(
     early_stopping_patience: int = 75,
     reduce_lr_patience: int = 15,
 ) -> List[keras.callbacks.Callback]:
+    """Provides callbacks that stop early once `monitor_metric` fails to improve (as defined by `metric_mode`), and adjust learning rate on the same improvement but with a different patience.
+    
+    NOTE! This can give inconsistent behavior, eg early stopping before the model is trained sufficiently if the validation set takes longer to grok."""
     callbacks = [
         keras.callbacks.EarlyStopping(
             monitor=monitor_metric,
