@@ -313,6 +313,7 @@ class CVOrchestrator:
             epochs=self.training_config.epochs,
             batch_size=self.training_config.batch_size,
             callbacks_factory=self._get_callbacks,
+            checkpoint_path_factory=self._get_checkpoint_path,
             verbose=1,
             fit_seed=fit_seed,
         )
@@ -341,16 +342,21 @@ class CVOrchestrator:
             random_seed=self.cv_config.run_seed,
         )
 
+    def _get_checkpoint_path(self, split_id: str) -> Path:
+        return self.training_artifacts / f"{split_id}_best_model.keras"
+    
+    def _get_model_checkpoint_callback(self, split_id: str) -> keras.callbacks.ModelCheckpoint:
+        return keras.callbacks.ModelCheckpoint(
+            self._get_checkpoint_path(split_id=split_id),
+            monitor='val_loss',
+            mode='min',
+            save_best_only=True,
+            verbose=0,
+        )
+
     def _get_callbacks(self, split_id: str) -> List[keras.callbacks.Callback]:
         """Get Keras callbacks for training."""
-        checkpoint_path = self.training_artifacts / f"{split_id}_best_model.keras"
-        # return lr_adjust_and_early_stopping_callbacks(
-        #     checkpoint_path=checkpoint_path,
-        #     monitor_metric="val_loss",
-        #     metric_mode="min",
-        #     early_stopping_patience=self.cv_config.early_stopping_patience,
-        # )
-        return lr_scheduler_callback(checkpoint_path=checkpoint_path)
+        return lr_scheduler_callback()
 
     def _save_configs(self):
         """Save model and CV configs to JSON for reproducibility."""

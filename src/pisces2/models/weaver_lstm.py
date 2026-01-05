@@ -67,8 +67,8 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         self,
         config: LocalGlobalLSTMConfig,
     ):
-
-        super(LocalGlobalLSTM, self).__init__()
+        super().__init__()
+        self.config = config
 
         # Store initialization parameters for serialization
         self.feature_channels = config.feature_channels or 1
@@ -110,7 +110,7 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         return self.call(input_x)
 
     def returns_logits(self) -> bool:
-        return True
+        return self.config.returns_logits
 
     def call(self, x, lengths=None, training=None):
         batch_size = keras.ops.shape(x)[0]
@@ -191,6 +191,7 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         epochs: int,
         batch_size: int,
         callbacks: List[keras.callbacks.Callback],
+        checkpoint_path: Path | None = None,
         train_verbose: int = 1,
         fit_seed: int | None = None,
     ):
@@ -217,6 +218,13 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         validation_arg = (
             (val_x, val_y) if not (val_x is None or val_y is None) else None
         )
+        if checkpoint_path is not None:
+            callbacks.append(
+                keras.callbacks.ModelCheckpoint(
+                    filepath=checkpoint_path,
+                    save_best_only=True,
+                    monitor="val_loss"
+                ))
         history = self.fit(
             train_x,
             train_y,
@@ -227,6 +235,9 @@ class LocalGlobalLSTM(keras.Model, CVModel):
             verbose=train_verbose,
             callbacks=callbacks,
         )
+
+        if checkpoint_path is not None:
+            self.load_weights(filepath=checkpoint_path)
 
         return history
 

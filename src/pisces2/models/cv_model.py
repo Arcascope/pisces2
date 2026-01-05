@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import List
 import numpy as np
 import keras
@@ -28,6 +29,7 @@ class CVModel:
         epochs: int,
         batch_size: int,
         callbacks: List[keras.callbacks.Callback],
+        checkpoint_path: Path | None = None,
         train_verbose: int = 1,
         fit_seed: int | None = None,
     ):

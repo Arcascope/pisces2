@@ -454,7 +454,7 @@ class CrossValidationScorer(CSVLogger):
 
         val_pred_proba = to_numpy(
             tf.nn.softmax(val_pred_logits, axis=-1)
-            if not model.returns_logits()
+            if model.returns_logits()
             else val_pred_logits
         )
 
@@ -480,7 +480,7 @@ class CrossValidationScorer(CSVLogger):
         test_pred_logits = model.infer(test_x)
         test_pred_proba = (
             tf.nn.softmax(test_pred_logits, axis=-1).numpy()
-            if not model.returns_logits()
+            if model.returns_logits()
             else np.array(test_pred_logits)
         )
 
