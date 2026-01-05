@@ -23,12 +23,11 @@ def print_timing_report(timings: List[float], tag: str = ""):
     print(f"{tag} > MEAN: {mean:0.3f}±{stdev:0.3f} seconds")
 
 def lr_scheduler_callback(
-    checkpoint_path: Path,
     monitor_metric: str = "val_loss",
     metric_mode: str = "min",
     initial_patience: int = 10,
     reduce_every: int = 10,
-    natural_decay_rate: float = -0.1
+    natural_decay_rate: float = -0.2
 ) -> List[keras.callbacks.Callback]:
     """Exponential decay on LR on fixed epoch schedule, after initial patience."""
     def scheduler(epoch: int, lr: float) -> float:
@@ -39,13 +38,6 @@ def lr_scheduler_callback(
         return lr
 
     callbacks = [
-        keras.callbacks.ModelCheckpoint(
-            checkpoint_path,
-            monitor=monitor_metric,
-            save_best_only=True,
-            verbose=0,
-            mode=metric_mode,
-        ),
         keras.callbacks.LearningRateScheduler(scheduler, verbose=0)
     ]
 
@@ -104,6 +96,7 @@ def leave_one_out_with_scorer(
     epochs: int = 100,
     batch_size: int = 32,
     callbacks_factory: Callable[[str], List[keras.callbacks.Callback]] | None = None,
+    checkpoint_path_factory: Callable[[str], Path] | None = None,
     verbose: int = 0,
     allow_cache: bool = True,
     fit_seed: int | None = None,
@@ -244,6 +237,8 @@ def leave_one_out_with_scorer(
                 if callbacks_factory is not None
                 else []
             )
+            checkpoint_path = checkpoint_path_factory(unique_run_id) \
+                if checkpoint_path_factory is not None else None
             train_start = time()
             model.train_with_callbacks(
                 train_x=X_train,
@@ -255,6 +250,7 @@ def leave_one_out_with_scorer(
                 epochs=epochs,
                 batch_size=batch_size,
                 callbacks=callbacks,
+                checkpoint_path=checkpoint_path,
                 train_verbose=verbose,
                 fit_seed=fit_seed,
             )
