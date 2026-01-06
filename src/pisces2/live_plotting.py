@@ -222,7 +222,7 @@ class LiveCVPlotter:
         self,
         roc_curves: roca.ROCResultCollection,
         ax: plt.Axes,
-        average_axis: str = "y",
+        average_axis: str = "x",
         average: str = "mean",
         mean_curves_only: bool = True,
         add_ci_shading: bool = False,
