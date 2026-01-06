@@ -1,6 +1,7 @@
 #!/bin/zsh
 
-echo -n "$(gh auth token)" | gcloud secrets create github_token --data-file=-
+#If you haven't run this before, run it 1x
+#echo -n "$(gh auth token)" | gcloud secrets create github_token --data-file=-
 
 # 1. Get the current branch name (replace slashes with dashes for Docker compatibility)
 BRANCH_NAME=$(git rev-parse --abbrev-ref HEAD | sed 's/\//-/g')
