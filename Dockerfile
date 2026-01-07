@@ -19,10 +19,10 @@ RUN echo "* soft memlock unlimited" >> /etc/security/limits.conf && \
 RUN apt-get update && apt-get install -y nvtop git && rm -rf /var/lib/apt/lists/*
 
 # Create a group with the right GROUP_ID if it doesn't already exist.
-RUN if [ "$GROUP_ID" -ne 1000 ]; then groupadd -g ${GROUP_ID} ${USERNAME}
+RUN if [ "$GROUP_ID" -ne 1000 ]; then groupadd -g ${GROUP_ID} ${USERNAME}; fi
 
 # Create the user with the correct USER_ID if it doesn't exist (UID 1000 exists on this image)
-RUN if [ "$USER_UID" -ne 1000 ]; then useradd -u ${USER_UID} -g ${GROUP_ID} -m -s /bin/bash ${USERNAME}
+RUN if [ "$USER_UID" -ne 1000 ]; then useradd -u ${USER_UID} -g ${GROUP_ID} -m -s /bin/bash ${USERNAME}; fi
 
 # Set working directory
 WORKDIR /app
