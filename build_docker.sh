@@ -21,6 +21,9 @@ gh auth token > "$TOKEN_FILE"
 
 docker buildx build \
     --secret id=github_token,src="$TOKEN_FILE" \
+    --build-arg USERNAME=pisces \
+    --build-arg USER_ID=1001 \
+    --build-arg GROUP_ID=1002 \
     $CACHE_ARG \
     -t pisces2:"${1:-latest}" \
     -f ./Dockerfile \

@@ -6,7 +6,7 @@ FROM nvcr.io/nvidia/tensorflow:25.02-tf2-py3
 # Define build arguments
 # `ubuntu` already exists
 ARG USERNAME=ubuntu  
-ARG USER_UID=1000
+ARG USER_ID=1000
 ARG GROUP_ID=1000
 
 # Create group if it doesn't exist
@@ -16,7 +16,7 @@ RUN if ! getent group ${USERNAME} > /dev/null; then \
 
 # Create user if it doesn't exist
 RUN if ! getent passwd ${USERNAME} > /dev/null; then \
-    useradd -u ${USER_UID} -g ${GROUP_ID} -m -s /bin/bash ${USERNAME}; \
+    useradd -u ${USER_ID} -g ${GROUP_ID} -m -s /bin/bash ${USERNAME}; \
     fi
 
 # Debug: Verify UID
