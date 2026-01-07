@@ -81,15 +81,15 @@ class TwoPathModelConfig(ModelConfig):
         with open(filepath, "r") as f:
             data = json.load(f)
         return cls.from_dict(data)
-    
+
     def make_model(self):
         return TwoPathSleepModel(config=self)
+
 
 @dataclass
 class LogRegConfig(TwoPathModelConfig):
     n_main_layers = 0
     n_dilated_layers = 0
-
 
 
 @keras.saving.register_keras_serializable()
@@ -258,23 +258,9 @@ class TwoPathSleepModel(keras.Model, CVModel):
     def __init__(
         self,
         config: TwoPathModelConfig,
-        # x_length: int,
-        # y_length: int,
-        # num_classes: int = 2,
-        # kernel_width: int = 61,
-        # base_filters: int = 4,
-        # base_dilation: int = 2,
-        # filters_multiplier: int = 3,
-        # dilation_multiplier: int = 3,
-        # l1reg: float = 1e-5,
-        # regularizer: str | None = "l1",  # "l1" or "l1l2" or None
-        # softmax_output: bool = False,
-        # channels: int | None = None,
-        # n_dilated_layers: int = 3,
-        # n_main_layers: int = 3,
         **kwargs,
     ):
-        super(TwoPathSleepModel, self).__init__(config=config, **kwargs)
+        super(TwoPathSleepModel, self).__init__(**kwargs)
         self.config: TwoPathModelConfig
         self.num_classes = config.num_classes
         self.base_filters = config.base_filters
@@ -374,7 +360,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
                 self.call = self._call_with_main_only
             else:
                 self.call = self._call_with_wide_only
-    
+
     def returns_logits(self) -> bool:
         return not self.softmax_output
 
@@ -454,7 +440,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
                 ),
             ]
         )
-    
+
     def infer(self, input_x: np.ndarray) -> np.ndarray:
         return self.call(input_x, training=False)
 
@@ -514,10 +500,9 @@ class TwoPathSleepModel(keras.Model, CVModel):
         if checkpoint_path is not None:
             callbacks.append(
                 keras.callbacks.ModelCheckpoint(
-                    filepath=checkpoint_path,
-                    save_best_only=True,
-                    monitor="val_loss"
-                ))
+                    filepath=checkpoint_path, save_best_only=True, monitor="val_loss"
+                )
+            )
         history = self.fit(
             train_x,
             train_y,
