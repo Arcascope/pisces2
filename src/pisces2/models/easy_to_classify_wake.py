@@ -64,9 +64,10 @@ class EasyToClassifyWakeConfig(ModelConfig):
         with open(filepath, "r") as f:
             data = json.load(f)
         return cls.from_dict(data)
-    
+
     def make_model(self):
         return EasyToClassifyWakeClassifier(config=self)
+
 
 class EasyToClassifyWakeClassifier(keras.Model, CVModel):
     """For spectrogram inputs.
@@ -76,14 +77,10 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
     def __init__(
         self,
         config: EasyToClassifyWakeConfig,
-        # x_length: int,
-        # y_length: int,
-        # kernel_width: int = 5,
-        # mean_cutoff_scalar=1.0,
-        # num_classes: int = 2,
         **kwargs,
     ):
-        super(EasyToClassifyWakeClassifier, self).__init__(config=config, **kwargs)
+        super().__init__(**kwargs)
+        self.config = config
         self.x_length = config.x_length
         self.y_length = config.y_length
         self.time_downsample_rate = config.x_length // config.y_length
@@ -142,6 +139,7 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         epochs: int,
         batch_size: int,
         callbacks: List[keras.callbacks.Callback],
+        checkpoint_path: Path | None = None,
         train_verbose: int = 1,
         fit_seed: int | None = None,
     ):
