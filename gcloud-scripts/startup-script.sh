@@ -46,16 +46,12 @@ sed -i 's/#user_allow_other/user_allow_other/g' /etc/fuse.conf
 gcsfuse -o allow_other --implicit-dirs --only-dir \
   "data" \
   $BUCKET_NAME \
-  /home/$TARGET_USER/workspace/data \
-  --uid $TARGET_UID \
-  --gid $TARGET_GID
+  /home/$TARGET_USER/workspace/data
 
 gcsfuse -o allow_other --implicit-dirs --only-dir \
   "example_configs" \
   $BUCKET_NAME \
-  /home/$TARGET_USER/workspace/example_configs \
-  --uid $TARGET_UID \
-  --gid $TARGET_GID
+  /home/$TARGET_USER/workspace/example_configs
 
 gcsfuse -o allow_other --implicit-dirs --only-dir \
   "results" \
@@ -75,10 +71,16 @@ gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
 
 # Run Docker. 
 # Note that /home/pisces/workspace is configured in the Dockerfile as the container-internal location for work.
-docker run -d --gpus all \
+echo """docker run --gpus all \
   --ipc=host \
+  --ulimit memlock=-1 --ulimit stack=67108864 \
   --security-opt label=disable \
-  -v /home/$TARGET_USER/workspace:/home/pisces/workspace \
+  -v /home/$TARGET_USER/workspace/data:/home/pisces/workspace/data \
+  -v /home/$TARGET_USER/workspace/example_configs:/home/pisces/workspace/example_configs \
+  -v /home/$TARGET_USER/workspace/results:/home/pisces/workspace/results \
   --name pisces2-instance \
-  -w /home/pisces/workspace \
-  us-central1-docker.pkg.dev/$PROJECT_ID/pisces-containers/pisces2:latest
+  us-central1-docker.pkg.dev/$PROJECT_ID/pisces-containers/pisces2:latest \
+  /bin/bash
+  """ > launch_docker.sh
+chmod +x launch_docker.sh
+docker pull us-central1-docker.pkg.dev/$PROJECT_ID/pisces-containers/pisces2:latest
