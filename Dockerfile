@@ -10,10 +10,10 @@ ARG USER_UID=1000
 ARG GROUP_ID=1000
 
 # Create a group with the right GROUP_ID if it doesn't already exist.
-RUN set -e if [ "$GROUP_ID" -ne 1000 ]; then groupadd -g ${GROUP_ID} ${USERNAME}; fi
+RUN bash set -e if [ "$GROUP_ID" -ne 1000 ]; then groupadd -g ${GROUP_ID} ${USERNAME}; fi
 
 # Create the user with the correct USER_ID if it doesn't exist (UID 1000 exists on this image)
-RUN set -e if getent passwd ${USERNAME} > /dev/null; then \
+RUN bash set -e if getent passwd ${USERNAME} > /dev/null; then \
     echo "User ${USERNAME} already exists, skipping creation."; \
     else \
     if [ "$USER_UID" -ne 1000 ]; then useradd -u ${USER_UID} -g ${GROUP_ID} -m -s /bin/bash ${USERNAME}; fi \
