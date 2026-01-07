@@ -3,7 +3,9 @@
 export PROJECT_ID=$(gcloud config get-value project)
 export BUCKET_NAME="pisces-data"
 
-gcloud beta compute instance-templates create pisces-l4-template-v8 \
+export VERSION=$(date +%s)
+
+gcloud beta compute instance-templates create pisces-l4-template-v$VERSION \
     --project=pisces-475014 \
     --machine-type=g2-standard-4 \
     --network-interface=network=default,network-tier=PREMIUM,stack-type=IPV4_ONLY \
