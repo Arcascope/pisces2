@@ -1,26 +1,34 @@
 #!/bin/bash
-# Fetch variables from GCE Metadata
+
+# 1. Fetch variables
 PROJECT_ID=$(curl -H "Metadata-Flavor: Google" http://metadata.google.internal/computeMetadata/v1/project/project-id)
 BUCKET_NAME=$(curl -H "Metadata-Flavor: Google" http://metadata.google.internal/computeMetadata/v1/instance/attributes/gcs-bucket)
 
-# 1. Install gcsfuse
+# 3. Install gcsfuse
 export DISTRO=$(lsb_release -c -s)
 echo "deb https://packages.cloud.google.com/apt gcsfuse-$DISTRO main" | tee /etc/apt/sources.list.d/gcsfuse.list
 curl https://packages.cloud.google.com/apt/doc/apt-key.gpg | apt-key add -
 apt-get update && apt-get install -y gcsfuse
 
-# 2. Setup paths matching your local_run.sh
+# 4. Setup paths
 mkdir -p /home/ubuntu/workspace/data
+mkdir -p /home/ubuntu/workspace/example_configs
 
-# 3. Mount the GCS bucket
-gcsfuse --implicit-dirs $BUCKET_NAME/data /home/ubuntu/workspace/data
-gcsfuse --implicit-dirs $BUCKET_NAME/example_configs /home/ubuntu/workspace/example_configs
+# 5. Config Changes
+sed -i 's/#user_allow_other/user_allow_other/g' /etc/fuse.conf
 
-# 4. Authenticate Docker to Artifact Registry
+# 6. Mount GCS
+gcsfuse -o allow_other --implicit-dirs --only-dir "data" $BUCKET_NAME /home/ubuntu/workspace/data
+gcsfuse -o allow_other --implicit-dirs --only-dir "example_configs" $BUCKET_NAME /home/ubuntu/workspace/example_configs
+
+# 7. Configure Docker & Runtime
+# We only do this NOW, after we are sure the driver is loaded.
+nvidia-ctk runtime configure --runtime=docker
+systemctl restart docker
+
+# 8. Authenticate & Run
 gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
 
-# 5. Run the container exactly like your local_run.sh
-# We map the host's /home/ubuntu/workspace (which contains the GCS mount) into the container
 docker run -d --gpus all \
   --ipc=host \
   --security-opt label=disable \

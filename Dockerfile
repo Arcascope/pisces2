@@ -6,9 +6,8 @@ FROM nvcr.io/nvidia/tensorflow:25.02-tf2-py3
 # Define build arguments
 # `ubuntu` already exists
 ARG USERNAME=ubuntu  
-# ARG GROUP=pisces
-# ARG USER_UID=1234
-# ARG USER_GID=1001
+ARG USER_UID=1000
+ARG GROUP_ID=1000
 
 # Set ulimits for memlock and stack (equivalent to --ulimit flags)
 RUN echo "* soft memlock unlimited" >> /etc/security/limits.conf && \
@@ -19,11 +18,11 @@ RUN echo "* soft memlock unlimited" >> /etc/security/limits.conf && \
 # Install nvtop for GPU monitoring and git
 RUN apt-get update && apt-get install -y nvtop git && rm -rf /var/lib/apt/lists/*
 
-# # Create a group with GID 1001 (matching host's pisces group)
-# RUN groupadd -g ${USER_GID} ${GROUP}
+# Create a group with the right GROUP_ID if it doesn't already exist.
+RUN if [ "$GROUP_ID" -ne 1000 ]; then groupadd -g ${GROUP_ID} ${USERNAME}
 
-# # Create user pisces2 with UID 1234 and add to the pisces group
-# RUN useradd -u ${USER_UID} -g ${GROUP} -m -s /bin/bash ${USERNAME}
+# Create the user with the correct USER_ID if it doesn't exist (UID 1000 exists on this image)
+RUN if [ "$USER_UID" -ne 1000 ]; then useradd -u ${USER_UID} -g ${GROUP_ID} -m -s /bin/bash ${USERNAME}
 
 # Set working directory
 WORKDIR /app
@@ -47,6 +46,13 @@ RUN --mount=type=secret,id=github_token \
 
 # Switch to non-root user
 USER $USERNAME
+
+# Switch to user workspace dir
+WORKDIR /home/${USERNAME}/workspace
+
+# Copy run config into workspace
+COPY run_config.py .
+COPY .vscode /home/${USERNAME}/workspace/.vscode/
 
 # Set environment variables for better container behavior
 ENV NVIDIA_VISIBLE_DEVICES=all
