@@ -9,11 +9,15 @@ ARG USERNAME=ubuntu
 ARG USER_UID=1000
 ARG GROUP_ID=1000
 
-# Create a group with the right GROUP_ID if it doesn't already exist.
-RUN set -e [ "$GROUP_ID" -ne 1000 ] && groupadd -g ${GROUP_ID} ${USERNAME}
+# Create group if it doesn't exist
+RUN if ! getent group ${USERNAME} > /dev/null; then \
+    groupadd -g ${GROUP_ID} ${USERNAME}; \
+    fi
 
-# Create the user with the correct USER_ID if it doesn't exist (UID 1000 exists on this image)
-RUN set -e getent passwd ${USERNAME} > /dev/null || ( [ "$USER_UID" -ne 1000 ] && useradd -u ${USER_UID} -g ${GROUP_ID} -m -s /bin/bash ${USERNAME} )
+# Create user if it doesn't exist
+RUN if ! getent passwd ${USERNAME} > /dev/null; then \
+    useradd -u ${USER_UID} -g ${GROUP_ID} -m -s /bin/bash ${USERNAME}; \
+    fi
 
 # Debug: Verify UID
 RUN id -u ${USERNAME}
