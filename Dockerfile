@@ -9,6 +9,19 @@ ARG USERNAME=ubuntu
 ARG USER_UID=1000
 ARG GROUP_ID=1000
 
+# Create a group with the right GROUP_ID if it doesn't already exist.
+RUN set -e if [ "$GROUP_ID" -ne 1000 ]; then groupadd -g ${GROUP_ID} ${USERNAME}; fi
+
+# Create the user with the correct USER_ID if it doesn't exist (UID 1000 exists on this image)
+RUN set -e if getent passwd ${USERNAME} > /dev/null; then \
+    echo "User ${USERNAME} already exists, skipping creation."; \
+    else \
+    if [ "$USER_UID" -ne 1000 ]; then useradd -u ${USER_UID} -g ${GROUP_ID} -m -s /bin/bash ${USERNAME}; fi \
+    fi
+
+RUN id -u ${USERNAME} # Debug: Verify UID
+RUN getent passwd ${USERNAME} # Debug: Verify User exists
+
 # Set ulimits for memlock and stack (equivalent to --ulimit flags)
 RUN echo "* soft memlock unlimited" >> /etc/security/limits.conf && \
     echo "* hard memlock unlimited" >> /etc/security/limits.conf && \
@@ -18,11 +31,6 @@ RUN echo "* soft memlock unlimited" >> /etc/security/limits.conf && \
 # Install nvtop for GPU monitoring and git
 RUN apt-get update && apt-get install -y nvtop git && rm -rf /var/lib/apt/lists/*
 
-# Create a group with the right GROUP_ID if it doesn't already exist.
-RUN if [ "$GROUP_ID" -ne 1000 ]; then groupadd -g ${GROUP_ID} ${USERNAME}; fi
-
-# Create the user with the correct USER_ID if it doesn't exist (UID 1000 exists on this image)
-RUN if [ "$USER_UID" -ne 1000 ]; then useradd -u ${USER_UID} -g ${GROUP_ID} -m -s /bin/bash ${USERNAME}; fi
 
 # Set working directory
 WORKDIR /app
@@ -65,4 +73,4 @@ CMD ["/bin/bash"]
 LABEL runtime.options.gpu="--gpus all"
 LABEL runtime.options.ipc="--ipc=host"
 LABEL runtime.options.security="--security-opt label=disable"
-LABEL runtime.example="docker run -it --gpus all --ipc=host --security-opt label=disable -v /path/to/data:/workspace pisces2"
+LABEL runtime.example="docker run -it --gpus all --ipc=host --security-opt label=disable -v /path/to/data:/home/psices/workspace pisces2"
