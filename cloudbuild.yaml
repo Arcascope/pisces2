@@ -6,7 +6,7 @@ steps:
   - |
     docker buildx build \
       --secret id=github_token,env=GITHUB_TOKEN \
-      --build-arg USER=eric \
+      --build-arg USERNAME=pisces \
       --build-arg USER_ID=1001 \
       --build-arg GROUP_ID=1001 \
       -t us-central1-docker.pkg.dev/$PROJECT_ID/pisces-containers/pisces2:${_IMAGE_TAG} \
