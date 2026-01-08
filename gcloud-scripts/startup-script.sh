@@ -66,25 +66,33 @@ gcsfuse -o allow_other --implicit-dirs --only-dir \
 nvidia-ctk runtime configure --runtime=docker
 systemctl restart docker
 
+# Make scripts to help launch docker 
+# Note that /home/pisces/workspace is configured in the Dockerfile as the container-internal location for work.
+# TODO: somehow read ./launch_docker.sh in here, so this command is dynamic.
+echo """
+#!/bin/bash
+
+docker run -it --rm --gpus all --ipc=host \
+    --ulimit memlock=-1 --ulimit stack=67108864  \
+    -v $PWD:/home/pisces/workspace \
+    --name pisces2-instance \
+    us-central1-docker.pkg.dev/$PROJECT_ID/pisces-containers/pisces2:latest \
+    /bin/bash
+
+  """ > /home/$TARGET_USER/launch_docker.sh
+chmod +x /home/$TARGET_USER/launch_docker.sh
+
+echo """#!/bin/bash
+
+# unix seconds
+export TIMESTAMP=$(date +%s)
+
+# copies .../workspace/results into gs://pisces-data/<unix seconds>/results
+gcloud storage cp -r /home/eric/workspace/results gs://$BUCKET_NAME/$TIMESTAMP/
+""" > /home/$TARGET_USER/results_sync.sh
+chmod +x /home/$TARGET_USER/results_sync.sh
+
 # 8. Authenticate & Run
 gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
 
-# Run Docker. 
-# Note that /home/pisces/workspace is configured in the Dockerfile as the container-internal location for work.
-# TODO: somehow read ./launch_docker.sh in here, so this command is dynamic.
-echo """docker run --gpus all \
-  --ipc=host \
-  --ulimit memlock=-1 --ulimit stack=67108864 \
-  --security-opt label=disable \
-  -v /home/$TARGET_USER/workspace/data:/home/pisces/workspace/data \
-  -v /home/$TARGET_USER/workspace/example_configs:/home/pisces/workspace/example_configs \
-  -v /home/$TARGET_USER/workspace/results:/home/pisces/workspace/results \
-  --name pisces2-instance \
-  us-central1-docker.pkg.dev/$PROJECT_ID/pisces-containers/pisces2:latest \
-  /bin/bash
-  """ > /home/$TARGET_USER/launch_docker.sh
-chmod +x launch_docker.sh
-
-# TODO: also create gce_results_persist.sh 
-#   at /home/$TARGET_USER/workspace/gce_results_persist.sh
 docker pull us-central1-docker.pkg.dev/$PROJECT_ID/pisces-containers/pisces2:latest
