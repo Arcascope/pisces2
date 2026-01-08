@@ -71,6 +71,7 @@ gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
 
 # Run Docker. 
 # Note that /home/pisces/workspace is configured in the Dockerfile as the container-internal location for work.
+# TODO: somehow read ./launch_docker.sh in here, so this command is dynamic.
 echo """docker run --gpus all \
   --ipc=host \
   --ulimit memlock=-1 --ulimit stack=67108864 \
@@ -81,6 +82,9 @@ echo """docker run --gpus all \
   --name pisces2-instance \
   us-central1-docker.pkg.dev/$PROJECT_ID/pisces-containers/pisces2:latest \
   /bin/bash
-  """ > launch_docker.sh
+  """ > /home/$TARGET_USER/launch_docker.sh
 chmod +x launch_docker.sh
+
+# TODO: also create gce_results_persist.sh 
+#   at /home/$TARGET_USER/workspace/gce_results_persist.sh
 docker pull us-central1-docker.pkg.dev/$PROJECT_ID/pisces-containers/pisces2:latest
