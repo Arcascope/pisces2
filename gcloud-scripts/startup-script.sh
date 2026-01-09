@@ -53,12 +53,12 @@ gcsfuse -o allow_other --implicit-dirs --only-dir \
   $BUCKET_NAME \
   /home/$TARGET_USER/workspace/example_configs
 
-gcsfuse -o allow_other --implicit-dirs --only-dir \
-  "results" \
-  $BUCKET_NAME \
-  /home/$TARGET_USER/workspace/data/results \
-  --uid $TARGET_UID \
-  --gid $TARGET_GID
+# gcsfuse -o allow_other --implicit-dirs --only-dir \
+#   "results" \
+#   $BUCKET_NAME \
+#   /home/$TARGET_USER/workspace/data/results \
+#   --uid $TARGET_UID \
+#   --gid $TARGET_GID
 
 
 # 7. Configure Docker & Runtime

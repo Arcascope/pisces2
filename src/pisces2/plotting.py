@@ -20,8 +20,7 @@ from pisces2.constants import (
     SLEEP_CLASS_LABEL,
     WAKE_CLASS_LABEL,
     PSG_DT,
-    SET_NAMES_PRETTY
-
+    SET_NAMES_PRETTY,
 )
 
 import matplotlib.pyplot as plt
@@ -42,7 +41,7 @@ sns.set_palette(SNS_PALETTE_NAME)
 plt.rcParams.update({"font.size": 20})
 
 
-def add_subplot_title(ax: plt.Axes, title: str, fontsize: int=30):
+def add_subplot_title(ax: plt.Axes, title: str, fontsize: int = 30):
     """
     Add a title to the subplot with a specific font size.
     """
@@ -313,7 +312,7 @@ COLORED_SETS = [
     "dreamt",
     "hybrid_motion",
     "chop",
-    "buzz_walch_et_al"
+    "buzz_walch_et_al",
 ]
 
 DEFAULT_PALETTE = {
@@ -324,7 +323,7 @@ DEFAULT_PALETTE = {
     "hybrid_motion": NOISE_COLOR,
     "chop": DREAMT_COLOR,
     "dreamt": DREAMT_COLOR,
-    "buzz_walch_et_al": NOISE_COLOR
+    "buzz_walch_et_al": NOISE_COLOR,
 }
 
 # add pretty versions of the names, for parsing uniformly no matter how the name has been transformed
@@ -482,7 +481,7 @@ def plot_roc_curves(
                 color=dataset_color,
                 linewidth=3,
                 ls=legend_style_map(dataset),
-                label=f"{dataset} AUC CI: ({mean_auc-ci:3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
+                label=f"{dataset} AUC CI: ({mean_auc-ci:.3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
             )
             colors_used.append(dataset_color)
 

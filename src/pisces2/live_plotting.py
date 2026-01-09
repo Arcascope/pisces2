@@ -388,7 +388,7 @@ class LiveCVPlotter:
 
         except Exception as e:
             print(f"Error while making boxen: {e}")
-        
+
         # Bottom left: diagnosis subplot or summary stats
         ax3 = fig.add_subplot(gs[1, 0])
         if self.diagnosis_df is not None:
@@ -439,16 +439,20 @@ class LiveCVPlotter:
                 title=title,
                 loc="lower center",
             )
-        
+
     def create_stages_accuracy(self, df: pd.DataFrame):
         accuracy_cols = [c for c in df.columns if "accuracy" in c]
         if not accuracy_cols:
             raise ValueError("No columns of the data frame contain 'accuracy'.")
-        fig, ax = plt.subplots(ncols=len(accuracy_cols), figsize=(5 * len(accuracy_cols), 10))
+        fig, ax = plt.subplots(
+            ncols=len(accuracy_cols), figsize=(5 * len(accuracy_cols), 10)
+        )
         for i, c in enumerate(accuracy_cols):
             sns.histplot(df, x=c, ax=ax[i], hue="test_dataset", legend=True)
             ax[i].set_xlim(0.0, 1.0)
-        fig.savefig(self.fig_dir / "stages_histograms.png", dpi=250, bbox_inches="tight")
+        fig.savefig(
+            self.fig_dir / "stages_histograms.png", dpi=250, bbox_inches="tight"
+        )
         plt.close(fig)
 
     def _get_boxen_kws(self, all_sets: List[str]):
@@ -695,7 +699,9 @@ class LiveCVPlotter:
         df["test_dataset"] = df["test_dataset"].apply(
             lambda s: custom_renaming.get(s, s)
         )
-        df["train_dataset"] = df["train_dataset"].apply(lambda s: custom_renaming.get(s, s))
+        df["train_dataset"] = df["train_dataset"].apply(
+            lambda s: custom_renaming.get(s, s)
+        )
 
         grouped_combos = df.groupby([f"train_dataset", f"test_dataset"])
         sub_moscaic = []
@@ -783,12 +789,11 @@ class LiveCVPlotter:
             self.fig_dir / f"tri_plot_histograms.png", dpi=250, bbox_inches="tight"
         )
         plt.close(fig)
-    
 
     def make_roc_two_boxen_story(
-            self,
-            df: pd.DataFrame,
-            roc_curves: roca.ROCResultCollection,
+        self,
+        df: pd.DataFrame,
+        roc_curves: roca.ROCResultCollection,
     ):
         """Figure 1
 
@@ -796,34 +801,34 @@ class LiveCVPlotter:
         [wake acc at val threshold, wake acc at special threshold],
         [sleep acc at val threshold, sleep acc at special threshold]
         """
-        roc_key = 'roc_curve'
-        wake_val = 'wake_accuracy_val_threshold'
-        wake_special = 'wake_accuracy_test_threshold'
-        sleep_val = 'sleep_accuracy_val_threshold'
-        sleep_special = 'sleep_accuracy_test_threshold'
+        roc_key = "roc_curve"
+        wake_val = "wake_accuracy_val_threshold"
+        wake_special = "wake_accuracy_test_threshold"
+        sleep_val = "sleep_accuracy_val_threshold"
+        sleep_special = "sleep_accuracy_test_threshold"
         x_col = self.x_col()
         hue_col = self.hue_col()
         df_enriched = self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col)
 
         mosaic = [
             [roc_key, roc_key, wake_val, wake_special],
-            [roc_key, roc_key, sleep_val, sleep_special]
+            [roc_key, roc_key, sleep_val, sleep_special],
         ]
-        fig, ax = plt.subplot_mosaic(mosaic=mosaic,
-                                     figsize=(25, 10),
-                                     width_ratios=[1.3 / 2, 1.3 / 2, 1.0, 1.0])
-        self.plot_roc_curves(ax=ax[roc_key],
-                             roc_curves=roc_curves)
+        fig, ax = plt.subplot_mosaic(
+            mosaic=mosaic, figsize=(25, 10), width_ratios=[1.3 / 2, 1.3 / 2, 1.0, 1.0]
+        )
+        self.plot_roc_curves(ax=ax[roc_key], roc_curves=roc_curves)
         plotting.make_plot_pretty(ax[roc_key])
-        boxens = [*mosaic[0][2:], *mosaic[1][2:]]        
+        boxens = [*mosaic[0][2:], *mosaic[1][2:]]
         for box in boxens:
-            sns.boxenplot(df_enriched,
-                          x=x_col,
-                          y=box,
-                          hue=hue_col,
-                          ax=ax[box],
-                          **self._get_boxen_kws(df_enriched[hue_col].unique())
-                          )
+            sns.boxenplot(
+                df_enriched,
+                x=x_col,
+                y=box,
+                hue=hue_col,
+                ax=ax[box],
+                **self._get_boxen_kws(df_enriched[hue_col].unique()),
+            )
             plotting.make_plot_pretty(ax[box])
         fig.tight_layout()
         fig.savefig(self.output_dir / "live_figures" / "figure_1_revised.png", dpi=300)
@@ -849,14 +854,16 @@ class LiveCVPlotter:
             sharex=True,
         )
 
-
-        aurocs = {
-            k.unique_id: k.auroc for k in rocs.roc_list
-        }
+        aurocs = {k.unique_id: k.auroc for k in rocs.roc_list}
         auroc_df = pd.DataFrame(list(aurocs.items()), columns=["unique_key", "auroc"])
         cv_auc = pd.merge(df, auroc_df, on="unique_key")
 
-        easy_df_subset = pd.DataFrame({'subject_id': easy_df['subject_id'], 'easy_wakes': easy_df['wake_accuracy_val_threshold']})
+        easy_df_subset = pd.DataFrame(
+            {
+                "subject_id": easy_df["subject_id"],
+                "easy_wakes": easy_df["wake_accuracy_val_threshold"],
+            }
+        )
         cvr_plus = pd.merge(cv_auc, easy_df_subset, on="subject_id")
         cvr_plus["total_epochs"] = cvr_plus["wake_count"] + cvr_plus["sleep_count"]
         cvr_plus["fraction_wake"] = cvr_plus["wake_count"] / cvr_plus["total_epochs"]
@@ -952,7 +959,7 @@ class LiveCVPlotter:
 
         # Replace categorical tick labels with pretty names and remove spines for a cleaner look
         # ax_box.set_yticklabels([pretty[k] for k in order])
-        easy_wake_threshold = 1 - easy_df['val_threshold']
+        easy_wake_threshold = 1 - easy_df["val_threshold"]
         x_label = "Fraction of wake scored correctly by ETC"
         ax_box.set_xlabel(x_label)
         ax_box.set_ylabel("")
@@ -1065,7 +1072,6 @@ class LiveCVPlotter:
         y_pred_proba_subj: np.ndarray,
         test_x: np.ndarray,
         test_x_idx: int,
-        test_threshold: float,
         unique_key_suffix: str,
         output_dir: Path,
         row_data: Dict[str, float],
@@ -1125,9 +1131,10 @@ class LiveCVPlotter:
                 height_map |= {2: 0.5}
             return height_map.get(idx, 1.0)
 
+        threshold = row_data["val_threshold"]
         time_indices = np.arange(len(y_true_subj))
         sleep_proba = 1 - y_pred_proba_subj[..., wake_class]
-        pred_labels = (sleep_proba >= test_threshold).astype(int)
+        pred_labels = (sleep_proba >= threshold).astype(int)
         sleep_class = 1 - wake_class
         true_labels = np.where(
             y_true_subj == sleep_class, 1, y_true_subj
@@ -1143,10 +1150,10 @@ class LiveCVPlotter:
         # Ax 0: predicted sleep probability
         axes[0].plot(time_indices, sleep_proba, label="Predicted Sleep Probability")
         axes[0].axhline(
-            y=test_threshold,
+            y=threshold,
             color="r",
             linestyle="--",
-            label=f"{100 * row_data['wake_accuracy_test_threshold']:.2f}% wake acc @ test threshold",
+            label=f"{100 * row_data['wake_accuracy_val_threshold']:.2f}% wake acc @ {threshold}",
         )
         axes[0].set_ylabel("Sleep Probability")
         axes[0].set_ylim(-0.05, 1.05)
@@ -1309,16 +1316,32 @@ class LiveCVPlotter:
 
         axes[-1].set_xlim(0, features_times[-1])
         axes[-1].set_xlabel("Time Index")
-        plt.suptitle(f"Debug Plots for Subject {subject_id} from {dataset_name}")
+        threshold_names = ["val_threshold", "test_threshold"]
+        report_string = ""
+
+        for tn in threshold_names:
+            report_metrics = [
+                f"sleep_accuracy_{tn}",
+                f"wake_accuracy_{tn}",
+                f"tst_error_{tn}",
+            ]
+            metric_names = ["Sleep: {:.2f}", "Wake: {:.2f}", "TST Err: {:.1f} min"]
+            metrics_strings = []
+            for name, score in zip(metric_names, [row_data[x] for x in report_metrics]):
+                # metrics_strings += [f"{name}: {score}"]
+                metrics_strings += [name.format(score)]
+            report_string += f"@ {row_data[tn]:.2f}: " + " // ".join(metrics_strings)
+            report_string += "\n"
+
+        fig.suptitle(
+            f"Subject {subject_id} from {row_data['test_dataset']} (tr:{row_data['train_dataset']}) AUROC: {row_data['auroc']:0.3f}\n{report_string}",
+            fontsize=20,
+        )
         plt.tight_layout(rect=[0, 0.03, 1, 0.95])
-        hypno_dir = (output_dir
-            / "live_figures"
-            / "hypnograms")
+        hypno_dir = output_dir / "live_figures" / "hypnograms"
         os.makedirs(hypno_dir, exist_ok=True)
         debug_plot_path = (
-            output_dir
-            / "live_figures"
-            / "hypnograms"
+            hypno_dir
             / f"{dataset_name}_{unique_key_suffix}_debug_plot_{subject_id}.png"
         )
         fig.savefig(debug_plot_path, dpi=250)
@@ -1426,10 +1449,7 @@ def parse_args():
         help="Generate tri plot figures for each train/test combo",
     )
     parser.add_argument(
-        "--etc",
-        "-e",
-        type=str,
-        help="Path to CSV to be used as easy wake baseline."
+        "--etc", "-e", type=str, help="Path to CSV to be used as easy wake baseline."
     )
 
     return parser.parse_args()
@@ -1474,15 +1494,17 @@ def main():
         title_tag=args.title_tag,
     )
 
-    df_filt = df_concat[df_concat['test_dataset'] != "DREAMT"]
-    roc_filt = roca.ROCResultCollection([r for r in roc_concat.roc_list if r.test_data_set != "DREAMT"])
+    df_filt = df_concat[df_concat["test_dataset"] != "DREAMT"]
+    roc_filt = roca.ROCResultCollection(
+        [r for r in roc_concat.roc_list if r.test_data_set != "DREAMT"]
+    )
     plotter.create_summary_figure(df_filt, roc_filt)
     plotter.make_roc_two_boxen_story(df_filt, roc_filt)
     if args.triplot:
         plotter.create_tri_plot_histograms(df_filt)
     if "rem_accuracy" in df_filt.columns:
         plotter.create_stages_accuracy(df_filt)
-    
+
     if args.etc is not None:
         easy_df, _ = load_results_from_dirs([Path(args.etc)])
         plotter.make_auroc_vs_etcwake(

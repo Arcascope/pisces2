@@ -188,6 +188,7 @@ class CrossValidationScorer(CSVLogger):
             "train_dataset",
             "val_threshold",  # Threshold achieving target sleep acc onval
             "test_threshold",  # Threshold achieving target sleep acc on test
+            "auroc",
         ]
 
         # Add per-class accuracy and count columns
@@ -560,6 +561,7 @@ class CrossValidationScorer(CSVLogger):
                 "train_dataset": train_dataset_name,
                 "val_threshold": float(val_threshold),
                 "test_threshold": float(test_threshold),
+                "auroc": roc_result.auroc,
                 **metrics,
             }
 
@@ -581,9 +583,8 @@ class CrossValidationScorer(CSVLogger):
                     y_pred_proba_subj=y_pred_proba_subj,
                     test_x=test_x,
                     test_x_idx=i,
-                    test_threshold=val_threshold,
-                    unique_key_suffix=unique_key_suffix,
                     row_data=row_data,
+                    unique_key_suffix=unique_key_suffix,
                     output_dir=Path(self.filepath).parent,
                 )
 
