@@ -821,9 +821,10 @@ class LiveCVPlotter:
         plotting.make_plot_pretty(ax[roc_key])
         boxens = [*mosaic[0][2:], *mosaic[1][2:]]
         for box in boxens:
-            sns.boxenplot(
+            # sns.boxenplot(
+            sns.histplot(
                 df_enriched,
-                x=x_col,
+                # x=x_col,
                 y=box,
                 hue=hue_col,
                 ax=ax[box],
