@@ -14,7 +14,6 @@ from typing import Callable, Dict, List, NamedTuple, Tuple
 import numpy as np
 from pisces2.live_plotting import LiveCVPlotter, load_results_from_dirs
 import tensorflow as tf
-from sklearn.metrics import cohen_kappa_score
 import pandas as pd
 
 from pisces2.models.cv_model import CVModel
@@ -190,6 +189,7 @@ class CrossValidationScorer(CSVLogger):
             "train_dataset",
             "val_threshold",  # Threshold achieving target sleep acc onval
             "test_threshold",  # Threshold achieving target sleep acc on test
+            "auroc",
         ]
 
         # Add per-class accuracy and count columns
@@ -562,6 +562,7 @@ class CrossValidationScorer(CSVLogger):
                 "train_dataset": train_dataset_name,
                 "val_threshold": float(val_threshold),
                 "test_threshold": float(test_threshold),
+                "auroc": roc_result.auroc,
                 **metrics,
             }
 
@@ -583,9 +584,8 @@ class CrossValidationScorer(CSVLogger):
                     y_pred_proba_subj=y_pred_proba_subj,
                     test_x=test_x,
                     test_x_idx=i,
-                    test_threshold=val_threshold,
-                    unique_key_suffix=unique_key_suffix,
                     row_data=row_data,
+                    unique_key_suffix=unique_key_suffix,
                     output_dir=Path(self.filepath).parent,
                 )
 
