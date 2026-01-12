@@ -822,6 +822,7 @@ class LiveCVPlotter:
         boxens = [*mosaic[0][2:], *mosaic[1][2:]]
         for box in boxens:
             # sns.boxenplot(
+            patterns = ["", "///", "xx", "oo"]
             sns.histplot(
                 df_enriched,
                 # x=x_col,
@@ -830,6 +831,16 @@ class LiveCVPlotter:
                 ax=ax[box],
                 **self._get_boxen_kws(df_enriched[hue_col].unique()),
             )
+            bars = ax[box].patches
+            num_bins = len(bars) // len(df_enriched[hue_col].unique())
+            for i, bar in enumerate(bars):
+                # Determine which hue group this bar belongs to
+                hue_index = i // num_bins
+                bar.set_hatch(patterns[hue_index % len(patterns)])
+                # 4. Update legend to show patterns
+            # This requires a bit of manual tweaking to make the legend match
+            for patch, pattern in zip(ax[box].get_legend().get_patches(), patterns):
+                patch.set_hatch(pattern)
             plotting.make_plot_pretty(ax[box])
         fig.tight_layout()
         fig.savefig(self.output_dir / "live_figures" / "figure_1_revised.png", dpi=300)
