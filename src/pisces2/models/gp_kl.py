@@ -1,5 +1,4 @@
-"""Gaussian Processes and the Karhunen–Loève representation (PCA for temporal RVs) of a stochastic process.
-"""
+"""Gaussian Processes and the Karhunen–Loève representation (PCA for temporal RVs) of a stochastic process."""
 
 import json
 from dataclasses import dataclass, asdict, field
@@ -21,10 +20,9 @@ import pisces2.data_sets as pds
 import pisces2.processing as pproc
 from pisces2.constants import get_class_names
 from pisces2.models.cv_model import CVModel
-from pisces2.models.conv_models import TwoPathSleepModel
+from pisces2.models.conv_models import TwoPathSleepModel, TwoPathModelConfig
 
 from pisces2 import constants
-
 
 
 @dataclass(kw_only=True)
@@ -145,17 +143,15 @@ class LogSpaceRegimeSwitchingSimulator:
             num_regimes: Number of regimes.
         """
         # Work in Log Space immediately to handle scale issues
-        self.n_t = None # will have a value after .fit
-        self.n_f = None # will have a value after .fit
+        self.n_t = None  # will have a value after .fit
+        self.n_f = None  # will have a value after .fit
         self.n_modes = num_modes
 
         self.kmeans_ = None
         self.regime_solvers_ = []
         self.smoothing_sigma = smoothing_sigma
 
-    def fit(self,
-            sxx: np.ndarray,
-            is_log: bool = False):
+    def fit(self, sxx: np.ndarray, is_log: bool = False):
         print("Clustering in Log-Space...")
 
         sxx_log = self._log_sxx(sxx) if not is_log else sxx
@@ -186,7 +182,7 @@ class LogSpaceRegimeSwitchingSimulator:
             self.regime_solvers_.append(solver)
 
         return alphas
-    
+
     def _log_sxx(self, sxx: np.ndarray) -> np.ndarray:
         return np.log10(sxx + 1e-9)
 
@@ -197,11 +193,14 @@ class LogSpaceRegimeSwitchingSimulator:
         labels = self.kmeans_.predict(sxx_log)
         return labels
 
-    def predict_alpha(self, sxx: np.ndarray, is_log: bool = False) -> Tuple[np.ndarray, np.ndarray]:
+    def predict_alpha(
+        self, sxx: np.ndarray, is_log: bool = False
+    ) -> Tuple[np.ndarray, np.ndarray]:
         labels = self.predict_labels(sxx, is_log=is_log)
-        return self._labels_to_alpha(
-            labels=labels, smoothing_sigma=self.smoothing_sigma
-        ), labels
+        return (
+            self._labels_to_alpha(labels=labels, smoothing_sigma=self.smoothing_sigma),
+            labels,
+        )
 
     def _labels_to_alpha(
         self, labels: np.ndarray, smoothing_sigma: float | None = None
@@ -242,30 +241,34 @@ class LogSpaceRegimeSwitchingSimulator:
 
         return sxx_simulated
 
+
 class TimePCAClassifier(CVModel):
-    """Uses the KL expansion as an embedding for classification.
-    
-    """
-    def __init__(self,
-                 config: TimePCAClassifierConfig,
-                #  num_classes: int,
-                #  num_modes: int,
-                #  x_length: int,
-                #  y_length: int,
-                #  smoothing: float | None = None
-                 ):
+    """Uses the KL expansion as an embedding for classification."""
+
+    def __init__(
+        self,
+        config: TimePCAClassifierConfig,
+        #  num_classes: int,
+        #  num_modes: int,
+        #  x_length: int,
+        #  y_length: int,
+        #  smoothing: float | None = None
+    ):
         super().__init__(config=config)
         self.num_classes = config.num_classes
         self.mixing_coefficient_model = LogSpaceRegimeSwitchingSimulator(
-            num_modes=config.num_modes, smoothing_sigma=config.smoothing)
-        
-        self.coeff_classifier = TwoPathSleepModel(
+            num_modes=config.num_modes, smoothing_sigma=config.smoothing
+        )
+
+        two_path_cfg = TwoPathModelConfig(
             x_length=config.x_length,
             y_length=config.y_length,
             num_classes=config.num_classes,
             n_main_layers=1,
-            n_dilated_layers=0
+            n_dilated_layers=0,
         )
+
+        self.coeff_classifier = TwoPathSleepModel(config=two_path_cfg)
 
     def train_with_callbacks(
         self,
@@ -278,6 +281,7 @@ class TimePCAClassifier(CVModel):
         epochs: int,
         batch_size: int,
         callbacks: List[keras.callbacks.Callback],
+        checkpoint_path=None,
         train_verbose: int = 1,
         fit_seed: int | None = None,
     ):
@@ -292,7 +296,9 @@ class TimePCAClassifier(CVModel):
         unbatched_train_x -= tf.reduce_min(unbatched_train_x)
         unbatched_val_x -= tf.reduce_min(unbatched_val_x)
         train_coeffs = self.mixing_coefficient_model.fit(unbatched_train_x)
-        val_coeffs, labels = self.mixing_coefficient_model.predict_alpha(unbatched_val_x)
+        val_coeffs, labels = self.mixing_coefficient_model.predict_alpha(
+            unbatched_val_x
+        )
 
         history = self.coeff_classifier.train_with_callbacks(
             train_x=self._rebatch_x(train_coeffs, n_train_time),
@@ -304,12 +310,13 @@ class TimePCAClassifier(CVModel):
             epochs=epochs,
             batch_size=batch_size,
             callbacks=callbacks,
+            checkpoint_path=checkpoint_path,
             train_verbose=train_verbose,
-            fit_seed=fit_seed
+            fit_seed=fit_seed,
         )
 
         return history
-    
+
     @classmethod
     def _unbatch_x(cls, x: np.ndarray | tf.Tensor):
         if x.ndim < 3:
@@ -319,14 +326,17 @@ class TimePCAClassifier(CVModel):
 
         x_unbatched = tf.reshape(x, [x_batch * x_t, *x.shape[2:]])
         return x_unbatched
-    
+
     @classmethod
     def _rebatch_x(cls, x: np.ndarray | tf.Tensor, n_t: int):
-        return tf.reshape(x, [x.shape[0] // n_t, n_t, *x.shape[1:]])
-        
+        x_reshaped: tf.Tensor = tf.reshape(x, [x.shape[0] // n_t, n_t, *x.shape[1:]])
+        if x_reshaped.ndim < 4:
+            x_reshaped = x_reshaped[..., None]
+        return x_reshaped
+
     def infer(self, input_x: np.ndarray) -> np.ndarray:
         return self.call(input_x, training=False)
-        
+
     def call(self, input, training=False):
         return self.__call__(input, training=training)
 
@@ -338,6 +348,5 @@ class TimePCAClassifier(CVModel):
         input_coeffs, _ = self.mixing_coefficient_model.predict_alpha(input_unbatched)
 
         return self.coeff_classifier(
-            self._rebatch_x(input_coeffs, n_t=input_t),
-            training=training)
-
+            self._rebatch_x(input_coeffs, n_t=input_t), training=training
+        )
