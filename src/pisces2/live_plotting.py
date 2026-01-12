@@ -230,7 +230,9 @@ class LiveCVPlotter:
         curves_by_legend_key = defaultdict(list)
 
         for curve in roc_curves.roc_list:
-            curves_by_legend_key[curve.legend_key].append(curve)
+            curves_by_legend_key[(curve.test_data_set, curve.train_data_set)].append(
+                curve
+            )
 
         data_set_curve_list: List[Tuple[str, List[roca.ROCResult]]] = list(
             curves_by_legend_key.items()
@@ -249,7 +251,9 @@ class LiveCVPlotter:
         # Process each dataset
         for dataset_idx, (dataset, curves) in enumerate(data_set_curve_list):
             n_curves = len(curves)
-            dataset_color = mcolors.to_rgba(plotting.roc_color_mapper(dataset))
+            test_set, train_set = dataset
+            dataset_color = mcolors.to_rgba(plotting.boxen_color_mapper(train_set))
+            data_set_style = "-"
             interpolated_prs = np.zeros((n_curves, common_pr.shape[0]))
             interpolated_thresholds = np.zeros((n_curves, common_pr.shape[0]))
             training_thresholds = np.full(n_curves, np.nan)
@@ -281,7 +285,7 @@ class LiveCVPlotter:
                         fpr,
                         tpr,
                         color=dataset_color,
-                        ls=plotting.roc_style_mapper(dataset),
+                        ls=data_set_style,
                         alpha=0.3,
                         linewidth=1,
                         label=None,
@@ -306,8 +310,8 @@ class LiveCVPlotter:
                     mean_y,
                     color=dataset_color,
                     linewidth=3,
-                    ls=plotting.roc_style_mapper(dataset),
-                    label=f"{dataset} AUC CI: ({mean_auc-ci:.3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
+                    ls=data_set_style,
+                    label=f"{train_set} AUC CI: ({mean_auc-ci:.3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
                 )
 
                 # Add confidence interval for this dataset
@@ -328,10 +332,10 @@ class LiveCVPlotter:
                     mean_fpr,
                     mean_tpr,
                     color=dataset_color,
-                    ls=plotting.roc_style_mapper(dataset),
+                    ls=data_set_style,
                     linewidth=3,
                     alpha=0.9,
-                    label=f"{dataset} (AUC = {mean_auc:.2f})",
+                    label=f"{train_set} (AUC = {mean_auc:.2f})",
                 )
 
         # Add diagonal line for random classifier
@@ -348,6 +352,68 @@ class LiveCVPlotter:
         ax.set_xlim([0, 1])
         ax.set_ylim([0, 1])
         plotting.make_plot_pretty(ax)
+
+    def plot_roc_grid(self, roc_curves: roca.ROCResultCollection):
+        """Create a grid of ROC curves with rows=legend_key and cols=test_data_set."""
+        # Get unique keys and test sets
+        legend_keys = sorted(list(set(r.legend_key for r in roc_curves.roc_list)))
+        test_sets = sorted(list(set(r.test_data_set for r in roc_curves.roc_list)))
+
+        if not legend_keys or not test_sets:
+            print("No ROC curves to plot in grid.")
+            return
+
+        nrows = len(legend_keys)
+        ncols = len(test_sets)
+
+        fig, axes = plt.subplots(
+            nrows=nrows,
+            ncols=ncols,
+            figsize=(5 * ncols, 5 * nrows),
+            sharex=True,
+            sharey=True,
+            squeeze=False,
+        )
+
+        for i, l_key in enumerate(legend_keys):
+            for j, t_set in enumerate(test_sets):
+                ax = axes[i, j]
+
+                # Filter curves for this cell
+                cell_curves = [
+                    r
+                    for r in roc_curves.roc_list
+                    if r.legend_key == l_key and r.test_data_set == t_set
+                ]
+
+                if cell_curves:
+                    # Create a temporary collection for the existing method
+                    cell_collection = roca.ROCResultCollection(roc_list=cell_curves)
+                    self.plot_roc_curves(cell_collection, ax=ax)
+                else:
+                    ax.text(0.5, 0.5, "No Data", ha="center", va="center")
+
+                # Set column titles (Test Sets) on the first row
+                if i == 0:
+                    ax.set_title(self.get_pretty_set_name(t_set), fontweight="bold")
+
+                # Set row labels (Legend Keys) on the first column
+                if j == 0:
+                    ax.set_ylabel(f"{l_key}\nTPR", fontweight="bold")
+                else:
+                    ax.set_ylabel("")
+
+                # Only show x label on bottom row
+                if i == nrows - 1:
+                    ax.set_xlabel("FPR", fontweight="bold")
+                else:
+                    ax.set_xlabel("")
+
+        plt.tight_layout()
+        save_path = self.fig_dir / "roc_grid.png"
+        fig.savefig(save_path, dpi=200, bbox_inches="tight")
+        print(f"Saved ROC grid to {save_path}")
+        plt.close(fig)
 
     def create_summary_figure_from_csv(self, csv_path: Path):
         if not csv_path.exists():
@@ -847,12 +913,8 @@ class LiveCVPlotter:
 
     def make_auroc_vs_etcwake(
         self,
-        rocs: roca.ROCResultCollection,
         df: pd.DataFrame,
         easy_df: pd.DataFrame,
-        return_counts: bool = False,
-        compute_easy_wakes: bool = True,
-        easy_wake_threshold: float = 5.0,
     ):
         """Figure 2"""
         cb_colors = plotting.set_colorblind_friendly_colors()
@@ -866,20 +928,25 @@ class LiveCVPlotter:
             sharex=True,
         )
 
-        aurocs = {k.unique_id: k.auroc for k in rocs.roc_list}
-        auroc_df = pd.DataFrame(list(aurocs.items()), columns=["unique_key", "auroc"])
-        cv_auc = pd.merge(df, auroc_df, on="unique_key")
+        # aurocs = {k.unique_id: k.auroc for k in rocs.roc_list}
+        # auroc_df = pd.DataFrame(list(aurocs.items()), columns=["unique_key", "auroc"])
+        cv_auc = df  # pd.merge(df, auroc_df, on="unique_key")
 
         easy_df_subset = pd.DataFrame(
             {
                 "subject_id": easy_df["subject_id"],
-                "easy_wakes": easy_df["wake_accuracy_val_threshold"],
+                "train_dataset": easy_df["train_dataset"],
+                "test_dataset": easy_df["test_dataset"],
+                "easy_wakes": easy_df["auroc"],
             }
         )
-        cvr_plus = pd.merge(cv_auc, easy_df_subset, on="subject_id")
-        cvr_plus["total_epochs"] = cvr_plus["wake_count"] + cvr_plus["sleep_count"]
-        cvr_plus["fraction_wake"] = cvr_plus["wake_count"] / cvr_plus["total_epochs"]
-
+        cvr_plus = pd.merge(
+            cv_auc,
+            easy_df_subset,
+            on=["subject_id", "train_dataset", "test_dataset"],
+            suffixes=("_cv", "_etc"),
+            how="left",
+        )
         cvr_diag = cvr_plus[(cvr_plus["train_dataset"] == cvr_plus["test_dataset"])]
 
         # datasets of interest and mapping -> colors/markers/pretty names
@@ -889,11 +956,7 @@ class LiveCVPlotter:
         marker_map = {sets[0]: "o", sets[1]: "s", sets[2]: "^"}
         colors_map = dict(zip(sets, [cb_colors[0], cb_colors[1], cb_colors[6]]))
 
-        x_col = (
-            "easy_wakes"
-            if compute_easy_wakes
-            else ("fraction_wake" if not return_counts else "wake_count")
-        )
+        x_col = "easy_wakes"
         y_col = "auroc"
 
         # --- Regression line fitted to all points (no scatter) ---
@@ -924,12 +987,12 @@ class LiveCVPlotter:
                 edgecolor="k",
                 alpha=0.9,
             )
-            easy_wake_max = sub[x_col].max()
-            easy_wake_index = sub[x_col].idxmax()
-            easy_wake_auroc = sub.loc[easy_wake_index, y_col]
-            print(
-                f"Dataset {ds}: max {x_col}={easy_wake_max:.3f} with {y_col}={easy_wake_auroc:.3f}, subject id={sub.loc[easy_wake_index, 'subject_id']}"
-            )
+        # easy_wake_max = sub[x_col].max()
+        # easy_wake_index = sub[x_col].idxmax()
+        # easy_wake_auroc = sub.loc[easy_wake_index, y_col]
+        # print(
+        #     f"Dataset {ds}: max {x_col}={easy_wake_max:.3f} with {y_col}={easy_wake_auroc:.3f}, subject id={sub.loc[easy_wake_index, 'subject_id']}"
+        # )
 
         ax_reg.set_ylim(0.0, 1.05)
         ax_reg.set_ylabel("AUROC" if y_col == "auroc" else y_col)
@@ -943,12 +1006,8 @@ class LiveCVPlotter:
         if cvr_diag.shape[0] >= 2:
             x = cvr_diag[x_col].to_numpy(dtype=float)
             y = cvr_diag[y_col].to_numpy(dtype=float)
-            try:
-
-                lr = stats.linregress(x, y)
-                p_value = lr.pvalue
-            except Exception:
-                p_value = np.nan
+            lr = stats.linregress(x, y)
+            p_value = lr.pvalue
 
         # --- Embedded horizontal boxen (boxen ~ catplot boxen style) on bottom axis ---
         order = sets[:-1][::-1]
@@ -972,7 +1031,7 @@ class LiveCVPlotter:
         # Replace categorical tick labels with pretty names and remove spines for a cleaner look
         # ax_box.set_yticklabels([pretty[k] for k in order])
         easy_wake_threshold = 1 - easy_df["val_threshold"]
-        x_label = "Fraction of wake scored correctly by ETC"
+        x_label = "ETC wake"
         ax_box.set_xlabel(x_label)
         ax_box.set_ylabel("")
         plotting.make_plot_pretty(ax_box, fontsize_labels=14, fontsize_ticks=12)
@@ -1463,6 +1522,12 @@ def parse_args():
     parser.add_argument(
         "--etc", "-e", type=str, help="Path to CSV to be used as easy wake baseline."
     )
+    parser.add_argument(
+        "--grid-only",
+        "-go",
+        action="store_true",
+        help="Only generate ROC grid with legend key on rows, test set on columns.",
+    )
 
     return parser.parse_args()
 
@@ -1493,7 +1558,7 @@ def main():
     print(f"Loading results from {len(args.result_dirs)} directories...")
     df_concat, roc_concat = load_results_from_dirs(args.result_dirs)
 
-    if len(df_concat) == 0:
+    if (len(df_concat) == 0) and (len(roc_concat) == 0):
         print("No results loaded. Exiting.")
         sys.exit(1)
 
@@ -1506,10 +1571,19 @@ def main():
         title_tag=args.title_tag,
     )
 
-    df_filt = df_concat[df_concat["test_dataset"] != "DREAMT"]
-    roc_filt = roca.ROCResultCollection(
-        [r for r in roc_concat.roc_list if r.test_data_set != "DREAMT"]
-    )
+    plotter.plot_roc_grid(roc_concat)
+    if args.grid_only:
+        print('"Grid-only" mode specified with `--grid-only` or `-go`, exiting.')
+        exit(0)
+    if len(df_concat) == 0:
+        print("No CSV results loaded, remaining plots require some results. Exiting!")
+        exit(1)
+    # roc_filt = roca.ROCResultCollection(
+    #     [r for r in roc_concat.roc_list if r.test_data_set != "DREAMT"]
+    # )
+    # df_filt = df_concat[df_concat["test_dataset"] != "DREAMT"]
+    roc_filt = roc_concat
+    df_filt = df_concat
     plotter.create_summary_figure(df_filt, roc_filt)
     plotter.make_roc_two_boxen_story(df_filt, roc_filt)
     if args.triplot:
@@ -1520,7 +1594,6 @@ def main():
     if args.etc is not None:
         easy_df, _ = load_results_from_dirs([Path(args.etc)])
         plotter.make_auroc_vs_etcwake(
-            rocs=roc_filt,
             df=df_filt,
             easy_df=easy_df,
         )
