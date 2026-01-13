@@ -17,8 +17,8 @@ python ./src/pisces2/roc_analysis.py \
     -o ./results/LogReg-combined \
     -a legend_key "Logistic Regression"
 python ./src/pisces2/roc_analysis.py \
-    -d ./results/RandomForest-clinical \
-    -d ./results/RandomForest-healthy \
+    -d ./results/RandomForest-tr-clinical \
+    -d ./results/RandomForest-tr-healthy \
     -o ./results/RandomForest-combined \
     -a legend_key "Random Forest"
 python ./src/pisces2/roc_analysis.py \
