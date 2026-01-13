@@ -230,7 +230,7 @@ class LiveCVPlotter:
         curves_by_legend_key = defaultdict(list)
 
         for curve in roc_curves.roc_list:
-            curves_by_legend_key[(curve.test_data_set, curve.train_data_set)].append(
+            curves_by_legend_key[(curve.test_data_set, curve.train_data_set, curve.legend_key)].append(
                 curve
             )
 
@@ -251,9 +251,10 @@ class LiveCVPlotter:
         # Process each dataset
         for dataset_idx, (dataset, curves) in enumerate(data_set_curve_list):
             n_curves = len(curves)
-            test_set, train_set = dataset
+            test_set, train_set, legend_key = dataset
+            is_etc = "ETC" in legend_key
             dataset_color = mcolors.to_rgba(plotting.boxen_color_mapper(train_set))
-            data_set_style = "-"
+            data_set_style = "-" if not is_etc else ":" 
             interpolated_prs = np.zeros((n_curves, common_pr.shape[0]))
             interpolated_thresholds = np.zeros((n_curves, common_pr.shape[0]))
             training_thresholds = np.full(n_curves, np.nan)
@@ -305,13 +306,16 @@ class LiveCVPlotter:
                 ci = quick_ci95(aucs)
 
                 # Plot mean curve for this dataset
+                train_str = train_set
+                if is_etc:
+                    train_str = f"ETC {train_str}"
                 ax.plot(
                     mean_x,
                     mean_y,
                     color=dataset_color,
                     linewidth=3,
                     ls=data_set_style,
-                    label=f"{train_set} AUC CI: ({mean_auc-ci:.3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
+                    label=f"{train_str} AUC CI: ({mean_auc-ci:.3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
                 )
 
                 # Add confidence interval for this dataset
@@ -353,8 +357,12 @@ class LiveCVPlotter:
         ax.set_ylim([0, 1])
         plotting.make_plot_pretty(ax)
 
-    def plot_roc_grid(self, roc_curves: roca.ROCResultCollection):
+    def plot_roc_grid(self, 
+                      roc_curves: roca.ROCResultCollection,
+                      etc_curves: roca.ROCResultCollection | None):
         """Create a grid of ROC curves with rows=legend_key and cols=test_data_set."""
+        if etc_curves is None:
+            etc_curves = roca.ROCResultCollection([])
         # Get unique keys and test sets
         legend_keys = sorted(list(set(r.legend_key for r in roc_curves.roc_list)))
         test_sets = sorted(list(set(r.test_data_set for r in roc_curves.roc_list)))
@@ -386,9 +394,15 @@ class LiveCVPlotter:
                     if r.legend_key == l_key and r.test_data_set == t_set
                 ]
 
+                cell_etc = [
+                    r for r in etc_curves.roc_list
+                    if r.test_data_set == t_set
+                ]
+                print(f"# cell curves: ${len(cell_curves)}; # ETC curves: ${len(cell_etc)}")
+
                 if cell_curves:
                     # Create a temporary collection for the existing method
-                    cell_collection = roca.ROCResultCollection(roc_list=cell_curves)
+                    cell_collection = roca.ROCResultCollection(roc_list=cell_curves + cell_etc)
                     self.plot_roc_curves(cell_collection, ax=ax)
                 else:
                     ax.text(0.5, 0.5, "No Data", ha="center", va="center")
@@ -1571,7 +1585,18 @@ def main():
         title_tag=args.title_tag,
     )
 
-    plotter.plot_roc_grid(roc_concat)
+    roc_filt = roc_concat
+    df_filt = df_concat
+    easy_roc = None
+    if args.etc is not None:
+        print(f"LOADING ETC wake! from ${args.etc}")
+        easy_df, easy_roc = load_results_from_dirs([Path(args.etc)])
+        if len(df_filt):
+            plotter.make_auroc_vs_etcwake(
+                df=df_filt,
+                easy_df=easy_df,
+            )
+    plotter.plot_roc_grid(roc_concat, easy_roc)
     if args.grid_only:
         print('"Grid-only" mode specified with `--grid-only` or `-go`, exiting.')
         exit(0)
@@ -1582,8 +1607,6 @@ def main():
     #     [r for r in roc_concat.roc_list if r.test_data_set != "DREAMT"]
     # )
     # df_filt = df_concat[df_concat["test_dataset"] != "DREAMT"]
-    roc_filt = roc_concat
-    df_filt = df_concat
     plotter.create_summary_figure(df_filt, roc_filt)
     plotter.make_roc_two_boxen_story(df_filt, roc_filt)
     if args.triplot:
@@ -1591,12 +1614,6 @@ def main():
     if "rem_accuracy" in df_filt.columns:
         plotter.create_stages_accuracy(df_filt)
 
-    if args.etc is not None:
-        easy_df, _ = load_results_from_dirs([Path(args.etc)])
-        plotter.make_auroc_vs_etcwake(
-            df=df_filt,
-            easy_df=easy_df,
-        )
     print(f"\nFigures saved to {plotter.fig_dir}")
 
 

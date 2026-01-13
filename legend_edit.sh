@@ -14,11 +14,11 @@ python ./src/pisces2/roc_analysis.py \
     -d ./results/RandomForest-healthy \
     -o ./results/RandomForest-combined \
     -a legend_key "Random Forest"
-python ./src/pisces2/roc_analysis.py \
-    -d ./results/DecisionTree-clinical \
-    -d ./results/DecisionTree-healthy \
-    -o ./results/DecisionTree-combined \
-    -a legend_key "Decision Tree"
+# python ./src/pisces2/roc_analysis.py \
+#     -d ./results/DecisionTree-clinical \
+#     -d ./results/DecisionTree-healthy \
+#     -o ./results/DecisionTree-combined \
+#     -a legend_key "Decision Tree"
 python ./src/pisces2/roc_analysis.py \
     -d ./results/LSTM-tr-clinical-124 \
     -d ./results/LSTM-tr-healthy-124 \
@@ -29,7 +29,6 @@ python lp.py \
     --grid-only \
     -d ./results/LSTM-combined \
     -d ./results/LogReg-combined \
-    -d ./results/ETC-combined \
     -d ./results/RandomForest-combined \
-    -d ./results/DecisionTree-combined \
+    -e ./results/ETC-combined \
     -o ./results/CV-grid
