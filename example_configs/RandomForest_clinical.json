@@ -16,7 +16,7 @@
         "window": 19
     },
     "cv_config": {
-        "run_extn": "RandomForest-clinical",
+        "run_extn": "RandomForest-tr-clinical",
         "training_sets": [
             "hf_cleaned"
         ],

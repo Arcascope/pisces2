@@ -16,7 +16,7 @@
         "window": 19
     },
     "cv_config": {
-        "run_extn": "RandomForest-healthy",
+        "run_extn": "RandomForest-tr-healthy",
         "training_sets": [
             "walch_et_al"
         ],
