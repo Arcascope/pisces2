@@ -230,9 +230,9 @@ class LiveCVPlotter:
         curves_by_legend_key = defaultdict(list)
 
         for curve in roc_curves.roc_list:
-            curves_by_legend_key[(curve.test_data_set, curve.train_data_set, curve.legend_key)].append(
-                curve
-            )
+            curves_by_legend_key[
+                (curve.test_data_set, curve.train_data_set, curve.legend_key)
+            ].append(curve)
 
         data_set_curve_list: List[Tuple[str, List[roca.ROCResult]]] = list(
             curves_by_legend_key.items()
@@ -254,7 +254,7 @@ class LiveCVPlotter:
             test_set, train_set, legend_key = dataset
             is_etc = "ETC" in legend_key
             dataset_color = mcolors.to_rgba(plotting.boxen_color_mapper(train_set))
-            data_set_style = "-" if not is_etc else ":" 
+            data_set_style = "-" if not is_etc else ":"
             interpolated_prs = np.zeros((n_curves, common_pr.shape[0]))
             interpolated_thresholds = np.zeros((n_curves, common_pr.shape[0]))
             training_thresholds = np.full(n_curves, np.nan)
@@ -357,9 +357,11 @@ class LiveCVPlotter:
         ax.set_ylim([0, 1])
         plotting.make_plot_pretty(ax)
 
-    def plot_roc_grid(self, 
-                      roc_curves: roca.ROCResultCollection,
-                      etc_curves: roca.ROCResultCollection | None):
+    def plot_roc_grid(
+        self,
+        roc_curves: roca.ROCResultCollection,
+        etc_curves: roca.ROCResultCollection | None,
+    ):
         """Create a grid of ROC curves with rows=legend_key and cols=test_data_set."""
         if etc_curves is None:
             etc_curves = roca.ROCResultCollection([])
@@ -394,15 +396,16 @@ class LiveCVPlotter:
                     if r.legend_key == l_key and r.test_data_set == t_set
                 ]
 
-                cell_etc = [
-                    r for r in etc_curves.roc_list
-                    if r.test_data_set == t_set
-                ]
-                print(f"# cell curves: ${len(cell_curves)}; # ETC curves: ${len(cell_etc)}")
+                cell_etc = [r for r in etc_curves.roc_list if r.test_data_set == t_set]
+                print(
+                    f"# ({l_key}, {t_set}) cell curves: ${len(cell_curves)}; # ETC curves: ${len(cell_etc)}"
+                )
 
                 if cell_curves:
                     # Create a temporary collection for the existing method
-                    cell_collection = roca.ROCResultCollection(roc_list=cell_curves + cell_etc)
+                    cell_collection = roca.ROCResultCollection(
+                        roc_list=cell_curves + cell_etc
+                    )
                     self.plot_roc_curves(cell_collection, ax=ax)
                 else:
                     ax.text(0.5, 0.5, "No Data", ha="center", va="center")
