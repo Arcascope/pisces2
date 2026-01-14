@@ -512,6 +512,8 @@ class LiveCVPlotter:
                 ax_legend.remove()
         else:
             legend = ax.get_legend()
+            if legend is None:
+                return
             handles, labels = ax.get_legend_handles_labels()
             if title is None:
                 title = self.hue_col()
