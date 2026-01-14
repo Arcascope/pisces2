@@ -1,3 +1,3 @@
-#!/bin/zsh
+#!/bin/bash
 
 ./run_lstm.sh

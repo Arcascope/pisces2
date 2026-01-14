@@ -15,39 +15,56 @@ python ./src/pisces2/roc_analysis.py \
     -d ./results/LogReg-tr-clinical \
     -d ./results/LogReg-tr-healthy \
     -o ./results/LogReg-combined \
-    -a legend_key "Logistic Regression"
+    -a legend_key "A. Log Reg (Activity Proxy)"
+python ./src/pisces2/roc_analysis.py \
+    -d ./results/HR/LogReg-tr-clinical \
+    -d ./results/HR/LogReg-tr-healthy \
+    -o ./results/LogReg-HR-combined \
+    -a legend_key "B. Log Reg (Activity+HR Proxy)"
+python ./src/pisces2/roc_analysis.py \
+    -d ./results/RandomForest-FS-tr-clinical \
+    -d ./results/RandomForest-FS-tr-healthy \
+    -o ./results/RandomForest-FS-combined \
+    -a legend_key "C. Random Forest (Activity Proxy)"
+python ./src/pisces2/roc_analysis.py \
+    -d ./results/RandomForest-FS-HR-tr-clinical \
+    -d ./results/RandomForest-FS-HR-tr-healthy \
+    -o ./results/RandomForest-FS-HR-combined \
+    -a legend_key "D. Random Forest (Activity+HR Proxy)"
 python ./src/pisces2/roc_analysis.py \
     -d ./results/RandomForest-tr-clinical \
     -d ./results/RandomForest-tr-healthy \
-    -o ./results/RandomForest-combined \
-    -a legend_key "Random Forest"
+    -o ./results/RandomForest-spec-combined \
+    -a legend_key "E. Random Forest (Spectrogram)"
 python ./src/pisces2/roc_analysis.py \
     -d ./results/LSTM-tr-clinical \
     -d ./results/LSTM-tr-healthy \
     -o ./results/LSTM-combined \
-    -a legend_key "LSTM"
+    -a legend_key "F. LSTM (Spectrogram)"
  
 ## Make ROC grid, saved in
 # results/CV-grid/roc_grid.png
 python lp.py \
     --grid-only \
-    -d ./results/LSTM-combined \
     -d ./results/LogReg-combined \
-    -d ./results/RandomForest-combined \
+    -d ./results/LogReg-HR-combined \
+    -d ./results/RandomForest-spec-combined \
+    -d ./results/RandomForest-FS-combined \
+    -d ./results/RandomForest-FS-HR-combined \
+    -d ./results/LSTM-combined \
     -e ./results/ETC-combined \
-    -o ./results/CV-grid
+    -o ./final_figures
 
-# Make ETC wake AUROC plot etc saved in 
-# results/CV-etc
-# NB! there's also results/CV-etc/roc_grid.png
-#   This is for a different grouping of the data.
-#   We use the one in CV-grid for the paper.
+# Make ETC wake AUROC plot and so on.
 python lp.py \
+    -ng \
     -d ./results/LSTM-tr-healthy \
     -d ./results/LSTM-tr-clinical \
     -d ./results/LogReg-tr-healthy \
     -d ./results/LogReg-tr-clinical \
-    -d ./results/RandomForest-tr-healthy \
-    -d ./results/RandomForest-tr-clinical \
     -e ./results/ETC-wake \
-    -o ./results/CV-etc
+    -o ./final_figures
+
+# This creates a figure that shows a DREAMT subject with high AUROC for ETC wake model.
+# And it colors the true wake/sleep states and the predicted wake/sleep states (at validation set 95% threshold).
+python high_etc_example.py

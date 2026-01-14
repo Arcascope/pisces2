@@ -239,10 +239,6 @@ def make_plot_pretty(ax, fontsize_labels=16, fontsize_ticks=14):
     # Remove grid if present
     ax.grid(False)
 
-    # Automatically reposition the legend to avoid overlapping with data
-    if ax.get_legend() is not None:
-        ax.legend(frameon=False, loc="best")
-
     return ax
 
 

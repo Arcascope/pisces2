@@ -218,6 +218,89 @@ class LiveCVPlotter:
         )
         plt.close(fig)
 
+    def plot_auroc_ci_intervals(
+        self,
+        roc_curves: roca.ROCResultCollection,
+        etc_curves: Optional[roca.ROCResultCollection] = None,
+    ):
+        """Plot mean AUROC with 95% CI as a whisker plot."""
+        all_curves = roc_curves.roc_list
+        if etc_curves:
+            all_curves += etc_curves.roc_list
+
+        curves_by_group = defaultdict(list)
+        for curve in all_curves:
+            group_key = (curve.test_data_set, curve.train_data_set, curve.legend_key)
+            curves_by_group[group_key].append(curve.auroc)
+
+        plot_data = []
+        for (test_set, train_set, legend_key), aurocs in curves_by_group.items():
+            if len(aurocs) > 0:
+                mean_auc = np.mean(aurocs)
+                ci = quick_ci95(aurocs) if len(aurocs) > 1 else 0
+                plot_data.append(
+                    {
+                        "test_set": test_set,
+                        "train_set": train_set,
+                        "legend_key": legend_key,
+                        "mean_auc": mean_auc,
+                        "ci": ci,
+                    }
+                )
+
+        if not plot_data:
+            print("No data to plot for AUROC CI intervals.")
+            return
+
+        df = pd.DataFrame(plot_data)
+        df["x_group"] = df["legend_key"] + " on " + df["test_set"]
+
+        fig, ax = plt.subplots(figsize=(16, 9))
+
+        x_groups = sorted(df["x_group"].unique())
+        train_sets = sorted(df["train_set"].unique())
+        n_train = len(train_sets)
+        dodge_width = 0.8  # Total width for dodged bars
+
+        for i, x_group in enumerate(x_groups):
+            for j, train_set in enumerate(train_sets):
+                subset = df[(df["x_group"] == x_group) & (df["train_set"] == train_set)]
+                if not subset.empty:
+                    row = subset.iloc[0]
+                    x_pos = i + (j - (n_train - 1) / 2) * (dodge_width / n_train)
+
+                    color = self.palette.get(train_set, "#333333")
+                    is_etc = "ETC" in row["legend_key"]
+                    fmt = "s" if is_etc else "o"
+
+                    ax.errorbar(
+                        x=x_pos,
+                        y=row["mean_auc"],
+                        yerr=row["ci"],
+                        fmt=fmt,
+                        color=color,
+                        capsize=5,
+                        label=train_set if i == 0 else "",
+                    )
+
+        ax.set_xticks(range(len(x_groups)))
+        ax.set_xticklabels(x_groups, rotation=45, ha="right")
+        ax.set_ylabel("Mean AUROC with 95% CI")
+        ax.set_title("AUROC Confidence Intervals by Model and Test Set")
+        ax.set_ylim(0.5, 1.05)
+        ax.grid(axis="y", linestyle="--", alpha=0.7)
+
+        # Create a legend for train sets
+        handles, labels = ax.get_legend_handles_labels()
+        by_label = dict(zip(labels, handles))  # Remove duplicate labels
+        ax.legend(by_label.values(), by_label.keys(), title="Train Set")
+
+        fig.tight_layout()
+        save_path = self.fig_dir / "auroc_ci_intervals.png"
+        fig.savefig(save_path, dpi=200, bbox_inches="tight")
+        print(f"Saved AUROC CI intervals plot to {save_path}")
+        plt.close(fig)
+
     def plot_roc_curves(
         self,
         roc_curves: roca.ROCResultCollection,
@@ -412,7 +495,7 @@ class LiveCVPlotter:
 
                 # Set column titles (Test Sets) on the first row
                 if i == 0:
-                    ax.set_title(self.get_pretty_set_name(t_set), fontweight="bold")
+                    ax.set_title(f"Test: {self.get_pretty_set_name(t_set)}", fontweight="bold")
 
                 # Set row labels (Legend Keys) on the first column
                 if j == 0:
@@ -431,6 +514,175 @@ class LiveCVPlotter:
         fig.savefig(save_path, dpi=200, bbox_inches="tight")
         print(f"Saved ROC grid to {save_path}")
         plt.close(fig)
+
+    def per_test_roc_grid(
+        self,
+        roc_curves: roca.ROCResultCollection,
+        etc_curves: roca.ROCResultCollection | None,
+    ):
+        """Create a separate ROC grid for each test set."""
+        if etc_curves is None:
+            etc_curves = roca.ROCResultCollection([])
+
+        # Get unique test sets
+        test_sets = sorted(list(set(r.test_data_set for r in roc_curves.roc_list)))
+
+        for test_set in test_sets:
+            # Filter curves for this test set
+            test_set_curves = [
+                r for r in roc_curves.roc_list if r.test_data_set == test_set
+            ]
+            if not test_set_curves:
+                continue
+
+            # Filter ETC curves for this test set
+            cell_etc = [r for r in etc_curves.roc_list if r.test_data_set == test_set]
+
+            # Get unique keys and sort them
+            legend_keys = sorted(list(set(r.legend_key for r in test_set_curves)))
+            print(legend_keys)
+
+            n_keys = len(legend_keys)
+            if n_keys == 0:
+                continue
+
+            ncols = (n_keys + 1) // 2
+            nrows = 2
+
+            fig, axes = plt.subplots(
+                nrows=nrows,
+                ncols=ncols,
+                figsize=(5 * ncols, 5 * nrows),
+                sharex=True,
+                sharey=True,
+                squeeze=False,
+            )
+
+            # Main title for the whole figure
+            fig.suptitle(
+                f"ROC Grid for Test Set: {self.get_pretty_set_name(test_set)}",
+                fontsize=16,
+                fontweight="bold",
+            )
+
+            for col in range(ncols):
+                for row in range(nrows):
+                    idx = 2 * col + row
+                    ax = axes[row, col]
+
+                    if idx < n_keys:
+                        l_key = legend_keys[idx]
+
+                        # Filter curves for this cell
+                        cell_curves = [
+                            r for r in test_set_curves if r.legend_key == l_key
+                        ]
+
+                        if cell_curves:
+                            cell_collection = roca.ROCResultCollection(
+                                roc_list=cell_curves + cell_etc
+                            )
+                            self.plot_roc_curves(cell_collection, ax=ax)
+                        else:
+                            ax.text(0.5, 0.5, "No Data", ha="center", va="center")
+
+                        # Set title
+                        ax.set_title(l_key, fontweight="bold")
+
+                        # Labels
+                        if col == 0:
+                            ax.set_ylabel("Sleep scored as sleep", fontweight="bold")
+                        else:
+                            ax.set_ylabel("")
+
+                        if row == nrows - 1:
+                            ax.set_xlabel("Wake scored as sleep", fontweight="bold")
+                        else:
+                            ax.set_xlabel("")
+
+                    else:
+                        ax.axis("off")
+
+            plt.tight_layout()
+            # Adjust layout to make room for suptitle
+            plt.subplots_adjust(top=0.9)
+
+            save_path = self.output_dir / f"{test_set}_model_roc_grid.png"
+            fig.savefig(save_path, dpi=200, bbox_inches="tight")
+            print(f"Saved per-test ROC grid to {save_path}")
+            plt.close(fig)
+
+    def auroc_heat_map(self, rocs: roca.ROCResultCollection):
+        """Create a heatmap of AUROC values."""
+        # Get unique test sets
+        test_sets = sorted(list(set(r.test_data_set for r in rocs.roc_list)))
+
+        for test_set in test_sets:
+            # Filter curves for this test set
+            test_set_curves = [
+                r for r in rocs.roc_list if r.test_data_set == test_set
+            ]
+            if not test_set_curves:
+                continue
+
+            # Create DataFrame for plotting
+            data = []
+            for r in test_set_curves:
+                data.append({
+                    "train_dataset": r.train_data_set,
+                    "legend_key": r.legend_key,
+                    "auroc": r.auroc
+                })
+            
+            df = pd.DataFrame(data)
+            
+            if df.empty:
+                continue
+
+            # Aggregate by averaging AUROC
+            pivot_df = df.pivot_table(
+                values="auroc", 
+                index="train_dataset", 
+                columns="legend_key", 
+                aggfunc="mean"
+            )
+
+            # Sort index/columns if needed (optional, but good for consistency)
+            pivot_df = pivot_df.sort_index(axis=0).sort_index(axis=1)
+
+            # Create plot
+            # Adjust figure size based on number of rows/cols
+            figsize_width = max(10, len(pivot_df.columns) * 1.5)
+            figsize_height = max(8, len(pivot_df.index) * 1.0)
+            
+            fig, ax = plt.subplots(figsize=(figsize_width, figsize_height))
+            
+            sns.heatmap(
+                pivot_df, 
+                annot=True, 
+                fmt=".3f", 
+                cmap="viridis", 
+                ax=ax, 
+                vmin=0.8, 
+                vmax=1.0,
+                cbar_kws={'label': 'AUROC'}
+            )
+            
+            ax.set_title(f"AUROC Heatmap - Test Set: {self.get_pretty_set_name(test_set)}")
+            ax.set_xlabel("Legend Key")
+            ax.set_ylabel("Train Data Set")
+            
+            # Rotate x-axis labels to 60 degrees
+            ax.tick_params(axis='x', rotation=75)
+            
+            plotting.make_plot_pretty(ax)
+            
+            plt.tight_layout()
+            
+            save_path = self.output_dir / f"{test_set}_auroc_heat_map.png"
+            fig.savefig(save_path, dpi=200, bbox_inches="tight")
+            print(f"Saved AUROC heatmap to {save_path}")
+            plt.close(fig)
 
     def create_summary_figure_from_csv(self, csv_path: Path):
         if not csv_path.exists():
@@ -512,6 +764,8 @@ class LiveCVPlotter:
                 ax_legend.remove()
         else:
             legend = ax.get_legend()
+            if legend is None:
+                return
             handles, labels = ax.get_legend_handles_labels()
             if title is None:
                 title = self.hue_col()
@@ -952,7 +1206,6 @@ class LiveCVPlotter:
         easy_df_subset = pd.DataFrame(
             {
                 "subject_id": easy_df["subject_id"],
-                "train_dataset": easy_df["train_dataset"],
                 "test_dataset": easy_df["test_dataset"],
                 "easy_wakes": easy_df["auroc"],
             }
@@ -960,11 +1213,12 @@ class LiveCVPlotter:
         cvr_plus = pd.merge(
             cv_auc,
             easy_df_subset,
-            on=["subject_id", "train_dataset", "test_dataset"],
+            on=["subject_id", "test_dataset"],
             suffixes=("_cv", "_etc"),
             how="left",
         )
-        cvr_diag = cvr_plus[(cvr_plus["train_dataset"] == cvr_plus["test_dataset"])]
+        cvr_diag = cvr_plus[(cvr_plus["train_dataset"] == cvr_plus["test_dataset"]) |
+                            (cvr_plus["test_dataset"] == "DREAMT")]
 
         # datasets of interest and mapping -> colors/markers/pretty names
         # sets = ["walch_et_al", "hf_cleaned", "dreamt"]
@@ -1027,7 +1281,7 @@ class LiveCVPlotter:
             p_value = lr.pvalue
 
         # --- Embedded horizontal boxen (boxen ~ catplot boxen style) on bottom axis ---
-        order = sets[:-1][::-1]
+        order = sets[::-1]
         cvr_diag["test_dataset"] = pd.Categorical(
             cvr_diag["test_dataset"], categories=order, ordered=True
         )
@@ -1047,8 +1301,7 @@ class LiveCVPlotter:
 
         # Replace categorical tick labels with pretty names and remove spines for a cleaner look
         # ax_box.set_yticklabels([pretty[k] for k in order])
-        easy_wake_threshold = 1 - easy_df["val_threshold"]
-        x_label = "ETC wake"
+        x_label = "ETC AUROC"
         ax_box.set_xlabel(x_label)
         ax_box.set_ylabel("")
         plotting.make_plot_pretty(ax_box, fontsize_labels=14, fontsize_ticks=12)
@@ -1545,6 +1798,12 @@ def parse_args():
         action="store_true",
         help="Only generate ROC grid with legend key on rows, test set on columns.",
     )
+    parser.add_argument(
+        "--no-grid",
+        "-ng",
+        action="store_true",
+        help="Do not generate ROC grid plots. If specified with --grid-only, exits after loading data.",
+    )
 
     return parser.parse_args()
 
@@ -1599,7 +1858,10 @@ def main():
                 df=df_filt,
                 easy_df=easy_df,
             )
-    plotter.plot_roc_grid(roc_concat, easy_roc)
+    if not args.no_grid:
+        plotter.plot_roc_grid(roc_concat, easy_roc)
+        plotter.per_test_roc_grid(roc_concat, easy_roc)
+        plotter.auroc_heat_map(roc_concat)
     if args.grid_only:
         print('"Grid-only" mode specified with `--grid-only` or `-go`, exiting.')
         exit(0)
@@ -1612,6 +1874,7 @@ def main():
     # df_filt = df_concat[df_concat["test_dataset"] != "DREAMT"]
     plotter.create_summary_figure(df_filt, roc_filt)
     plotter.make_roc_two_boxen_story(df_filt, roc_filt)
+    plotter.plot_auroc_ci_intervals(roc_filt, easy_roc)
     if args.triplot:
         plotter.create_tri_plot_histograms(df_filt)
     if "rem_accuracy" in df_filt.columns:
