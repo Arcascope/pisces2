@@ -296,7 +296,7 @@ class LiveCVPlotter:
         ax.legend(by_label.values(), by_label.keys(), title="Train Set")
 
         fig.tight_layout()
-        save_path = self.fig_dir / "auroc_ci_intervals.png"
+        save_path = self.output_dir / "auroc_ci_intervals.png"
         fig.savefig(save_path, dpi=200, bbox_inches="tight")
         print(f"Saved AUROC CI intervals plot to {save_path}")
         plt.close(fig)
@@ -1862,10 +1862,10 @@ def main():
         plotter.plot_roc_grid(roc_concat, easy_roc)
         plotter.per_test_roc_grid(roc_concat, easy_roc)
         plotter.auroc_heat_map(roc_concat)
+        plotter.plot_auroc_ci_intervals(roc_concat, easy_roc)
     if args.grid_only:
         print('"Grid-only" mode specified with `--grid-only` or `-go`, exiting.')
         exit(0)
-    plotter.plot_auroc_ci_intervals(roc_filt, easy_roc)
     if len(df_concat) == 0:
         print("No CSV results loaded, remaining plots require some results. Exiting!")
         exit(1)
