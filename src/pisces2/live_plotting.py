@@ -218,6 +218,89 @@ class LiveCVPlotter:
         )
         plt.close(fig)
 
+    def plot_auroc_ci_intervals(
+        self,
+        roc_curves: roca.ROCResultCollection,
+        etc_curves: Optional[roca.ROCResultCollection] = None,
+    ):
+        """Plot mean AUROC with 95% CI as a whisker plot."""
+        all_curves = roc_curves.roc_list
+        if etc_curves:
+            all_curves += etc_curves.roc_list
+
+        curves_by_group = defaultdict(list)
+        for curve in all_curves:
+            group_key = (curve.test_data_set, curve.train_data_set, curve.legend_key)
+            curves_by_group[group_key].append(curve.auroc)
+
+        plot_data = []
+        for (test_set, train_set, legend_key), aurocs in curves_by_group.items():
+            if len(aurocs) > 0:
+                mean_auc = np.mean(aurocs)
+                ci = quick_ci95(aurocs) if len(aurocs) > 1 else 0
+                plot_data.append(
+                    {
+                        "test_set": test_set,
+                        "train_set": train_set,
+                        "legend_key": legend_key,
+                        "mean_auc": mean_auc,
+                        "ci": ci,
+                    }
+                )
+
+        if not plot_data:
+            print("No data to plot for AUROC CI intervals.")
+            return
+
+        df = pd.DataFrame(plot_data)
+        df["x_group"] = df["legend_key"] + " on " + df["test_set"]
+
+        fig, ax = plt.subplots(figsize=(16, 9))
+
+        x_groups = sorted(df["x_group"].unique())
+        train_sets = sorted(df["train_set"].unique())
+        n_train = len(train_sets)
+        dodge_width = 0.8  # Total width for dodged bars
+
+        for i, x_group in enumerate(x_groups):
+            for j, train_set in enumerate(train_sets):
+                subset = df[(df["x_group"] == x_group) & (df["train_set"] == train_set)]
+                if not subset.empty:
+                    row = subset.iloc[0]
+                    x_pos = i + (j - (n_train - 1) / 2) * (dodge_width / n_train)
+
+                    color = self.palette.get(train_set, "#333333")
+                    is_etc = "ETC" in row["legend_key"]
+                    fmt = "s" if is_etc else "o"
+
+                    ax.errorbar(
+                        x=x_pos,
+                        y=row["mean_auc"],
+                        yerr=row["ci"],
+                        fmt=fmt,
+                        color=color,
+                        capsize=5,
+                        label=train_set if i == 0 else "",
+                    )
+
+        ax.set_xticks(range(len(x_groups)))
+        ax.set_xticklabels(x_groups, rotation=45, ha="right")
+        ax.set_ylabel("Mean AUROC with 95% CI")
+        ax.set_title("AUROC Confidence Intervals by Model and Test Set")
+        ax.set_ylim(0.5, 1.05)
+        ax.grid(axis="y", linestyle="--", alpha=0.7)
+
+        # Create a legend for train sets
+        handles, labels = ax.get_legend_handles_labels()
+        by_label = dict(zip(labels, handles))  # Remove duplicate labels
+        ax.legend(by_label.values(), by_label.keys(), title="Train Set")
+
+        fig.tight_layout()
+        save_path = self.fig_dir / "auroc_ci_intervals.png"
+        fig.savefig(save_path, dpi=200, bbox_inches="tight")
+        print(f"Saved AUROC CI intervals plot to {save_path}")
+        plt.close(fig)
+
     def plot_roc_curves(
         self,
         roc_curves: roca.ROCResultCollection,
@@ -1791,6 +1874,7 @@ def main():
     # df_filt = df_concat[df_concat["test_dataset"] != "DREAMT"]
     plotter.create_summary_figure(df_filt, roc_filt)
     plotter.make_roc_two_boxen_story(df_filt, roc_filt)
+    plotter.plot_auroc_ci_intervals(roc_filt, easy_roc)
     if args.triplot:
         plotter.create_tri_plot_histograms(df_filt)
     if "rem_accuracy" in df_filt.columns:
