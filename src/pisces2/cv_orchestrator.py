@@ -5,6 +5,7 @@ the modular components from pisces2.models, pisces2.cv_scorer, and
 pisces2.cross_validation.
 """
 
+import json
 from pathlib import Path
 from datetime import datetime
 from typing import List, Callable, Dict, Optional
@@ -22,7 +23,7 @@ from pisces2.cross_validation import (
     leave_one_out_with_scorer,
     # leave_k_out_with_scorer,
     lr_adjust_and_early_stopping_callbacks,
-    lr_scheduler_callback
+    lr_scheduler_callback,
 )
 from pisces2.models import CVModel, get_model_factory_from_config
 from pisces2.model_io import ModelIOBundle
@@ -344,12 +345,14 @@ class CVOrchestrator:
 
     def _get_checkpoint_path(self, split_id: str) -> Path:
         return self.training_artifacts / f"{split_id}_best_model.keras"
-    
-    def _get_model_checkpoint_callback(self, split_id: str) -> keras.callbacks.ModelCheckpoint:
+
+    def _get_model_checkpoint_callback(
+        self, split_id: str
+    ) -> keras.callbacks.ModelCheckpoint:
         return keras.callbacks.ModelCheckpoint(
             self._get_checkpoint_path(split_id=split_id),
-            monitor='val_loss',
-            mode='min',
+            monitor="val_loss",
+            mode="min",
             save_best_only=True,
             verbose=0,
         )
@@ -363,6 +366,15 @@ class CVOrchestrator:
         print("\nSaving configurations...")
         self.model_config.to_json(self.output_dir / "model_config.json")
         self.cv_config.to_json(self.output_dir / "cv_config.json")
+        with open(self.output_dir / "processing_config.json", "w") as f:
+            json.dump(
+                {
+                    "type": self.processing_type,
+                    "kwargs": self.processing_kwargs,
+                },
+                f,
+                indent=2,
+            )
         print(f"  Saved model_config.json")
         print(f"  Saved cv_config.json")
 
