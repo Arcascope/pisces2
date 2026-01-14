@@ -223,11 +223,18 @@ class LiveCVPlotter:
         roc_curves: roca.ROCResultCollection,
         etc_curves: Optional[roca.ROCResultCollection] = None,
     ):
-        """Plot mean AUROC with 95% CI as a whisker plot."""
-        all_curves = roc_curves.roc_list
-        if etc_curves:
-            all_curves += etc_curves.roc_list
+        """Plot mean AUROC with 95% CI as a whisker plot, with one plot per test set."""
+        from itertools import combinations
+        import matplotlib.patches as mpatches
 
+        # Process main ROC curves, excluding ETC
+        all_curves =  roc_curves.roc_list
+
+        etc_color = plotting.DREAMT_COLOR
+        etc_alpha = 0.3
+        dodge_width = 0.15
+        sig_box_width = 0.2
+        
         curves_by_group = defaultdict(list)
         for curve in all_curves:
             group_key = (curve.test_data_set, curve.train_data_set, curve.legend_key)
@@ -253,53 +260,91 @@ class LiveCVPlotter:
             return
 
         df = pd.DataFrame(plot_data)
-        df["x_group"] = df["legend_key"] + " on " + df["test_set"]
+        
+        unique_test_sets = sorted(df['test_set'].unique())
 
-        fig, ax = plt.subplots(figsize=(16, 9))
+        for test_set in unique_test_sets:
+            test_set_df = df[df['test_set'] == test_set].copy()
+            
+            if test_set_df.empty:
+                continue
+                
+            fig, ax = plt.subplots(figsize=(12, 8))
+            
+            # ETC background region
+            if etc_curves:
+                etc_aurocs = [c.auroc for c in etc_curves.roc_list if c.test_data_set == test_set]
+                if etc_aurocs:
+                    mean_etc = np.mean(etc_aurocs)
+                    ci_etc = quick_ci95(etc_aurocs) if len(etc_aurocs) > 1 else 0
+                    ax.axhspan(mean_etc - ci_etc, mean_etc + ci_etc, color=etc_color, alpha=etc_alpha, zorder=0, label='ETC CI')
+                    ax.axhline(y=mean_etc, color='black', linestyle='--', linewidth=1, label='ETC Mean AUROC')
 
-        x_groups = sorted(df["x_group"].unique())
-        train_sets = sorted(df["train_set"].unique())
-        n_train = len(train_sets)
-        dodge_width = 0.8  # Total width for dodged bars
+            legend_keys = sorted(test_set_df['legend_key'].unique())
+            train_sets = sorted(test_set_df['train_set'].unique())
+            n_train = len(train_sets)
+            
+            # Highlighting disjoint intervals
+            for i, legend_key in enumerate(legend_keys):
+                intervals_data = []
+                for train_set in train_sets:
+                    subset = test_set_df[(test_set_df['legend_key'] == legend_key) & (test_set_df['train_set'] == train_set)]
+                    if not subset.empty:
+                        row = subset.iloc[0]
+                        intervals_data.append((row['mean_auc'], row['ci']))
+                
+                if len(intervals_data) >= 2:
+                    is_disjoint_found = False
+                    for (m1, c1), (m2, c2) in combinations(intervals_data, 2):
+                        interval1_max = m1 + c1
+                        interval2_min = m2 - c2
+                        if not (interval1_max >= interval2_min and (m2 + c2) >= (m1 - c1)):
+                            is_disjoint_found = True
+                            break
+                    if is_disjoint_found:
+                        ax.axvspan(i - sig_box_width, i + sig_box_width, color='gray', alpha=0.2, zorder=0)
 
-        for i, x_group in enumerate(x_groups):
-            for j, train_set in enumerate(train_sets):
-                subset = df[(df["x_group"] == x_group) & (df["train_set"] == train_set)]
-                if not subset.empty:
-                    row = subset.iloc[0]
-                    x_pos = i + (j - (n_train - 1) / 2) * (dodge_width / n_train)
+            # Plotting the error bars
+            for i, legend_key in enumerate(legend_keys):
+                for j, train_set in enumerate(train_sets):
+                    subset = test_set_df[(test_set_df['legend_key'] == legend_key) & (test_set_df['train_set'] == train_set)]
+                    if not subset.empty:
+                        row = subset.iloc[0]
+                        x_pos = i + (j - (n_train - 1) / 2) * (dodge_width / n_train)
+                        color = self.palette.get(train_set, "#333333")
+                        
+                        ax.errorbar(
+                            x=x_pos,
+                            y=row["mean_auc"],
+                            yerr=row["ci"],
+                            fmt='o',
+                            color=color,
+                            capsize=5,
+                            label=train_set,
+                        )
 
-                    color = self.palette.get(train_set, "#333333")
-                    is_etc = "ETC" in row["legend_key"]
-                    fmt = "s" if is_etc else "o"
+            ax.set_xticks(range(len(legend_keys)))
+            ax.set_xticklabels(legend_keys, rotation=45, ha="right")
+            ax.set_ylabel("Mean AUROC with 95% CI")
+            ax.set_title(f"AUROC Confidence Intervals on Test Set: {self.get_pretty_set_name(test_set)}")
+            ax.set_ylim(0.5, 1.05)
+            ax.grid(axis="y", linestyle="--", alpha=0.7)
 
-                    ax.errorbar(
-                        x=x_pos,
-                        y=row["mean_auc"],
-                        yerr=row["ci"],
-                        fmt=fmt,
-                        color=color,
-                        capsize=5,
-                        label=train_set if i == 0 else "",
-                    )
-
-        ax.set_xticks(range(len(x_groups)))
-        ax.set_xticklabels(x_groups, rotation=45, ha="right")
-        ax.set_ylabel("Mean AUROC with 95% CI")
-        ax.set_title("AUROC Confidence Intervals by Model and Test Set")
-        ax.set_ylim(0.5, 1.05)
-        ax.grid(axis="y", linestyle="--", alpha=0.7)
-
-        # Create a legend for train sets
-        handles, labels = ax.get_legend_handles_labels()
-        by_label = dict(zip(labels, handles))  # Remove duplicate labels
-        ax.legend(by_label.values(), by_label.keys(), title="Train Set")
-
-        fig.tight_layout()
-        save_path = self.output_dir / "auroc_ci_intervals.png"
-        fig.savefig(save_path, dpi=200, bbox_inches="tight")
-        print(f"Saved AUROC CI intervals plot to {save_path}")
-        plt.close(fig)
+            handles, labels = ax.get_legend_handles_labels()
+            by_label = dict(zip(labels, handles))
+            
+            # Manually add ETC CI to legend
+            if etc_curves and etc_aurocs:
+                etc_patch = mpatches.Patch(color=etc_color, alpha=etc_alpha, label='ETC CI')
+                by_label['ETC CI'] = etc_patch
+            
+            ax.legend(by_label.values(), by_label.keys(), title="Train Set")
+            
+            fig.tight_layout()
+            save_path = self.fig_dir / f"auroc_ci_intervals_{test_set}.png"
+            fig.savefig(save_path, dpi=200, bbox_inches="tight")
+            print(f"Saved AUROC CI intervals plot to {save_path}")
+            plt.close(fig)
 
     def plot_roc_curves(
         self,
