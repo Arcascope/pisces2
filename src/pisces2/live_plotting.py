@@ -1865,6 +1865,7 @@ def main():
     if args.grid_only:
         print('"Grid-only" mode specified with `--grid-only` or `-go`, exiting.')
         exit(0)
+    plotter.plot_auroc_ci_intervals(roc_filt, easy_roc)
     if len(df_concat) == 0:
         print("No CSV results loaded, remaining plots require some results. Exiting!")
         exit(1)
@@ -1874,7 +1875,6 @@ def main():
     # df_filt = df_concat[df_concat["test_dataset"] != "DREAMT"]
     plotter.create_summary_figure(df_filt, roc_filt)
     plotter.make_roc_two_boxen_story(df_filt, roc_filt)
-    plotter.plot_auroc_ci_intervals(roc_filt, easy_roc)
     if args.triplot:
         plotter.create_tri_plot_histograms(df_filt)
     if "rem_accuracy" in df_filt.columns:
