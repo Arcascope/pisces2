@@ -11,6 +11,7 @@ sys.path.append(os.path.join(os.getcwd(), 'src'))
 
 from pisces2.models.easy_to_classify_wake import EasyToClassifyWakeClassifier, EasyToClassifyWakeConfig
 from pisces2.model_io import ModelIOBundle
+import pisces2.plotting as plotting
 import keras
 
 def main():
@@ -108,6 +109,9 @@ def main():
     # Since X is approx 2x longer, we can set ax1 x-lim to match 2 * len(y_true)
     ax1.set_xlim(0, len(X_subj))
     ax2.set_xlim(0, len(y_true))
+
+    plotting.make_plot_pretty(ax1)
+    plotting.make_plot_pretty(ax2)
 
     # Labeling
     ax2.set_xlabel("Epoch index")

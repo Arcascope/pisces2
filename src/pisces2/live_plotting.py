@@ -412,7 +412,7 @@ class LiveCVPlotter:
 
                 # Set column titles (Test Sets) on the first row
                 if i == 0:
-                    ax.set_title(self.get_pretty_set_name(t_set), fontweight="bold")
+                    ax.set_title(f"Test: {self.get_pretty_set_name(t_set)}", fontweight="bold")
 
                 # Set row labels (Legend Keys) on the first column
                 if j == 0:
@@ -432,8 +432,15 @@ class LiveCVPlotter:
         print(f"Saved ROC grid to {save_path}")
         plt.close(fig)
 
-    def per_test_roc_grid(self, roc_curves: roca.ROCResultCollection):
+    def per_test_roc_grid(
+        self,
+        roc_curves: roca.ROCResultCollection,
+        etc_curves: roca.ROCResultCollection | None,
+    ):
         """Create a separate ROC grid for each test set."""
+        if etc_curves is None:
+            etc_curves = roca.ROCResultCollection([])
+
         # Get unique test sets
         test_sets = sorted(list(set(r.test_data_set for r in roc_curves.roc_list)))
 
@@ -445,8 +452,12 @@ class LiveCVPlotter:
             if not test_set_curves:
                 continue
 
+            # Filter ETC curves for this test set
+            cell_etc = [r for r in etc_curves.roc_list if r.test_data_set == test_set]
+
             # Get unique keys and sort them
             legend_keys = sorted(list(set(r.legend_key for r in test_set_curves)))
+            print(legend_keys)
 
             n_keys = len(legend_keys)
             if n_keys == 0:
@@ -486,7 +497,7 @@ class LiveCVPlotter:
 
                         if cell_curves:
                             cell_collection = roca.ROCResultCollection(
-                                roc_list=cell_curves
+                                roc_list=cell_curves + cell_etc
                             )
                             self.plot_roc_curves(cell_collection, ax=ax)
                         else:
@@ -497,12 +508,12 @@ class LiveCVPlotter:
 
                         # Labels
                         if col == 0:
-                            ax.set_ylabel("TPR", fontweight="bold")
+                            ax.set_ylabel("Sleep scored as sleep", fontweight="bold")
                         else:
                             ax.set_ylabel("")
 
                         if row == nrows - 1:
-                            ax.set_xlabel("FPR", fontweight="bold")
+                            ax.set_xlabel("Wake scored as sleep", fontweight="bold")
                         else:
                             ax.set_xlabel("")
 
@@ -516,6 +527,78 @@ class LiveCVPlotter:
             save_path = self.output_dir / f"{test_set}_model_roc_grid.png"
             fig.savefig(save_path, dpi=200, bbox_inches="tight")
             print(f"Saved per-test ROC grid to {save_path}")
+            plt.close(fig)
+
+    def auroc_heat_map(self, rocs: roca.ROCResultCollection):
+        """Create a heatmap of AUROC values."""
+        # Get unique test sets
+        test_sets = sorted(list(set(r.test_data_set for r in rocs.roc_list)))
+
+        for test_set in test_sets:
+            # Filter curves for this test set
+            test_set_curves = [
+                r for r in rocs.roc_list if r.test_data_set == test_set
+            ]
+            if not test_set_curves:
+                continue
+
+            # Create DataFrame for plotting
+            data = []
+            for r in test_set_curves:
+                data.append({
+                    "train_dataset": r.train_data_set,
+                    "legend_key": r.legend_key,
+                    "auroc": r.auroc
+                })
+            
+            df = pd.DataFrame(data)
+            
+            if df.empty:
+                continue
+
+            # Aggregate by averaging AUROC
+            pivot_df = df.pivot_table(
+                values="auroc", 
+                index="train_dataset", 
+                columns="legend_key", 
+                aggfunc="mean"
+            )
+
+            # Sort index/columns if needed (optional, but good for consistency)
+            pivot_df = pivot_df.sort_index(axis=0).sort_index(axis=1)
+
+            # Create plot
+            # Adjust figure size based on number of rows/cols
+            figsize_width = max(10, len(pivot_df.columns) * 1.5)
+            figsize_height = max(8, len(pivot_df.index) * 1.0)
+            
+            fig, ax = plt.subplots(figsize=(figsize_width, figsize_height))
+            
+            sns.heatmap(
+                pivot_df, 
+                annot=True, 
+                fmt=".3f", 
+                cmap="viridis", 
+                ax=ax, 
+                vmin=0.8, 
+                vmax=1.0,
+                cbar_kws={'label': 'AUROC'}
+            )
+            
+            ax.set_title(f"AUROC Heatmap - Test Set: {self.get_pretty_set_name(test_set)}")
+            ax.set_xlabel("Legend Key")
+            ax.set_ylabel("Train Data Set")
+            
+            # Rotate x-axis labels to 60 degrees
+            ax.tick_params(axis='x', rotation=75)
+            
+            plotting.make_plot_pretty(ax)
+            
+            plt.tight_layout()
+            
+            save_path = self.output_dir / f"{test_set}_auroc_heat_map.png"
+            fig.savefig(save_path, dpi=200, bbox_inches="tight")
+            print(f"Saved AUROC heatmap to {save_path}")
             plt.close(fig)
 
     def create_summary_figure_from_csv(self, csv_path: Path):
@@ -1040,7 +1123,6 @@ class LiveCVPlotter:
         easy_df_subset = pd.DataFrame(
             {
                 "subject_id": easy_df["subject_id"],
-                "train_dataset": easy_df["train_dataset"],
                 "test_dataset": easy_df["test_dataset"],
                 "easy_wakes": easy_df["auroc"],
             }
@@ -1048,11 +1130,12 @@ class LiveCVPlotter:
         cvr_plus = pd.merge(
             cv_auc,
             easy_df_subset,
-            on=["subject_id", "train_dataset", "test_dataset"],
+            on=["subject_id", "test_dataset"],
             suffixes=("_cv", "_etc"),
             how="left",
         )
-        cvr_diag = cvr_plus[(cvr_plus["train_dataset"] == cvr_plus["test_dataset"])]
+        cvr_diag = cvr_plus[(cvr_plus["train_dataset"] == cvr_plus["test_dataset"]) |
+                            (cvr_plus["test_dataset"] == "DREAMT")]
 
         # datasets of interest and mapping -> colors/markers/pretty names
         # sets = ["walch_et_al", "hf_cleaned", "dreamt"]
@@ -1115,7 +1198,7 @@ class LiveCVPlotter:
             p_value = lr.pvalue
 
         # --- Embedded horizontal boxen (boxen ~ catplot boxen style) on bottom axis ---
-        order = sets[:-1][::-1]
+        order = sets[::-1]
         cvr_diag["test_dataset"] = pd.Categorical(
             cvr_diag["test_dataset"], categories=order, ordered=True
         )
@@ -1135,8 +1218,7 @@ class LiveCVPlotter:
 
         # Replace categorical tick labels with pretty names and remove spines for a cleaner look
         # ax_box.set_yticklabels([pretty[k] for k in order])
-        easy_wake_threshold = 1 - easy_df["val_threshold"]
-        x_label = "ETC wake"
+        x_label = "ETC AUROC"
         ax_box.set_xlabel(x_label)
         ax_box.set_ylabel("")
         plotting.make_plot_pretty(ax_box, fontsize_labels=14, fontsize_ticks=12)
@@ -1633,6 +1715,12 @@ def parse_args():
         action="store_true",
         help="Only generate ROC grid with legend key on rows, test set on columns.",
     )
+    parser.add_argument(
+        "--no-grid",
+        "-ng",
+        action="store_true",
+        help="Do not generate ROC grid plots. If specified with --grid-only, exits after loading data.",
+    )
 
     return parser.parse_args()
 
@@ -1687,8 +1775,10 @@ def main():
                 df=df_filt,
                 easy_df=easy_df,
             )
-    plotter.plot_roc_grid(roc_concat, easy_roc)
-    plotter.per_test_roc_grid(roc_concat)
+    if not args.no_grid:
+        plotter.plot_roc_grid(roc_concat, easy_roc)
+        plotter.per_test_roc_grid(roc_concat, easy_roc)
+        plotter.auroc_heat_map(roc_concat)
     if args.grid_only:
         print('"Grid-only" mode specified with `--grid-only` or `-go`, exiting.')
         exit(0)
