@@ -74,39 +74,84 @@ def analyze_kernels(model_dir: str):
 
     print(f"Found {len(model_files)} model files in {model_dir}")
 
-    kernels = []
-    biases = []
+    kernels_ch0 = []
+    kernels_ch1 = []
+    biases_ch0 = []
+    biases_ch1 = []
 
     for mf in model_files:
         wd = extract_weights_from_keras(mf)
         if wd and "kernel" in wd:
             k = wd["kernel"]
-            # Shape expectation: (71, 1, 1) or (71, 1) or (71,) depending on conv type
-            # We want 1D array of size 71
-            k = k.flatten()
-            kernels.append(k)
-            biases.append(wd["bias"])
+            b = wd["bias"]
+            
+            # Squeeze out singleton dimensions (handling 4D shapes like 101,1,1,2)
+            if k.ndim > 3:
+                k = np.squeeze(k)
+                # If squeeze went too far (e.g. resulted in (71,)), verify against original intent if possible
+                # But for (71, 1, 1, 2) -> (71, 2) is desired.
+                # For (71, 1, 1, 1) -> (71,) is desired.
+                # Let's handle re-adding dims if needed for consistent logic below
+            
+            # Re-verify shape after squeeze
+            # Expected variants after squeeze: 
+            # (K, C_in, C_out) - standard 3D conv
+            # (K, C_out) - if C_in=1 was squeezed
+            # (K,) - if C_in=1 and C_out=1 were squeezed
+            
+            if k.ndim == 2:
+                # Could be (K, C_out) or (K, C_in) if C_out=1
+                # Usually (Time, OutputChannels)
+                if k.shape[1] == 2:
+                    # Dual channel
+                    kernels_ch0.append(k[:, 0].flatten())
+                    biases_ch0.append(b[0])
+                    kernels_ch1.append(k[:, 1].flatten())
+                    biases_ch1.append(b[1])
+                elif k.shape[1] == 1:
+                    # Single channel (kept as 2D)
+                    kernels_ch0.append(k[:, 0].flatten())
+                    biases_ch0.append(b[0])
+                else:
+                    # Unsure, assume flat
+                    kernels_ch0.append(k.flatten())
+                    biases_ch0.append(b[0] if isinstance(b, (list, np.ndarray)) else b)
 
-    if not kernels:
+            elif k.ndim == 1:
+                # Single channel flat
+                kernels_ch0.append(k)
+                biases_ch0.append(b[0] if isinstance(b, (list, np.ndarray)) else b)
+                
+            elif k.ndim == 3:
+                # (K, C_in, C_out)
+                if k.shape[2] == 2:
+                    kernels_ch0.append(k[:, 0, 0].flatten())
+                    biases_ch0.append(b[0])
+                    kernels_ch1.append(k[:, 0, 1].flatten())
+                    biases_ch1.append(b[1])
+                elif k.shape[2] == 1:
+                    kernels_ch0.append(k[:, 0, 0].flatten())
+                    biases_ch0.append(b[0])
+            else:
+                print(f"Unexpected kernel shape {k.shape} in {mf.name}")
+
+    if not kernels_ch0:
         print("No kernels extracted.")
         return
 
-    kernels = np.array(kernels) # Shape (N_models, 71)
-    biases = np.array(biases)
+    # Convert to arrays
+    kernels_ch0 = np.array(kernels_ch0)
+    kernels_ch1 = np.array(kernels_ch1) if kernels_ch1 else np.zeros((0, kernels_ch0.shape[1]))
     
-    n_models, n_points = kernels.shape
-    print(f"Collected kernels shape: {kernels.shape}")
+    n_models, n_points = kernels_ch0.shape
+    print(f"Collected Ch0 kernels shape: {kernels_ch0.shape}")
+    print(f"Collected Ch1 kernels shape: {kernels_ch1.shape}")
 
     # --- Generate Fixed Kernel for Comparison ---
-    # Using the user provided logic
     _, fixed_k = generate_fixed_kernel(n_points)
     
-    # Generate time axis for plotting (aligned with kernel points)
-    # The user's snippet uses linspace(-3*sigma, 3*sigma, n_points) where sigma = n_points/6
-    # effectively linspace(-n_points/2, n_points/2, n_points)
     sigma = n_points / 6
     t = np.linspace(-3 * sigma, 3 * sigma, n_points)
-    
     fixed_label = "Fixed (Target)"
 
 
@@ -116,19 +161,19 @@ def analyze_kernels(model_dir: str):
 
     # 1. Spaghetti Plot (Time Domain)
     ax1 = fig.add_subplot(gs[0, 0])
-    # Plot individual trained kernels
-    # Subsample if too many lines
-    n_plot = min(len(kernels), 100)
-    for i in range(n_plot):
-        ax1.plot(t, kernels[i], color='blue', alpha=0.1, linewidth=1)
     
-    mean_kernel = np.mean(kernels, axis=0)
-    # Plot Mean Kernel
-    ax1.plot(t, mean_kernel, color='black', linewidth=2, linestyle='-', label='Mean Trained')
+    # Plot Mean Kernels
+    mean_ch0 = np.mean(kernels_ch0, axis=0)
+    ax1.plot(t, mean_ch0, color='blue', linewidth=2, linestyle='-', label='Mean Ch0')
+    
+    if len(kernels_ch1) > 0:
+        mean_ch1 = np.mean(kernels_ch1, axis=0)
+        ax1.plot(t, mean_ch1, color='orange', linewidth=2, linestyle='-', label='Mean Ch1')
+        
     # Plot Fixed Kernel
     ax1.plot(t, fixed_k, color='red', linewidth=2, linestyle='--', label=fixed_label)
     
-    ax1.set_title("Kernel Weights (Time Domain)")
+    ax1.set_title("Mean Kernel Weights (Time Domain)")
     ax1.set_xlabel("Time/Index (centered)")
     ax1.set_ylabel("Weight Magnitude")
     ax1.legend()
@@ -137,16 +182,19 @@ def analyze_kernels(model_dir: str):
     # 2. Index-wise Statistics (Variance/Chaos Check)
     ax2 = fig.add_subplot(gs[0, 1])
     
-    # Mean +/- Std
-    std_kernel = np.std(kernels, axis=0)
-    ax2.plot(t, mean_kernel, color='black', label='Mean')
-    ax2.fill_between(t, mean_kernel - std_kernel, mean_kernel + std_kernel, color='gray', alpha=0.3, label='Mean +/- 1 Std')
+    # Ch0 Statistics
+    std_ch0 = np.std(kernels_ch0, axis=0)
+    ax2.plot(t, mean_ch0, color='blue', label='Mean Ch0')
+    ax2.fill_between(t, mean_ch0 - std_ch0, mean_ch0 + std_ch0, color='blue', alpha=0.1, label='Ch0 +/- 1 Std')
     
-    # Plot Fixed Kernel for reference
-    ax2.plot(t, fixed_k, color='red', linestyle='--', label='Fixed Reference')
-    
-    # Plot a single random trained kernel to contrast with the mean
-    ax2.plot(t, kernels[0], color='blue', alpha=0.5, linestyle=':', label='Single Trained Sample')
+    # Ch1 Statistics
+    if len(kernels_ch1) > 0:
+        std_ch1 = np.std(kernels_ch1, axis=0)
+        ax2.plot(t, mean_ch1, color='orange', label='Mean Ch1')
+        ax2.fill_between(t, mean_ch1 - std_ch1, mean_ch1 + std_ch1, color='orange', alpha=0.1, label='Ch1 +/- 1 Std')
+
+    # Fixed Ref
+    ax2.plot(t, fixed_k, color='red', linestyle='--', alpha=0.5, label='Fixed')
     
     ax2.set_title("Kernel Statistics (Index-wise)")
     ax2.set_xlabel("Time/Index (centered)")
@@ -154,20 +202,23 @@ def analyze_kernels(model_dir: str):
     ax2.grid(True, alpha=0.3)
 
     # 3. Frequency Domain (FFT) Analysis
-    # Analyze if the "chaos" is high-frequency noise
     ax3 = fig.add_subplot(gs[0, 2])
     
-    # FFT of fixed kernel
-    fft_fixed = np.abs(np.fft.rfft(fixed_k))
     freqs = np.fft.rfftfreq(n_points)
     
-    # FFT of trained kernels (average magnitude spectrum)
-    fft_trained_mags = []
-    for k in kernels:
-        fft_trained_mags.append(np.abs(np.fft.rfft(k)))
-    mean_fft_trained = np.mean(fft_trained_mags, axis=0)
+    # Ch0 FFT
+    fft_mags_ch0 = [np.abs(np.fft.rfft(k)) for k in kernels_ch0]
+    mean_fft_ch0 = np.mean(fft_mags_ch0, axis=0)
+    ax3.plot(freqs, mean_fft_ch0, color='blue', label='Mean FFT Ch0')
     
-    ax3.plot(freqs, mean_fft_trained, color='blue', label='Mean Trained FFT')
+    # Ch1 FFT
+    if len(kernels_ch1) > 0:
+        fft_mags_ch1 = [np.abs(np.fft.rfft(k)) for k in kernels_ch1]
+        mean_fft_ch1 = np.mean(fft_mags_ch1, axis=0)
+        ax3.plot(freqs, mean_fft_ch1, color='orange', label='Mean FFT Ch1')
+
+    # Fixed FFT
+    fft_fixed = np.abs(np.fft.rfft(fixed_k))
     ax3.plot(freqs, fft_fixed, color='red', linestyle='--', label='Fixed FFT')
     
     ax3.set_title("Frequency Domain (smoothness check)")
@@ -180,25 +231,25 @@ def analyze_kernels(model_dir: str):
     # 4. Global Histogram (Distribution)
     ax4 = fig.add_subplot(gs[1, :])
     
-    flat_kernels = kernels.flatten()
-    # Histogram of trained
-    ax4.hist(flat_kernels, bins=100, density=True, alpha=0.6, color='blue', label='Trained Weights Dist')
+    flat_ch0 = kernels_ch0.flatten()
+    ax4.hist(flat_ch0, bins=100, density=True, alpha=0.5, color='blue', label='Ch0 Weights')
     
-    # Histogram of fixed (discrete points)
-    # ax4.hist(fixed_k, bins=20, density=True, alpha=0.6, color='red', label='Fixed Weights Dist')
+    if len(kernels_ch1) > 0:
+        flat_ch1 = kernels_ch1.flatten()
+        ax4.hist(flat_ch1, bins=100, density=True, alpha=0.5, color='orange', label='Ch1 Weights')
     
-    # Fit Normal to Trained
-    mu, sigma = stats.norm.fit(flat_kernels)
-    x = np.linspace(flat_kernels.min(), flat_kernels.max(), 1000)
-    pdf = stats.norm.pdf(x, mu, sigma)
-    ax4.plot(x, pdf, 'k-', linewidth=2, label=f'Fit Normal ($\\mu$={mu:.2f}, $\\sigma$={sigma:.2f})')
+    # Fit Normal to Ch0 (for reference)
+    mu, sigma_dist = stats.norm.fit(flat_ch0)
+    x_dist = np.linspace(flat_ch0.min(), flat_ch0.max(), 1000)
+    pdf = stats.norm.pdf(x_dist, mu, sigma_dist)
+    ax4.plot(x_dist, pdf, 'b-', linewidth=2, label=f'Ch0 Fit ($\\mu$={mu:.2f}, $\\sigma$={sigma_dist:.2f})')
 
     ax4.set_title("Global Weight Distribution")
     ax4.legend()
     ax4.grid(True, alpha=0.3)
 
     plt.tight_layout()
-    save_path = model_path / "deep_kernel_analysis.png"
+    save_path = model_path / "deep_kernel_analysis_dual.png"
     plt.savefig(save_path, dpi=150)
     print(f"\nAnalysis plot saved to: {save_path}")
     
@@ -206,17 +257,18 @@ def analyze_kernels(model_dir: str):
     print("\n--- Deep Analysis Report ---")
     print(f"Total Models: {n_models}")
     print(f"Kernel Size: {n_points}")
-    print(f"Global Mean: {np.mean(flat_kernels):.4f}")
-    print(f"Global Std: {np.std(flat_kernels):.4f}")
+    print(f"Ch0 Global Mean: {np.mean(flat_ch0):.4f}, Std: {np.std(flat_ch0):.4f}")
+    if len(kernels_ch1) > 0:
+        print(f"Ch1 Global Mean: {np.mean(flat_ch1):.4f}, Std: {np.std(flat_ch1):.4f}")
     
-    # Smoothness metric: Average change between adjacent weights
-    # Smooth kernels have low diffs. Chaotic ones have high diffs.
-    diffs_trained = np.abs(np.diff(kernels, axis=1)).mean()
+    diffs_ch0 = np.abs(np.diff(kernels_ch0, axis=1)).mean()
     diffs_fixed = np.abs(np.diff(fixed_k)).mean()
     print(f"Smoothness Metric (Mean Abs Diff):")
-    print(f"  Trained: {diffs_trained:.4f}")
-    print(f"  Fixed:   {diffs_fixed:.4f}")
-    print(f"  Ratio (Trained/Fixed): {diffs_trained/diffs_fixed:.2f} (Higher = More Chaotic)")
+    print(f"  Ch0: {diffs_ch0:.4f}")
+    if len(kernels_ch1) > 0:
+        diffs_ch1 = np.abs(np.diff(kernels_ch1, axis=1)).mean()
+        print(f"  Ch1: {diffs_ch1:.4f}")
+    print(f"  Fixed: {diffs_fixed:.4f}")
 
 
 if __name__ == "__main__":
