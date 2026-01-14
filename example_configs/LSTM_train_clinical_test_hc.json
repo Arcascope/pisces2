@@ -19,7 +19,6 @@
   },
   "cv_config": {
     "run_extn": "LSTM-tr-clinical",
-    "early_stopping_patience": 100,
     "training_sets": [
       "hf_cleaned"
     ],
@@ -33,7 +32,7 @@
     ],
     "cv_type": "LOO",
     "leave_k_out": null,
-    "mc_iterations": 1
+    "mc_iterations": 3
   },
   "training_config": {
     "run_seed": 123,
