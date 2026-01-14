@@ -432,6 +432,92 @@ class LiveCVPlotter:
         print(f"Saved ROC grid to {save_path}")
         plt.close(fig)
 
+    def per_test_roc_grid(self, roc_curves: roca.ROCResultCollection):
+        """Create a separate ROC grid for each test set."""
+        # Get unique test sets
+        test_sets = sorted(list(set(r.test_data_set for r in roc_curves.roc_list)))
+
+        for test_set in test_sets:
+            # Filter curves for this test set
+            test_set_curves = [
+                r for r in roc_curves.roc_list if r.test_data_set == test_set
+            ]
+            if not test_set_curves:
+                continue
+
+            # Get unique keys and sort them
+            legend_keys = sorted(list(set(r.legend_key for r in test_set_curves)))
+
+            n_keys = len(legend_keys)
+            if n_keys == 0:
+                continue
+
+            ncols = (n_keys + 1) // 2
+            nrows = 2
+
+            fig, axes = plt.subplots(
+                nrows=nrows,
+                ncols=ncols,
+                figsize=(5 * ncols, 5 * nrows),
+                sharex=True,
+                sharey=True,
+                squeeze=False,
+            )
+
+            # Main title for the whole figure
+            fig.suptitle(
+                f"ROC Grid for Test Set: {self.get_pretty_set_name(test_set)}",
+                fontsize=16,
+                fontweight="bold",
+            )
+
+            for col in range(ncols):
+                for row in range(nrows):
+                    idx = 2 * col + row
+                    ax = axes[row, col]
+
+                    if idx < n_keys:
+                        l_key = legend_keys[idx]
+
+                        # Filter curves for this cell
+                        cell_curves = [
+                            r for r in test_set_curves if r.legend_key == l_key
+                        ]
+
+                        if cell_curves:
+                            cell_collection = roca.ROCResultCollection(
+                                roc_list=cell_curves
+                            )
+                            self.plot_roc_curves(cell_collection, ax=ax)
+                        else:
+                            ax.text(0.5, 0.5, "No Data", ha="center", va="center")
+
+                        # Set title
+                        ax.set_title(l_key, fontweight="bold")
+
+                        # Labels
+                        if col == 0:
+                            ax.set_ylabel("TPR", fontweight="bold")
+                        else:
+                            ax.set_ylabel("")
+
+                        if row == nrows - 1:
+                            ax.set_xlabel("FPR", fontweight="bold")
+                        else:
+                            ax.set_xlabel("")
+
+                    else:
+                        ax.axis("off")
+
+            plt.tight_layout()
+            # Adjust layout to make room for suptitle
+            plt.subplots_adjust(top=0.9)
+
+            save_path = self.output_dir / f"{test_set}_model_roc_grid.png"
+            fig.savefig(save_path, dpi=200, bbox_inches="tight")
+            print(f"Saved per-test ROC grid to {save_path}")
+            plt.close(fig)
+
     def create_summary_figure_from_csv(self, csv_path: Path):
         if not csv_path.exists():
             return
@@ -1602,6 +1688,7 @@ def main():
                 easy_df=easy_df,
             )
     plotter.plot_roc_grid(roc_concat, easy_roc)
+    plotter.per_test_roc_grid(roc_concat)
     if args.grid_only:
         print('"Grid-only" mode specified with `--grid-only` or `-go`, exiting.')
         exit(0)
