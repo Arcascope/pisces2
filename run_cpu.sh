@@ -1,16 +1,23 @@
 #!/bin/zsh
 
 # 1. Easy to Classify Wake. Used as a baseline model.
-#    Only 2 here; this model is not trained so we just get evaluations.
-#    But this provides CSV rows with train set = test set, for comparison later.
+#    This provides CSV rows with train set = test set, for comparison later.
+#    It also provides AUROC baselines
 python run_config.py -j example_configs/EasyToClassify_healthy.json
 python run_config.py -j example_configs/EasyToClassify_clinical.json
 python run_config.py -j example_configs/EasyToClassify_dreamt.json
 
-# # 2. Logistic Regression.
-python run_config.py -j example_configs/LogReg_train_healthy_test_hc.json
-python run_config.py -j example_configs/LogReg_train_clinical_test_hc.json
-
-# # 3. Decision Tree/Random forest
+# 2. Decision Tree/Random forest
 python run_config.py -j example_configs/RandomForest_healthy.json
 python run_config.py -j example_configs/RandomForest_clinical.json
+python run_config.py -j example_configs/RandomForest_freq_sum_healthy.json
+python run_config.py -j example_configs/RandomForest_freq_sum_clinical.json
+python run_config.py -j example_configs/RandomForest_hr_freq_sum_healthy.json
+python run_config.py -j example_configs/RandomForest_hr_freq_sum_clinical.json
+
+# 3. Logistic Regression.
+python run_config.py -j example_configs/LogReg_train_healthy_test_hc.json
+python run_config.py -j example_configs/LogReg_train_clinical_test_hc.json
+python run_config.py -j example_configs/LogReg_HR_train_healthy_test_hc.json
+python run_config.py -j example_configs/LogReg_HR_train_clinical_test_hc.json
+

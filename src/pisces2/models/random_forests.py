@@ -148,7 +148,7 @@ class RandomForest(CVModel):
         # (batch, (time - window + 1), features, window)
         x_rolling = np.lib.stride_tricks.sliding_window_view(
             x=x_pad, window_shape=self.config.window, axis=1
-        )
+        )[:, :: self.config.x_length // self.config.y_length]
         x_b = x_rolling.shape[0]
         x_t = x_rolling.shape[1]
         x_2d = x_rolling.reshape(x_b * x_t, -1)
