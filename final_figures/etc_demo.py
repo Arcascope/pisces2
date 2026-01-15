@@ -130,7 +130,7 @@ plt.close()
 # Load images
 img1 = Image.open(FILE_DIR / "wake_prepended_90_min.png")
 img2 = Image.open(FILE_DIR / "roc_auc_vs_wake_prepended.png")
-img3 = Image.open(FILE_DIR / "live_figures" / "auroc_etc.png")
+img3 = Image.open(FILE_DIR / "auroc_etc.png")
 
 # Resize images to the same height
 height = max(img1.height, img2.height)
@@ -139,13 +139,14 @@ img2 = img2.resize((int(img2.width * height / img2.height), height), Image.LANCZ
 
 # Add 50 pixels of padding on all sides
 pad = 150
-new_width = img1.width + img2.width + 3 * pad
-new_height = height + 2 * pad
+new_width = max(img1.width + img2.width + 3 * pad, img3.width + 2 * pad)
+new_height = height + img3.height + 3 * pad
 combined = Image.new("RGB", (new_width, new_height), (255, 255, 255))
 
 # Paste images
 combined.paste(img1, (pad, pad))
 combined.paste(img2, (img1.width + 2 * pad, pad))
+combined.paste(img3, (pad, height + 2 * pad))
 
 draw = ImageDraw.Draw(combined)
 
@@ -179,6 +180,12 @@ draw.text((pad - wiggle_room, pad - wiggle_room), "A", font=font_large, fill=(0,
 draw.text(
     (img1.width + 2 * pad - wiggle_room, pad - wiggle_room),
     "B",
+    font=font_large,
+    fill=(0, 0, 0),
+)
+draw.text(
+    (pad - wiggle_room, height + 2 * pad - wiggle_room),
+    "C",
     font=font_large,
     fill=(0, 0, 0),
 )
