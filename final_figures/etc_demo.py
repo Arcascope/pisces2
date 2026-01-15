@@ -1,3 +1,4 @@
+from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 from sklearn.metrics import roc_auc_score
@@ -5,6 +6,8 @@ from scipy.ndimage import gaussian_filter1d
 import matplotlib
 from PIL import Image, ImageDraw, ImageFont
 import random
+
+FILE_DIR = Path(__file__).parent
 
 matplotlib.rcParams["font.family"] = "Arial"
 
@@ -103,7 +106,7 @@ for wake_len in wake_lengths:
         ax.set_xlim(left=0)
 
     plt.tight_layout()
-    plt.savefig(f"wake_prepended_{wake_len}_min.png", dpi=300)
+    plt.savefig(FILE_DIR / f"wake_prepended_{wake_len}_min.png", dpi=300)
     plt.close()
 
 
@@ -119,14 +122,15 @@ ax.spines["top"].set_visible(False)
 ax.spines["right"].set_visible(False)
 plt.tick_params(axis="both", labelsize=14)
 plt.tight_layout()
-plt.savefig("roc_auc_vs_wake_prepended.png", dpi=300)
+plt.savefig(FILE_DIR / "roc_auc_vs_wake_prepended.png", dpi=300)
 
 plt.close()
 
 
 # Load images
-img1 = Image.open("wake_prepended_90_min.png")
-img2 = Image.open("roc_auc_vs_wake_prepended.png")
+img1 = Image.open(FILE_DIR / "wake_prepended_90_min.png")
+img2 = Image.open(FILE_DIR / "roc_auc_vs_wake_prepended.png")
+img3 = Image.open(FILE_DIR / "live_figures" / "auroc_etc.png")
 
 # Resize images to the same height
 height = max(img1.height, img2.height)

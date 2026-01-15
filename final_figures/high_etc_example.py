@@ -24,8 +24,11 @@ MINUTES_PER_HOUR = 60
 
 
 def main():
+    ROOT_DIR = Path(__file__).parent.parent
     # 1. Load the cached data
-    data_path = "./feature_cache/frequency_sum/dreamt_subject_S003_features.npz"
+    data_path = (
+        ROOT_DIR / "feature_cache/frequency_sum/dreamt_subject_S003_features.npz"
+    )
     data = ModelIOBundle.from_npz(data_path)
     X = data.X
     y = data.y
@@ -35,7 +38,7 @@ def main():
     y_true = np.squeeze(y, axis=0)  # (T_y)
 
     # 2. Instantiate ETC classifier
-    config_path = "./example_configs/EasyToClassify_dreamt.json"
+    config_path = ROOT_DIR / "example_configs/EasyToClassify_dreamt.json"
     with open(config_path, "r") as f:
         config_dict = json.load(f)
 
@@ -58,7 +61,7 @@ def main():
     sleep_probs = probs[0, :, 1]
 
     # 4. Load results and get metrics for S003
-    results_path = "./results/ETC-wake/cv_results.csv"
+    results_path = ROOT_DIR / "results/ETC-wake/cv_results.csv"
     results_df = pd.read_csv(results_path)
     s003_row = results_df[results_df["subject_id"] == "S003"].iloc[0]
 
@@ -134,17 +137,15 @@ def main():
     ax1.set_xlim(time_x[0], time_x[-1])
     ax2.set_xlim(time_y[0], time_y[-1])
     ax2.grid(True, "major", "x")
+    ax2.set_xlabel("Time (hours)")
+    # Labeling
 
     plotting.make_plot_pretty(ax1)
     plotting.make_plot_pretty(ax2)
-
-    # Labeling
-    ax2.set_xlabel("Time (hours)")
-
     plt.tight_layout()
 
     # Save the output
-    output_dir = Path("./final_figures")
+    output_dir = ROOT_DIR / "final_figures"
     output_dir.mkdir(parents=True, exist_ok=True)
     save_path = output_dir / "high_etc_example.png"
     plt.savefig(save_path, dpi=300)

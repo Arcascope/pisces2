@@ -1423,7 +1423,7 @@ class LiveCVPlotter:
         p_text = f"p={p_value:.3g}" if not np.isnan(p_value) else "p=nan"
         fig.text(0.5, 0.5, p_text, ha="center", va="bottom", fontsize=12)
 
-        fig.savefig(self.fig_dir / "auroc_etc.png", dpi=300)
+        fig.savefig(self.output_dir / "auroc_etc.png", dpi=300)
 
     def _plot_spectrogram_and_predictions(
         self,
