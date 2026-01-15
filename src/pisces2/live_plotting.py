@@ -294,6 +294,7 @@ class LiveCVPlotter:
                         linewidth=1,
                         label="ETC Mean AUROC",
                     )
+                    ax.set_ylim(mean_etc - 0.07, mean_etc + 0.07)
 
             legend_keys = sorted(test_set_df["legend_key"].unique())
             train_sets = sorted(test_set_df["train_set"].unique())
@@ -358,7 +359,6 @@ class LiveCVPlotter:
             ax.set_title(
                 f"AUROC Confidence Intervals on Test Set: {self.get_pretty_set_name(test_set)}"
             )
-            ax.set_ylim(0.5, 1.05)
             ax.grid(axis="y", linestyle="--", alpha=0.7)
 
             handles, labels = ax.get_legend_handles_labels()
@@ -374,6 +374,7 @@ class LiveCVPlotter:
             ax.legend(by_label.values(), by_label.keys(), title="Train Set")
 
             fig.tight_layout()
+            plotting.make_plot_pretty(ax)
             save_path = self.fig_dir / f"auroc_ci_intervals_{test_set}.png"
             fig.savefig(save_path, dpi=200, bbox_inches="tight")
             print(f"Saved AUROC CI intervals plot to {save_path}")
@@ -692,7 +693,9 @@ class LiveCVPlotter:
             print(f"Saved per-test ROC grid to {save_path}")
             plt.close(fig)
 
-    def auroc_heat_map(self, rocs: roca.ROCResultCollection, vmid: float):
+    def auroc_heat_map(
+        self, rocs: roca.ROCResultCollection, etc_roc: roca.ROCResultCollection
+    ):
         """Create a heatmap of AUROC values."""
         # Get unique test sets
         test_sets = sorted(list(set(r.test_data_set for r in rocs.roc_list)))
@@ -702,6 +705,7 @@ class LiveCVPlotter:
             test_set_curves = [r for r in rocs.roc_list if r.test_data_set == test_set]
             if not test_set_curves:
                 continue
+            etc_from_test = [e for e in etc_roc.roc_list if e.test_data_set == test_set]
 
             # Create DataFrame for plotting
             data = []
@@ -740,16 +744,21 @@ class LiveCVPlotter:
             # adjust vmin and vmax so that vmid corresponds to 0.5
             ci_span = 1.1 * quick_ci95(df["auroc"])
             ci_mean = df["auroc"].mean()
+            vmid = (
+                ci_mean
+                if not etc_from_test
+                else np.mean([e.auroc for e in etc_from_test])
+            )
             auroc_min = ci_mean - ci_span
             auroc_max = ci_mean + ci_span
 
-            vspan = max(abs(auroc_max - vmid), abs(auroc_min - vmid))
+            vspan = max(abs(auroc_max - vmid), abs(auroc_min - vmid)) + 0.05
 
             sns.heatmap(
                 pivot_df,
                 annot=True,
                 fmt=".3f",
-                cmap="viridis",
+                cmap="RdYlGn",
                 ax=ax,
                 vmin=vmid - vspan,
                 vmax=vmid + vspan,
@@ -759,7 +768,7 @@ class LiveCVPlotter:
             ax.set_title(
                 f"AUROC Heatmap - Test Set: {self.get_pretty_set_name(test_set)}"
             )
-            ax.set_xlabel("Legend Key")
+            ax.set_xlabel("")
             ax.set_ylabel("Train Data Set")
 
             # Rotate x-axis labels to 60 degrees
@@ -1953,9 +1962,7 @@ def main():
     if not args.no_grid:
         plotter.plot_roc_grid(roc_concat, easy_roc)
         plotter.per_test_roc_grid(roc_concat, easy_roc)
-        plotter.auroc_heat_map(
-            roc_concat, vmid=np.mean([e.auroc for e in easy_roc.roc_list])
-        )
+        plotter.auroc_heat_map(roc_concat, easy_roc)
         plotter.plot_auroc_ci_intervals(roc_concat, easy_roc)
     if args.grid_only:
         print('"Grid-only" mode specified with `--grid-only` or `-go`, exiting.')
