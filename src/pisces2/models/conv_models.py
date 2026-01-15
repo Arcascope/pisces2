@@ -179,6 +179,7 @@ class ConvBlock(layers.Layer):
 @keras.saving.register_keras_serializable()
 class StackedNormedConvBlocks(layers.Layer):
     MAX_FILTERS = 512
+    MAX_DILATION = 8
 
     def __init__(
         self,
@@ -226,7 +227,7 @@ class StackedNormedConvBlocks(layers.Layer):
             dilation = int(dilation)
 
             # bound the dilation and filters to reasonable values
-            dilation = min(dilation, 8)
+            dilation = min(dilation, self.MAX_DILATION)
             filters = min(filters, self.MAX_FILTERS)
 
     def call(self, inputs, training=False):
@@ -528,58 +529,6 @@ class TwoPathSleepModel(keras.Model, CVModel):
                 MaskedMetrics.get_class_accuracy(0, class_name="wake"),
                 MaskedMetrics.get_class_accuracy(1, class_name="sleep"),
             ],
-        )
-
-    def train_with_early_stopping(
-        self,
-        train_x,
-        train_y,
-        checkpoint_path: str | Path,
-        verbose: int = 1,
-        epochs: int = 150,
-        batch_size: int = 32,
-        stopping_patience: int = 30,
-        lr_reduce_patience: int = 15,
-        fit_seed: int | None = None,
-        tflite_path: str | Path | None = None,
-    ):
-        monitor_metric = "loss"
-        metric_mode = "min"
-        callbacks = [
-            keras.callbacks.EarlyStopping(
-                monitor=monitor_metric,
-                patience=stopping_patience,
-                restore_best_weights=True,
-                verbose=0,
-                mode=metric_mode,
-            ),
-            keras.callbacks.ModelCheckpoint(
-                checkpoint_path,
-                monitor=monitor_metric,
-                save_best_only=True,
-                verbose=0,
-                mode=metric_mode,
-            ),
-            keras.callbacks.ReduceLROnPlateau(
-                monitor=monitor_metric,
-                factor=0.8,
-                patience=lr_reduce_patience,
-                min_lr=1e-6,
-                verbose=0,
-                mode=metric_mode,
-            ),
-        ]
-
-        history = self.train_with_callbacks(
-            train_x=train_x,
-            train_y=train_y,
-            initial_lr=0.001,
-            weight_decay=1e-5,
-            epochs=epochs,
-            batch_size=batch_size,
-            callbacks=callbacks,
-            train_verbose=verbose,
-            fit_seed=fit_seed,
         )
 
     def save_to_tflite(self, tflite_path: str | Path) -> None:

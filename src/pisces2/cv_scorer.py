@@ -4,7 +4,6 @@ This module provides a CSVLogger subclass that handles scoring each split
 of a cross-validation loop with comprehensive metrics tracking.
 """
 
-import csv
 import json
 from dataclasses import dataclass
 import keras
