@@ -145,15 +145,15 @@ def test_evaluate_single_subject():
         metrics = scorer.evaluate_single_subject(
             y_true=y_true,
             y_pred_proba=y_pred_proba,
-            train_threshold=0.5,
+            val_threshold=0.5,
             test_threshold=0.5,
         )
 
         # Check that all expected metrics are present
         assert "wake_accuracy" in metrics
-        assert "sleep_accuracy_train_threshold" in metrics
+        assert "sleep_accuracy_val_threshold" in metrics
         assert "sleep_accuracy_test_threshold" in metrics
-        assert "wake_accuracy_train_threshold" in metrics
+        assert "wake_accuracy_val_threshold" in metrics
         assert "wake_accuracy_test_threshold" in metrics
         assert "kappa" in metrics
 
@@ -213,7 +213,7 @@ def test_full_evaluation_pipeline():
         for result in results:
             assert "unique_key" in result
             assert "subject_id" in result
-            assert "train_threshold" in result
+            assert "val_threshold" in result
             assert "test_threshold" in result
             assert "wake_accuracy" in result
             assert "light_accuracy" in result

@@ -41,19 +41,37 @@ from pisces2.data_sets import DataSetObject
 # =============================================================================
 
 PISCES_DIR = Path(__file__).parent
-RESULTS_BASE_DIR = PISCES_DIR / "modular_cv_results"
+RESULTS_BASE_DIR = PISCES_DIR / "results"
 
-dataset_configs = [
-    ("walch_et_al", PISCES_DIR / "data" / "walch_et_al"),
-    ("hf_cleaned", PISCES_DIR / "data" / "hf_cleaned"),
-    ("dreamt", PISCES_DIR / "data" / "dreamt"),
-    ("hybrid_motion", PISCES_DIR / "data" / "hybrid_motion"),
-    ("chop", PISCES_DIR / "data" / "chop"),
-]
+
+def expected_data_dir(data_set_name: str) -> Path:
+    return PISCES_DIR / "data" / data_set_name
+
+DREAMT_NO_OSA = ["S015",
+"S016",
+"S020",
+"S027",
+"S036",
+"S049",
+"S050",
+"S052",
+"S063",
+"S065",
+"S069",
+"S070",
+"S079",
+"S080",
+"S087",
+"S088",
+"S092",
+"S094",
+"S095",
+"S098",]
 
 dataset_ignore_ids = {
+    "buzz_walch_et_al": ["7749105", "8258170", "5383425"],
     "walch_et_al": ["7749105", "8258170", "5383425"],
-    "dreamt": ["S098", "S092", "S088", "S079", "S070", "S069", "S052", "S049", "S046"],
+    "dreamt": list(set(DREAMT_NO_OSA + ["S098", "S092", "S088", "S079", "S070", "S069", "S052", "S049", "S046"])),
     "hf_cleaned": [
         "AWS001",
         "AWS002",
@@ -78,17 +96,18 @@ dataset_ignore_ids = {
 def load_datasets(dataset_names: List[str]) -> List[DataSetObject]:
     """Load and parse specified datasets."""
     datasets = []
-    for name, path in dataset_configs:
-        if name in dataset_names:
-            print(f"Loading dataset {name} from {path}")
-            all_sets = DataSetObject.find_data_sets(path)
-            dataset = all_sets.get(name)
-            if dataset:
-                dataset.parse_data()
-                print(f"  Loaded {len(dataset.ids)} subjects")
-                datasets.append(dataset)
-            else:
-                print(f"  WARNING: Dataset {name} not found at {path}")
+    data_set_paths = [(name, expected_data_dir(name)) for name in dataset_names]
+    for name, path in data_set_paths:
+        print(f"Loading dataset {name} from {path}")
+        all_sets = DataSetObject.find_data_sets(path)
+        dataset = all_sets.get(name)
+        if dataset:
+            dataset.parse_data()
+            print(f"  Loaded {len(dataset.ids)} subjects")
+            datasets.append(dataset)
+        else:
+            raise ValueError(f"  WARNING: Dataset {name} not found at {path}")
+
     return datasets
 
 
@@ -121,7 +140,7 @@ def run_from_json(json_dict: dict):
     assert (training_cfg_json := json_dict.get("training_config")) is not None
     num_classes = model_cfg_json["num_classes"]
     config_class = get_config_by_name(model_cfg_json.pop("name"))
-    
+
     # Set up configurations
     model_config = config_class(**model_cfg_json)
     cv_config = CrossValidationConfig(**cv_cfg_json)
@@ -140,18 +159,20 @@ def run_from_json(json_dict: dict):
 
     training_sets = cv_config.training_sets
     testing_sets = cv_config.testing_sets
+    validation_sets = cv_config.validation_sets
 
     print("=" * 80)
     print(f"STARTING CV EXPERIMENT - Run ID: {run_time_str}")
     print("=" * 80)
     print(f"Training datasets: {training_sets}")
+    print(f"Validation datasets: {validation_sets}")
     print(f"Testing datasets: {testing_sets}")
     print(f"Number of classes: {num_classes}")
     print()
 
     # Load datasets
     print("Loading datasets...")
-    all_dataset_names = list(set(training_sets + testing_sets))
+    all_dataset_names = list(set(training_sets + validation_sets + testing_sets))
     datasets = load_datasets(all_dataset_names)
 
     if not datasets:
@@ -172,7 +193,7 @@ def run_from_json(json_dict: dict):
         title_tag=json_dict.get("title_tag"),
         diagnosis_csv=json_dict.get("diagnosis_csv"),
         processing_type=processing_type,
-        processing_kwargs=processing_kwargs
+        processing_kwargs=processing_kwargs,
     )
 
     print(f"Output directory: {orchestrator.output_dir}")
@@ -197,8 +218,8 @@ def run_from_json(json_dict: dict):
         print("\nAggregate Performance:")
         print("-" * 40)
         metrics_to_show = [
-            "wake_accuracy_train_threshold",
-            "sleep_accuracy_train_threshold",
+            "wake_accuracy_val_threshold",
+            "sleep_accuracy_val_threshold",
             "wake_accuracy_test_threshold",
             "sleep_accuracy_test_threshold",
             "overall_accuracy",
@@ -242,6 +263,7 @@ def create_example_configs():
     examples_dir.mkdir(exist_ok=True)
 
     # Logistic Regression
+
 
 # =============================================================================
 # Main Entry Point
@@ -302,7 +324,7 @@ Examples:
     # If user provided diagnosis CSV on CLI, inject/override into JSON config
     if args.diagnosis_csv:
         json_dict["diagnosis_csv"] = Path(args.diagnosis_csv)
-    
+
     if args.title_tag:
         json_dict["title_tag"] = args.title_tag
 

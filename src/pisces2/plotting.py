@@ -10,7 +10,18 @@ import scipy
 from scipy.interpolate import interp1d
 from pisces2.scoring import ThresholdFinder, TST_ERROR_COL, TRUE_SLEEP_COL
 from pisces2.stats import quick_ci95
-from .constants import *
+from pisces2.constants import (
+    TIMESTAMP_COL,
+    X_COL,
+    Y_COL,
+    Z_COL,
+    DELTA_T_COL,
+    PSG_COL,
+    SLEEP_CLASS_LABEL,
+    WAKE_CLASS_LABEL,
+    PSG_DT,
+    SET_NAMES_PRETTY,
+)
 
 import matplotlib.pyplot as plt
 from cycler import cycler
@@ -30,7 +41,7 @@ sns.set_palette(SNS_PALETTE_NAME)
 plt.rcParams.update({"font.size": 20})
 
 
-def add_subplot_title(ax: plt.Axes, title: str, fontsize: int=30):
+def add_subplot_title(ax: plt.Axes, title: str, fontsize: int = 30):
     """
     Add a title to the subplot with a specific font size.
     """
@@ -228,10 +239,6 @@ def make_plot_pretty(ax, fontsize_labels=16, fontsize_ticks=14):
     # Remove grid if present
     ax.grid(False)
 
-    # Automatically reposition the legend to avoid overlapping with data
-    if ax.get_legend() is not None:
-        ax.legend(frameon=False, loc="best")
-
     return ax
 
 
@@ -251,6 +258,7 @@ HEALTHY_COLOR = CB_COLORS[0]
 CLINICAL_COLOR = CB_COLORS[1]
 HC_COLOR = CB_COLORS[2]
 DREAMT_COLOR = CB_COLORS[6]
+NOISE_COLOR = CB_COLORS[5]
 
 
 def set_colorblind_friendly_colors():
@@ -294,22 +302,28 @@ def make_boxen_colors(results_df: pd.DataFrame, hue_col) -> Dict[str, str]:
     return boxen_colors
 
 
+COLORED_SETS = [
+    "walch_et_al",
+    "hf_cleaned",
+    "dreamt",
+    "hybrid_motion",
+    "chop",
+    "buzz_walch_et_al",
+]
+
 DEFAULT_PALETTE = {
-    "Healthy": CB_COLORS[0],
-    "walch_et_al": CB_COLORS[0],
-    "Clinical": CB_COLORS[1],
-    "hf_cleaned": CB_COLORS[1],
-    "hf_raw": CB_COLORS[1],
-    "Healthy + Clinical": CB_COLORS[2],
-    "Clinical+Healthy": CB_COLORS[2],
-    "hf_cleaned+walch_et_al": CB_COLORS[2],
-    "DREAMT": CB_COLORS[6],
-    "dreamt": CB_COLORS[6],
-    "Hybrid": CB_COLORS[3],
-    "hybrid_motion": CB_COLORS[3],
-    "CHOP": CB_COLORS[4],
-    "chop": CB_COLORS[4],
+    "walch_et_al": HEALTHY_COLOR,
+    "hf_cleaned": CLINICAL_COLOR,
+    "hf_cleaned+walch_et_al": HC_COLOR,
+    "walch_et_al+hf_cleaned": HC_COLOR,
+    "hybrid_motion": NOISE_COLOR,
+    "chop": DREAMT_COLOR,
+    "dreamt": DREAMT_COLOR,
+    "buzz_walch_et_al": NOISE_COLOR,
 }
+
+# add pretty versions of the names, for parsing uniformly no matter how the name has been transformed
+DEFAULT_PALETTE |= {SET_NAMES_PRETTY[k]: DEFAULT_PALETTE[k] for k in DEFAULT_PALETTE}
 
 
 def roc_color_mapper(s: str):
@@ -323,9 +337,15 @@ def roc_color_mapper(s: str):
     return boxen_color_mapper(s)
 
 
+def roc_set_style_mapper(s: str) -> str:
+    return {"Healthy": ":", "DREAMT": "-."}.get(s, "-")
+
+
 def roc_style_mapper(s: str):
     if "Test: Healthy" in s:
         return ":"
+    elif "Test: DREAMT" in s:
+        return "-."
     else:
         return "-"
 
@@ -461,7 +481,7 @@ def plot_roc_curves(
                 color=dataset_color,
                 linewidth=3,
                 ls=legend_style_map(dataset),
-                label=f"{dataset} AUC CI: ({mean_auc-ci:3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
+                label=f"{dataset} AUC CI: ({mean_auc-ci:.3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
             )
             colors_used.append(dataset_color)
 

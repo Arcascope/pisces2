@@ -1,11 +1,8 @@
-from typing import List, Optional
 from pathlib import Path
+from typing import List
 import numpy as np
-
 import keras
 
-import pisces2.data_sets as pds
-from pisces2.model_io import ModelIOBundle
 
 class CVModel:
     """Protocol for cross-validation compatible models.
@@ -15,20 +12,37 @@ class CVModel:
     - Prepare input/output bundles with caching
     - Train with custom callbacks and metrics
     """
+    def __init__(self, config):
+        self.config = config
+    
+    def returns_logits(self) -> bool:
+        raise NotImplementedError("Models should determine this at the model level.")
 
     def train_with_callbacks(
         self,
         train_x: np.ndarray,
         train_y: np.ndarray,
+        val_x: np.ndarray | None,
+        val_y: np.ndarray | None,
         initial_lr: float,
         weight_decay: float,
         epochs: int,
         batch_size: int,
         callbacks: List[keras.callbacks.Callback],
+        checkpoint_path: Path | None = None,
         train_verbose: int = 1,
         fit_seed: int | None = None,
     ):
         raise NotImplementedError(
             "Models should define their own training loop that compiles appropriate metrics."
         )
+    
+    def infer(self, input_x: np.ndarray) -> np.ndarray:
+        # In case your model subclasses keras.Model, you can replace this method with:
+        # def infer(self, input_x: np.ndarray) -> np.ndarray:
+        #     return self.call(input_x, training=False)
 
+
+        raise NotImplementedError(
+            "Models should define their own method for turning inputs into outputs."
+        )

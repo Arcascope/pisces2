@@ -1,10 +1,28 @@
+import argparse
 from dataclasses import dataclass
+import os
 from pathlib import Path
 from typing import Callable, List
 
 import sklearn
 import numpy as np
+from pisces2.utils import StoreDictKeyPair
 import scipy
+
+
+def parse_arguments():
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "-a",
+        dest="tags",  # The name of the attribute in the returned Namespace
+        action=StoreDictKeyPair,
+        nargs=2,  # Tells argparse to expect exactly 2 arguments
+        metavar=("KEY", "VALUE"),
+        help="Add a tag and its value",
+    )
+
+    return parser.parse_args()
 
 
 @dataclass
@@ -83,3 +101,88 @@ class ROCResultCollection:
 
     def add(self, result: ROCResult):
         self.roc_list.append(result)
+
+    def __len__(self):
+        return len(self.roc_list)
+
+
+def load_roc(result_dirs: List[Path]) -> ROCResultCollection:
+    roc_list = []
+
+    for result_dir in result_dirs:
+        # Try to load ROC curves
+        roc_path = result_dir / "roc_curves.npz"
+        roc_collection: ROCResultCollection = None
+        if roc_path.exists():
+            try:
+                roc_collection = ROCResultCollection.from_npz(roc_path)
+                print(
+                    f"Loaded {len(roc_collection.roc_list)} ROC curves from {roc_path}"
+                )
+                roc_list.extend(roc_collection.roc_list)
+            except Exception as e:
+                print(f"Error loading ROC curves from {roc_path}: {e}")
+        else:
+            print(f"ROC curves not found: {roc_path}")
+    return ROCResultCollection(roc_list)
+
+
+def parse_args():
+    """Parse command-line arguments."""
+    parser = argparse.ArgumentParser(
+        description="Modify ROC result collections from cross-validation results"
+    )
+    parser.add_argument(
+        "-o",
+        "--output-dir",
+        type=Path,
+        required=False,
+        default=None,
+        help="Output directory for plots",
+    )
+    parser.add_argument(
+        "-d",
+        "--result-dirs",
+        type=Path,
+        action="append",
+        required=True,
+        help="Directory containing CV results (can be specified multiple times)",
+    )
+
+    parser.add_argument(
+        "--attr",
+        "-a",
+        dest="tags",  # The name of the attribute in the returned Namespace
+        action=StoreDictKeyPair,
+        nargs=2,  # Tells argparse to expect exactly 2 arguments
+        metavar=("KEY", "VALUE"),
+        help="Attribute of ROC to edit, by name. The next argument should be the new value.",
+    )
+
+    return parser.parse_args()
+
+
+def main():
+    """Main entry point for command-line execution."""
+    # CLI tool for editing ROC result collections saved in NPZ.
+    args = parse_args()
+
+    roc_coll = load_roc(args.result_dirs)
+
+    for a, v in args.tags.items():
+        for roc_res in roc_coll.roc_list:
+            if not hasattr(roc_res, a):
+                raise RuntimeError(f"Attribute {a} not found for ROC result class.")
+            setattr(roc_res, a, v)
+
+    if args.output_dir is None:
+        assert (
+            len(args.result_dirs) == 1
+        ), "If no output dir is provided, you must provide exactly one input dir with `-d` which will be re-used."
+        args.output_dir = args.result_dirs[0]
+    os.makedirs(args.output_dir, exist_ok=True)
+    roc_coll.to_npz(args.output_dir / "roc_curves.npz")
+
+
+if __name__ == "__main__":
+    main()

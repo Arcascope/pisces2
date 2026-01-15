@@ -5,6 +5,7 @@ the modular components from pisces2.models, pisces2.cv_scorer, and
 pisces2.cross_validation.
 """
 
+import json
 from pathlib import Path
 from datetime import datetime
 from typing import List, Callable, Dict, Optional
@@ -20,10 +21,11 @@ from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
 from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig, MetricSpec
 from pisces2.cross_validation import (
     leave_one_out_with_scorer,
-    leave_k_out_with_scorer,
+    # leave_k_out_with_scorer,
     lr_adjust_and_early_stopping_callbacks,
+    lr_scheduler_callback,
 )
-from pisces2.models import CVModel
+from pisces2.models import CVModel, get_model_factory_from_config
 from pisces2.model_io import ModelIOBundle
 from pisces2.data_sets import DataSetObject, psg_map, psg_to_sleep_wake
 from pisces2.masked_metrics import MaskedMetrics
@@ -53,7 +55,7 @@ class CVOrchestrator:
         title_tag: Optional[str] = None,
         diagnosis_csv: str | Path | None = None,
         processing_type: Optional[str] = None,
-        processing_kwargs: dict = {}
+        processing_kwargs: dict = {},
     ):
         """Initialize the orchestrator.
 
@@ -70,7 +72,7 @@ class CVOrchestrator:
         self.training_config = training_config
         self.data_sets = data_sets
         self.ignore_ids = ignore_ids or {}
-        self.processing_type = processing_type or constants.DEFAULT_FEATURES 
+        self.processing_type = processing_type or constants.DEFAULT_FEATURES
         self.processing_kwargs = processing_kwargs
 
         # Set up MaskedMetrics global configuration
@@ -92,7 +94,7 @@ class CVOrchestrator:
 
         # Initialize scorer
         self._setup_scorer()
-    
+
     @property
     def feature_cache_dir(self) -> Path | None:
         if self.cv_config.feature_cache_dir is None:
@@ -183,18 +185,19 @@ class CVOrchestrator:
         print(f"RUNNING {self.cv_config.cv_type} CROSS-VALIDATION")
         print("=" * 80 + "\n")
 
-        if self.cv_config.cv_type == "LOO":
-            results = self._run_loo(X, y, subject_ids, dataset_names)
-        elif self.cv_config.cv_type == "LKO":
-            results = self._run_lko(X, y, subject_ids, dataset_names)
-        elif self.cv_config.cv_type == "MC_LOO":
-            for mc_iter in range(self.cv_config.mc_iterations):
-                progress_str = f"{mc_iter + 1} / {self.cv_config.mc_iterations}"
-                print(f"\n=== MC_LOO Iteration {progress_str} ===\n")
-                results = self._run_loo(X, y, subject_ids, dataset_names,
-                                        mc_iter=mc_iter)
-        else:
-            raise ValueError(f"Unknown cv_type: {self.cv_config.cv_type}")
+        for mc_iter in range(self.cv_config.mc_iterations):
+            progress_str = f"{mc_iter + 1} / {self.cv_config.mc_iterations}"
+            print(f"\n=== MC_LOO Iteration {progress_str} ===\n")
+            if self.cv_config.cv_type == "LOO":
+                results = self._run_loo(
+                    X, y, subject_ids, dataset_names, mc_iter=mc_iter
+                )
+            elif self.cv_config.cv_type == "LKO":
+                results = self._run_lko(
+                    X, y, subject_ids, dataset_names, mc_iter=mc_iter
+                )
+            else:
+                raise ValueError(f"Unknown cv_type: {self.cv_config.cv_type}")
 
         # 5. Save configurations
         self._save_configs()
@@ -210,15 +213,20 @@ class CVOrchestrator:
 
         io_bundle: ModelIOBundle
 
-        loaded_sets = proc.load_data(self.data_sets,
-                                     cache_dir = self.feature_cache_dir,
-                                     steps_name=self.processing_type)
+        loaded_sets = proc.load_data(
+            self.data_sets,
+            cache_dir=self.feature_cache_dir,
+            steps_name=self.processing_type,
+        )
 
         io_bundle = proc.prepare_io(
             processing_type=self.processing_type,
             processing_kwargs=self.processing_kwargs,
             data_tuples=loaded_sets,
-            feature_cache_dir=self.feature_cache_dir)
+            feature_cache_dir=self.feature_cache_dir,
+            target_x_length=self.model_config.x_length,
+            target_y_length=self.model_config.y_length,
+        )
 
         # map y values to the appropriate ones for the CV config
         io_bundle.y = self._prepare_y(io_bundle.y, self.model_config.num_classes)
@@ -243,10 +251,12 @@ class CVOrchestrator:
         n_subjects = len(io_bundle.subject_ids)
 
         # Filter by dataset membership
-        if self.cv_config.training_sets or self.cv_config.testing_sets:
-            relevant_sets = set(
-                self.cv_config.training_sets + self.cv_config.testing_sets
-            )
+        relevant_sets = set(
+            self.cv_config.training_sets
+            + self.cv_config.testing_sets
+            + self.cv_config.validation_sets
+        )
+        if relevant_sets:
             # Use np.isin or create mask correctly
             set_mask = np.zeros(n_subjects, dtype=bool)
             for dataset_name in relevant_sets:
@@ -284,8 +294,7 @@ class CVOrchestrator:
             io_bundle.datasets[final_mask],
         )
 
-    def _run_loo(self, X, y, subject_ids, dataset_names,
-                 mc_iter: int = 0):
+    def _run_loo(self, X, y, subject_ids, dataset_names, mc_iter: int = 0):
         """Run leave-one-out cross-validation."""
         fit_seed = self.training_config.run_seed
         if fit_seed is not None and mc_iter is not None:
@@ -298,18 +307,21 @@ class CVOrchestrator:
             dataset_names=dataset_names,
             scorer=self.scorer,
             training_sets=self.cv_config.training_sets,
+            validation_sets=self.cv_config.validation_sets,
             testing_sets=self.cv_config.testing_sets,
             initial_lr=self.training_config.lr,
             weight_decay=self.training_config.weight_decay,
             epochs=self.training_config.epochs,
             batch_size=self.training_config.batch_size,
             callbacks_factory=self._get_callbacks,
+            checkpoint_path_factory=self._get_checkpoint_path,
             verbose=1,
             fit_seed=fit_seed,
         )
 
     def _run_lko(self, X, y, subject_ids, dataset_names):
         """Run leave-k-out cross-validation."""
+        raise NotImplementedError("LKO is not implemented at this time.")
         if self.cv_config.leave_k_out is None:
             raise ValueError("leave_k_out must be specified for LKO cross-validation")
 
@@ -331,20 +343,38 @@ class CVOrchestrator:
             random_seed=self.cv_config.run_seed,
         )
 
+    def _get_checkpoint_path(self, split_id: str) -> Path:
+        return self.training_artifacts / f"{split_id}_best_model.keras"
+
+    def _get_model_checkpoint_callback(
+        self, split_id: str
+    ) -> keras.callbacks.ModelCheckpoint:
+        return keras.callbacks.ModelCheckpoint(
+            self._get_checkpoint_path(split_id=split_id),
+            monitor="val_loss",
+            mode="min",
+            save_best_only=True,
+            verbose=0,
+        )
+
     def _get_callbacks(self, split_id: str) -> List[keras.callbacks.Callback]:
         """Get Keras callbacks for training."""
-        checkpoint_path = self.training_artifacts / f"{split_id}_best_model.keras"
-        return lr_adjust_and_early_stopping_callbacks(
-            checkpoint_path=checkpoint_path,
-            monitor_metric="loss",
-            metric_mode="min"
-        )
+        return lr_scheduler_callback()
 
     def _save_configs(self):
         """Save model and CV configs to JSON for reproducibility."""
         print("\nSaving configurations...")
         self.model_config.to_json(self.output_dir / "model_config.json")
         self.cv_config.to_json(self.output_dir / "cv_config.json")
+        with open(self.output_dir / "processing_config.json", "w") as f:
+            json.dump(
+                {
+                    "type": self.processing_type,
+                    "kwargs": self.processing_kwargs,
+                },
+                f,
+                indent=2,
+            )
         print(f"  Saved model_config.json")
         print(f"  Saved cv_config.json")
 

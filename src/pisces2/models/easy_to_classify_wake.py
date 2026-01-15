@@ -1,10 +1,73 @@
-
+from dataclasses import asdict, dataclass
+import json
+from pathlib import Path
 from typing import List
 import keras
 import numpy as np
 from keras import layers
 
+from pisces2 import constants
+from pisces2.configuration.model_configuration import ModelConfig
 from pisces2.models.cv_model import CVModel
+
+
+@dataclass
+class EasyToClassifyWakeConfig(ModelConfig):
+    """A simple model to classify easy-to-classify wake segments.
+
+    This model sums the input spectrogram along the frequency axis,
+    applies Gaussian smoothing, centers the signal by subtracting
+    a time-averaged version, and applies ReLU activation.
+
+    Attributes:
+        kernel_width: Width of the Gaussian kernel for smoothing
+        mean_cutoff_scalar: Scalar to multiply the time-averaged signal
+    """
+
+    num_classes: int = 2
+    kernel_width: int = 31
+    mean_cutoff_scalar: float = 1.0
+    x_length: int = constants.MAX_INPUT_LEN
+    y_length: int = constants.MAX_INPUT_LEN // 2
+    returns_logits: bool = True
+
+    def to_dict(self) -> dict:
+        """Convert to dictionary."""
+        return asdict(self)
+
+    def to_json(self, filepath: str | Path):
+        """Serialize to JSON file.
+
+        Args:
+            filepath: Path to save JSON file
+        """
+        filepath = Path(filepath)
+        with open(filepath, "w") as f:
+            json.dump(self.to_dict(), f, indent=2)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ModelConfig":
+        """Create ModelConfig from dictionary."""
+        return cls(**data)
+
+    @classmethod
+    def from_json(cls, filepath: str | Path) -> "ModelConfig":
+        """Deserialize from JSON file.
+
+        Args:
+            filepath: Path to JSON file
+
+        Returns:
+            ModelConfig instance
+        """
+        filepath = Path(filepath)
+        with open(filepath, "r") as f:
+            data = json.load(f)
+        return cls.from_dict(data)
+
+    def make_model(self):
+        return EasyToClassifyWakeClassifier(config=self)
+
 
 class EasyToClassifyWakeClassifier(keras.Model, CVModel):
     """For spectrogram inputs.
@@ -13,16 +76,29 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
 
     def __init__(
         self,
-        kernel_width: int = 5,
-        mean_cutoff_scalar=1.0,
-        num_classes: int = 2,
+        config: EasyToClassifyWakeConfig,
         **kwargs,
     ):
-        super(EasyToClassifyWakeClassifier, self).__init__(**kwargs)
-        self.kernel_width = kernel_width
+        super().__init__(**kwargs)
+        self.config = config
+        self.x_length = config.x_length
+        self.y_length = config.y_length
+        self.time_downsample_rate = config.x_length // config.y_length
+
+        if self.x_length != self.y_length * self.time_downsample_rate:
+            x_length = config.x_length
+            y_length = config.y_length
+            raise ValueError(
+                f"{type(self)} requires `x_length` ({x_length}) to be an integer multiple of `y_length` ({y_length}) but got x_length = {x_length / y_length:0.2f} y_length"
+            )
+
+        self.kernel_width = config.kernel_width
         self.smoother = self._generate_gaussian_kernel()
-        self.mean_cutoff_scalar = mean_cutoff_scalar
-        self.num_classes = num_classes
+        self.mean_cutoff_scalar = config.mean_cutoff_scalar
+        self.num_classes = config.num_classes
+
+    def returns_logits(self) -> bool:
+        return True
 
     def _generate_gaussian_kernel(self):
         """Compute the gaussian coefficients, then store in Conv1D weights.
@@ -56,22 +132,29 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         self,
         train_x: np.ndarray,
         train_y: np.ndarray,
+        val_x: np.ndarray | None,
+        val_y: np.ndarray | None,
         initial_lr: float,
         weight_decay: float,
         epochs: int,
         batch_size: int,
         callbacks: List[keras.callbacks.Callback],
+        checkpoint_path: Path | None = None,
         train_verbose: int = 1,
         fit_seed: int | None = None,
     ):
         pass
 
+    def infer(self, input_x: np.ndarray) -> np.ndarray:
+        return self.call(input_x)
+
     def call(self, inputs, training=False):
         smooth_freq_sum = self._smooth_frequency_sum(inputs)
         # reduce time resolution by factor of 2
-        n_pool = 2
+        n_pool = self.time_downsample_rate
         smooth_freq_sum = n_pool * keras.layers.AveragePooling1D(
-            pool_size=n_pool, strides=n_pool)(smooth_freq_sum)
+            pool_size=n_pool, strides=n_pool
+        )(smooth_freq_sum)
         smooth_freq_sum = keras.ops.squeeze(smooth_freq_sum, axis=-1)  # Shape: (B, T)
         smooth_freq_sum /= keras.ops.max(smooth_freq_sum) + 1e-6  # Normalize to [0, 1]
 
@@ -82,9 +165,11 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         else:
             # Distribute remainder equally among other classes
             other_class_proba = proba_remainder / (self.num_classes - 1)
-            other_classes = keras.ops.repeat(other_class_proba, repeats=self.num_classes - 1, axis=-1)
+            other_classes = keras.ops.repeat(
+                other_class_proba, repeats=self.num_classes - 1, axis=-1
+            )
             output = keras.ops.stack([smooth_freq_sum, other_classes], axis=-1)
-        
+
         # Return logits
         output = keras.ops.log((output / (1 - output + 1e-6)) + 1e-6)
         return output

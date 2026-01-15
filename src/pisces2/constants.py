@@ -7,6 +7,10 @@ SET_NAMES_PRETTY = {
     "dreamt": "DREAMT",
     "hybrid_motion": "Hybrid",
     "chop": "CHOP",
+    "buzz_walch_et_al": "Simulated Noise",
+    "hf_cleaned+walch_et_al": "Healthy+Clinical",
+    # "hf_cleaned+walch_et_al": "Clinical+Healthy",
+    "walch_et_al+hf_cleaned": "Clinical+Healthy"
 }
 
 DEFAULT_FEATURES = "frequency_sum,heart_rate"

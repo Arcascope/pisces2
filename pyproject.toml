@@ -34,6 +34,7 @@ dependencies = [
   "tqdm",
   "psutil",
   "senpy @ git+ssh://git@github.com/Arcascope/sensor_preprocessing_cpp.git@main#subdirectory=senpy",
+  "ydf",
 ]
 
 [project.urls]
