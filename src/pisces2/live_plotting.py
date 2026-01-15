@@ -228,13 +228,13 @@ class LiveCVPlotter:
         import matplotlib.patches as mpatches
 
         # Process main ROC curves, excluding ETC
-        all_curves =  roc_curves.roc_list
+        all_curves = roc_curves.roc_list
 
         etc_color = plotting.DREAMT_COLOR
         etc_alpha = 0.3
         dodge_width = 0.15
         sig_box_width = 0.2
-        
+
         curves_by_group = defaultdict(list)
         for curve in all_curves:
             group_key = (curve.test_data_set, curve.train_data_set, curve.legend_key)
@@ -260,64 +260,93 @@ class LiveCVPlotter:
             return
 
         df = pd.DataFrame(plot_data)
-        
-        unique_test_sets = sorted(df['test_set'].unique())
+
+        unique_test_sets = sorted(df["test_set"].unique())
 
         for test_set in unique_test_sets:
-            test_set_df = df[df['test_set'] == test_set].copy()
-            
+            test_set_df = df[df["test_set"] == test_set].copy()
+
             if test_set_df.empty:
                 continue
-                
+
             fig, ax = plt.subplots(figsize=(12, 8))
-            
+
             # ETC background region
             if etc_curves:
-                etc_aurocs = [c.auroc for c in etc_curves.roc_list if c.test_data_set == test_set]
+                etc_aurocs = [
+                    c.auroc for c in etc_curves.roc_list if c.test_data_set == test_set
+                ]
                 if etc_aurocs:
                     mean_etc = np.mean(etc_aurocs)
                     ci_etc = quick_ci95(etc_aurocs) if len(etc_aurocs) > 1 else 0
-                    ax.axhspan(mean_etc - ci_etc, mean_etc + ci_etc, color=etc_color, alpha=etc_alpha, zorder=0, label='ETC CI')
-                    ax.axhline(y=mean_etc, color='black', linestyle='--', linewidth=1, label='ETC Mean AUROC')
+                    ax.axhspan(
+                        mean_etc - ci_etc,
+                        mean_etc + ci_etc,
+                        color=etc_color,
+                        alpha=etc_alpha,
+                        zorder=0,
+                        label="ETC CI",
+                    )
+                    ax.axhline(
+                        y=mean_etc,
+                        color="black",
+                        linestyle="--",
+                        linewidth=1,
+                        label="ETC Mean AUROC",
+                    )
 
-            legend_keys = sorted(test_set_df['legend_key'].unique())
-            train_sets = sorted(test_set_df['train_set'].unique())
+            legend_keys = sorted(test_set_df["legend_key"].unique())
+            train_sets = sorted(test_set_df["train_set"].unique())
             n_train = len(train_sets)
-            
+
             # Highlighting disjoint intervals
             for i, legend_key in enumerate(legend_keys):
                 intervals_data = []
                 for train_set in train_sets:
-                    subset = test_set_df[(test_set_df['legend_key'] == legend_key) & (test_set_df['train_set'] == train_set)]
+                    subset = test_set_df[
+                        (test_set_df["legend_key"] == legend_key)
+                        & (test_set_df["train_set"] == train_set)
+                    ]
                     if not subset.empty:
                         row = subset.iloc[0]
-                        intervals_data.append((row['mean_auc'], row['ci']))
-                
+                        intervals_data.append((row["mean_auc"], row["ci"]))
+
                 if len(intervals_data) >= 2:
                     is_disjoint_found = False
                     for (m1, c1), (m2, c2) in combinations(intervals_data, 2):
                         interval1_max = m1 + c1
                         interval2_min = m2 - c2
-                        if not (interval1_max >= interval2_min and (m2 + c2) >= (m1 - c1)):
+                        if not (
+                            interval1_max >= interval2_min and (m2 + c2) >= (m1 - c1)
+                        ):
                             is_disjoint_found = True
                             break
                     if is_disjoint_found:
-                        ax.axvspan(i - sig_box_width, i + sig_box_width, color='gray', alpha=0.2, zorder=0)
+                        ax.axvspan(
+                            i - sig_box_width,
+                            i + sig_box_width,
+                            color="gray",
+                            alpha=0.2,
+                            zorder=0,
+                        )
 
             # Plotting the error bars
             for i, legend_key in enumerate(legend_keys):
                 for j, train_set in enumerate(train_sets):
-                    subset = test_set_df[(test_set_df['legend_key'] == legend_key) & (test_set_df['train_set'] == train_set)]
+                    subset = test_set_df[
+                        (test_set_df["legend_key"] == legend_key)
+                        & (test_set_df["train_set"] == train_set)
+                    ]
                     if not subset.empty:
                         row = subset.iloc[0]
                         x_pos = i + (j - (n_train - 1) / 2) * (dodge_width / n_train)
                         color = self.palette.get(train_set, "#333333")
-                        
+
                         ax.errorbar(
                             x=x_pos,
                             y=row["mean_auc"],
                             yerr=row["ci"],
-                            fmt='o',
+                            fmt="o",
                             color=color,
                             capsize=5,
                             label=train_set,
@@ -326,20 +355,24 @@ class LiveCVPlotter:
             ax.set_xticks(range(len(legend_keys)))
             ax.set_xticklabels(legend_keys, rotation=45, ha="right")
             ax.set_ylabel("Mean AUROC with 95% CI")
-            ax.set_title(f"AUROC Confidence Intervals on Test Set: {self.get_pretty_set_name(test_set)}")
+            ax.set_title(
+                f"AUROC Confidence Intervals on Test Set: {self.get_pretty_set_name(test_set)}"
+            )
             ax.set_ylim(0.5, 1.05)
             ax.grid(axis="y", linestyle="--", alpha=0.7)
 
             handles, labels = ax.get_legend_handles_labels()
             by_label = dict(zip(labels, handles))
-            
+
             # Manually add ETC CI to legend
             if etc_curves and etc_aurocs:
-                etc_patch = mpatches.Patch(color=etc_color, alpha=etc_alpha, label='ETC CI')
-                by_label['ETC CI'] = etc_patch
-            
+                etc_patch = mpatches.Patch(
+                    color=etc_color, alpha=etc_alpha, label="ETC CI"
+                )
+                by_label["ETC CI"] = etc_patch
+
             ax.legend(by_label.values(), by_label.keys(), title="Train Set")
-            
+
             fig.tight_layout()
             save_path = self.fig_dir / f"auroc_ci_intervals_{test_set}.png"
             fig.savefig(save_path, dpi=200, bbox_inches="tight")
@@ -540,7 +573,9 @@ class LiveCVPlotter:
 
                 # Set column titles (Test Sets) on the first row
                 if i == 0:
-                    ax.set_title(f"Test: {self.get_pretty_set_name(t_set)}", fontweight="bold")
+                    ax.set_title(
+                        f"Test: {self.get_pretty_set_name(t_set)}", fontweight="bold"
+                    )
 
                 # Set row labels (Legend Keys) on the first column
                 if j == 0:
@@ -657,39 +692,39 @@ class LiveCVPlotter:
             print(f"Saved per-test ROC grid to {save_path}")
             plt.close(fig)
 
-    def auroc_heat_map(self, rocs: roca.ROCResultCollection):
+    def auroc_heat_map(self, rocs: roca.ROCResultCollection, vmid: float):
         """Create a heatmap of AUROC values."""
         # Get unique test sets
         test_sets = sorted(list(set(r.test_data_set for r in rocs.roc_list)))
 
         for test_set in test_sets:
             # Filter curves for this test set
-            test_set_curves = [
-                r for r in rocs.roc_list if r.test_data_set == test_set
-            ]
+            test_set_curves = [r for r in rocs.roc_list if r.test_data_set == test_set]
             if not test_set_curves:
                 continue
 
             # Create DataFrame for plotting
             data = []
             for r in test_set_curves:
-                data.append({
-                    "train_dataset": r.train_data_set,
-                    "legend_key": r.legend_key,
-                    "auroc": r.auroc
-                })
-            
+                data.append(
+                    {
+                        "train_dataset": r.train_data_set,
+                        "legend_key": r.legend_key,
+                        "auroc": r.auroc,
+                    }
+                )
+
             df = pd.DataFrame(data)
-            
+
             if df.empty:
                 continue
 
             # Aggregate by averaging AUROC
             pivot_df = df.pivot_table(
-                values="auroc", 
-                index="train_dataset", 
-                columns="legend_key", 
-                aggfunc="mean"
+                values="auroc",
+                index="train_dataset",
+                columns="legend_key",
+                aggfunc="mean",
             )
 
             # Sort index/columns if needed (optional, but good for consistency)
@@ -699,31 +734,41 @@ class LiveCVPlotter:
             # Adjust figure size based on number of rows/cols
             figsize_width = max(10, len(pivot_df.columns) * 1.5)
             figsize_height = max(8, len(pivot_df.index) * 1.0)
-            
+
             fig, ax = plt.subplots(figsize=(figsize_width, figsize_height))
-            
+
+            # adjust vmin and vmax so that vmid corresponds to 0.5
+            ci_span = 1.1 * quick_ci95(df["auroc"])
+            ci_mean = df["auroc"].mean()
+            auroc_min = ci_mean - ci_span
+            auroc_max = ci_mean + ci_span
+
+            vspan = max(abs(auroc_max - vmid), abs(auroc_min - vmid))
+
             sns.heatmap(
-                pivot_df, 
-                annot=True, 
-                fmt=".3f", 
-                cmap="viridis", 
-                ax=ax, 
-                vmin=0.8, 
-                vmax=1.0,
-                cbar_kws={'label': 'AUROC'}
+                pivot_df,
+                annot=True,
+                fmt=".3f",
+                cmap="viridis",
+                ax=ax,
+                vmin=vmid - vspan,
+                vmax=vmid + vspan,
+                cbar_kws={"label": "AUROC"},
             )
-            
-            ax.set_title(f"AUROC Heatmap - Test Set: {self.get_pretty_set_name(test_set)}")
+
+            ax.set_title(
+                f"AUROC Heatmap - Test Set: {self.get_pretty_set_name(test_set)}"
+            )
             ax.set_xlabel("Legend Key")
             ax.set_ylabel("Train Data Set")
-            
+
             # Rotate x-axis labels to 60 degrees
-            ax.tick_params(axis='x', rotation=75)
-            
+            ax.tick_params(axis="x", rotation=75)
+
             plotting.make_plot_pretty(ax)
-            
+
             plt.tight_layout()
-            
+
             save_path = self.output_dir / f"{test_set}_auroc_heat_map.png"
             fig.savefig(save_path, dpi=200, bbox_inches="tight")
             print(f"Saved AUROC heatmap to {save_path}")
@@ -1262,8 +1307,10 @@ class LiveCVPlotter:
             suffixes=("_cv", "_etc"),
             how="left",
         )
-        cvr_diag = cvr_plus[(cvr_plus["train_dataset"] == cvr_plus["test_dataset"]) |
-                            (cvr_plus["test_dataset"] == "DREAMT")]
+        cvr_diag = cvr_plus[
+            (cvr_plus["train_dataset"] == cvr_plus["test_dataset"])
+            | (cvr_plus["test_dataset"] == "DREAMT")
+        ].copy()
 
         # datasets of interest and mapping -> colors/markers/pretty names
         # sets = ["walch_et_al", "hf_cleaned", "dreamt"]
@@ -1296,7 +1343,7 @@ class LiveCVPlotter:
             ax_reg.scatter(
                 sub[x_col],
                 sub[y_col],
-                # label=pretty[ds],
+                label=ds,
                 marker=marker_map[ds],
                 s=60,
                 c=[colors_map[ds]],
@@ -1906,7 +1953,9 @@ def main():
     if not args.no_grid:
         plotter.plot_roc_grid(roc_concat, easy_roc)
         plotter.per_test_roc_grid(roc_concat, easy_roc)
-        plotter.auroc_heat_map(roc_concat)
+        plotter.auroc_heat_map(
+            roc_concat, vmid=np.mean([e.auroc for e in easy_roc.roc_list])
+        )
         plotter.plot_auroc_ci_intervals(roc_concat, easy_roc)
     if args.grid_only:
         print('"Grid-only" mode specified with `--grid-only` or `-go`, exiting.')
