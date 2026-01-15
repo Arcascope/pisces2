@@ -1,5 +1,8 @@
 {
   "enable_plotting": true,
+  "processing_config": {
+    "type": "frequency_sum"
+  },
   "model_config": {
     "name": "2path",
     "num_classes": 2,
@@ -20,7 +23,11 @@
     ],
     "testing_sets": [
       "walch_et_al",
-      "hf_cleaned"
+      "hf_cleaned",
+      "dreamt"
+    ],
+    "validation_sets": [
+      "hf_healthy"
     ],
     "cv_type": "LOO",
     "leave_k_out": null,
@@ -28,7 +35,7 @@
   },
   "training_config": {
     "run_seed": 123,
-    "epochs": 50,
+    "epochs": 100,
     "batch_size": 16,
     "lr": 0.00445,
     "weight_decay": 0.003

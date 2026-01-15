@@ -1,25 +1,34 @@
 {
   "enable_plotting": true,
+  "processing_config": {
+    "type": "spectrogram",
+    "kwargs": {
+      "fmin": 0,
+      "fmax": 3.0,
+      "time_downsample_rate": 2
+    }
+  },
   "model_config": {
-    "name": "2path",
+    "name": "tpca",
     "num_classes": 2,
-    "base_dilation": 2,
-    "base_filters": 4,
-    "dilation_multiplier": 3,
-    "filters_multiplier": 3,
-    "l1reg": 3.02e-06,
-    "kernel_width": 31,
-    "n_main_layers": 3,
-    "n_dilated_layers": 3
+    "num_modes": 25,
+    "smoothing": 5.0,
+    "x_length": 1024,
+    "y_length": 1024
   },
   "cv_config": {
-    "run_extn": "2path-tr-clinical",
+    "run_extn": "KMLR-tr-hc",
+    "target_sleep_accuracy": 0.95,
     "training_sets": [
+      "walch_et_al",
       "hf_cleaned"
     ],
     "testing_sets": [
       "walch_et_al",
       "hf_cleaned"
+    ],
+    "validation_sets": [
+      "hf_healthy"
     ],
     "cv_type": "LOO",
     "leave_k_out": null,

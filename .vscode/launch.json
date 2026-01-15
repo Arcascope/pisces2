@@ -5,25 +5,26 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Combine ETC Experiments",
+            "name": "Log Reg: AUROC vs ETC",
             "type": "debugpy",
             "request": "launch",
             "program": "${workspaceFolder}/src/pisces2/live_plotting.py",
             "console": "integratedTerminal",
             "args": [
                 "--title-tag",
-                "Gaussian/ETC",
+                "Logistic Regression",
                 "-o",
-                "${workspaceFolder}/new_results/ETC/",
+                "${workspaceFolder}/results/LogReg/",
                 "-d",
-                "${workspaceFolder}/new_results/ETC-wake-healthy",
+                "${workspaceFolder}/results/LogReg-tr-healthy",
                 "-d",
-                "${workspaceFolder}/new_results/ETC-wake-hc",
+                "${workspaceFolder}/results/LogReg-tr-hc",
                 "-d",
-                "${workspaceFolder}/new_results/ETC-wake-clinical",
+                "${workspaceFolder}/results/LogReg-tr-clinical",
+                "-e",
+                "${workspaceFolder}/results/ETC-wake",
                 "--diagnosis-csv",
-                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv",
-                "-3"
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
         },
         {
@@ -36,34 +37,15 @@
                 "--title-tag",
                 "Logistic Regression",
                 "-o",
-                "${workspaceFolder}/new_results/LogReg/",
+                "${workspaceFolder}/results/LogReg/",
                 "-d",
-                "${workspaceFolder}/new_results/LogReg-tr-healthy",
+                "${workspaceFolder}/results/LogReg-tr-healthy",
                 "-d",
-                "${workspaceFolder}/new_results/LogReg-tr-hc",
+                "${workspaceFolder}/results/LogReg-tr-clinical",
                 "-d",
-                "${workspaceFolder}/new_results/LogReg-tr-clinical",
-                "--diagnosis-csv",
-                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
-            ]
-        },
-        {
-            "name": "Combine Two Path Experiments",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/src/pisces2/live_plotting.py",
-            "console": "integratedTerminal",
-            "args": [
-                "--title-tag",
-                "Two Path",
-                "-o",
-                "${workspaceFolder}/new_results/TwoPath/",
-                "-d",
-                "${workspaceFolder}/new_results/2path-tr-healthy",
-                "-d",
-                "${workspaceFolder}/new_results/2path-tr-hc",
-                "-d",
-                "${workspaceFolder}/new_results/2path-tr-clinical",
+                "${workspaceFolder}/results/LogReg-tr-hc",
+                "-e",
+                "${workspaceFolder}/results/ETC-wake",
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
@@ -78,13 +60,41 @@
                 "--title-tag",
                 "LSTM",
                 "-o",
-                "${workspaceFolder}/new_results/LSTM/",
+                "${workspaceFolder}/results/LSTM/",
                 "-d",
-                "${workspaceFolder}/new_results/LSTM-tr-healthy",
+                "${workspaceFolder}/results/LSTM-tr-healthy",
                 "-d",
-                "${workspaceFolder}/new_results/LSTM-tr-hc",
+                "${workspaceFolder}/results/LSTM-tr-hc",
                 "-d",
-                "${workspaceFolder}/new_results/LSTM-tr-clinical",
+                "${workspaceFolder}/results/LSTM-tr-clinical",
+                "-d",
+                "${workspaceFolder}/results/LSTM-tr-dreamt-test-all",
+                "-e",
+                "${workspaceFolder}/results/ETC-wake",
+                "--diagnosis-csv",
+                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv",
+            ]
+        },
+        {
+            "name": "Decision tree: Healthy",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/DecisionTree_healthy.json"
+            ]
+        },
+        {
+            "name": "Random Forest: Clinical",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/RandomForest_clinical.json",
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
@@ -99,7 +109,7 @@
                 "--json",
                 "${workspaceFolder}/example_configs/LogReg_healthy.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results/healthy_only/log_reg",
+                "${workspaceFolder}/results/healthy_only/log_reg",
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
@@ -114,7 +124,7 @@
                 "--json",
                 "${workspaceFolder}/example_configs/LogReg_train_healthy_test_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results",
+                "${workspaceFolder}/results",
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
@@ -129,7 +139,7 @@
                 "--json",
                 "${workspaceFolder}/example_configs/LogReg_train_hc_test_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results",
+                "${workspaceFolder}/results",
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
@@ -144,22 +154,22 @@
                 "--json",
                 "${workspaceFolder}/example_configs/LogReg_train_clinical_test_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results",
+                "${workspaceFolder}/results",
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
         },
         {
-            "name": "LSTM: Healthy",
+            "name": "LSTM: Train on DREAMT",
             "type": "debugpy",
             "request": "launch",
             "program": "${workspaceFolder}/run_config.py",
             "console": "integratedTerminal",
             "args": [
                 "--json",
-                "${workspaceFolder}/example_configs/LSTM_healthy.json",
+                "${workspaceFolder}/example_configs/LSTM_train_dreamt_test_all.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results",
+                "${workspaceFolder}/results",
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
@@ -174,7 +184,7 @@
                 "--json",
                 "${workspaceFolder}/example_configs/LSTM_train_healthy_test_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results",
+                "${workspaceFolder}/results",
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
@@ -189,7 +199,7 @@
                 "--json",
                 "${workspaceFolder}/example_configs/LSTM_train_hc_test_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results",
+                "${workspaceFolder}/results",
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
@@ -204,22 +214,7 @@
                 "--json",
                 "${workspaceFolder}/example_configs/LSTM_train_clinical_test_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results",
-                "--diagnosis-csv",
-                "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
-            ]
-        },
-        {
-            "name": "ETC wake: spectrogram",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/run_config.py",
-            "console": "integratedTerminal",
-            "args": [
-                "--json",
-                "${workspaceFolder}/example_configs/EasyToClassify_spectrogram.json",
-                "--output-dir",
-                "${workspaceFolder}/new_results",
+                "${workspaceFolder}/results",
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
@@ -234,7 +229,7 @@
                 "--json",
                 "${workspaceFolder}/example_configs/EasyToClassify_hc.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results",
+                "${workspaceFolder}/results",
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
@@ -249,7 +244,7 @@
                 "--json",
                 "${workspaceFolder}/example_configs/EasyToClassify_healthy.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results",
+                "${workspaceFolder}/results",
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
             ]
@@ -264,9 +259,35 @@
                 "--json",
                 "${workspaceFolder}/example_configs/EasyToClassify_clinical.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results",
+                "${workspaceFolder}/results",
                 "--diagnosis-csv",
                 "data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv"
+            ]
+        },
+        {
+            "name": "ETC wake: dreamt",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/EasyToClassify_dreamt.json",
+                "--output-dir",
+                "${workspaceFolder}/results",
+            ]
+        },
+        {
+            "name": "ETC wake: LOOX healthy/hybrid",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/EasyToClassify_hybrid_loox.json",
+                "--output-dir",
+                "${workspaceFolder}/results",
             ]
         },
         {
@@ -279,7 +300,20 @@
                 "--json",
                 "${workspaceFolder}/example_configs/LogReg_hybrid_loox.json",
                 "--output-dir",
-                "${workspaceFolder}/new_results",
+                "${workspaceFolder}/results",
+            ]
+        },
+        {
+            "name": "LSTM specgram LOOX healthy/hybrid",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/LSTM_spec_hybrid_loox.json",
+                "--output-dir",
+                "${workspaceFolder}/results",
             ]
         }
     ]

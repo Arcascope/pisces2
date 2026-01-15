@@ -1,5 +1,8 @@
 {
   "enable_plotting": true,
+  "processing_config": {
+    "type": "frequency_sum"
+  },
   "model_config": {
     "name": "2path",
     "num_classes": 2,
@@ -13,15 +16,21 @@
     "l1reg": 3.0e-05
   },
   "cv_config": {
+    "run_extn": "LogReg-tr-dreamt",
     "training_sets": [
-      "walch_et_al"
+      "dreamt"
     ],
     "testing_sets": [
-      "walch_et_al"
+      "walch_et_al",
+      "hf_cleaned",
+      "dreamt"
+    ],
+    "validation_sets": [
+      "hf_healthy"
     ],
     "cv_type": "LOO",
     "leave_k_out": null,
-    "mc_iterations": 1
+    "mc_iterations": 3
   },
   "training_config": {
     "run_seed": 123,
