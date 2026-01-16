@@ -8,17 +8,27 @@ You'll need Python 3.12 and our 3 data sets to fully reproduce our paper's resul
 3. HF clinical: **TODO**, unpack into `pisces2/data/hf_cleaned`
 
 ## Installation
-We recommend creating a python virtual environment (`python3 -m venv .venv` with your working dir at `pisces2/`, for example), or use a Docker container.
+We recommend creating a python virtual environment (`python3 -m venv .venv` with your working dir at `pisces2/`, for example), or use a Docker container. Note that TensorFlow has compatibility issues with NVidia Blackwell GPUs (50-series); if you have one of these GPUs, we recommend using Docker with an appropriate TensorFlow image from NVIDIA NGC (see below).
 
-(Tensorflow is not compatible with Blackwell-generation NVidia GPUs out of the box, but Google has published docker containers with Python 3.12.3 and Tensorflow 2.17: [https://catalog.ngc.nvidia.com/orgs/nvidia/containers/tensorflow?version=25.02-tf2-py3])
-
+### Virtual Environment
 If you are using a virtual env, activate it with `source .venv/bin/activate` (replacing `.venv/` with the location of your venv). If using Docker, you can proceed to install pisces into the system's python installation. Run this from `pisces2/` to install this package in the Python environment.
 ```shell
 pip install -e .
 ```
+If you're using a Mac with Apple Silicon, you may need to install `tensorflow-metal` TensorFlow separately after this step to use the GPU; see the [TensorFlow Mac installation instructions](https://developer.apple.com/metal/tensorflow-plugin/) for details.
+
+### Docker container (Linus/Windows)
+If you are using Docker, you can build a pisces2 container with the dependencies set up by running `./docker/build_docker.sh`. This will create a Docker image tagged `pisces2:latest`. Note that the base container is not compatible with mac GPUs, so we recommend using a virtual environment on Mac.
+
+You can then start and attach to the container with `./docker/local_run.sh`, which mounts the pisces2 directory into the container at `/home/ubuntu/workspace/` and starts a bash shell.
+
+### Google Cloud
+If you are using Google Cloud, you can use the `./build_gcp.sh` command line tool to create a Docker image on Google Container Registry with the pisces2 code and dependencies installed. You can then create a VM template with this image configured by running `./gcloud-scripts/make-pisces-vm-template.sh`. Finally, upload the data sets and JSON configurations to a Google Cloud Storage bucket using `./gcloud-scripts/gcloud_data_cp.sh`. This will attempt to upload to a bucket called `pisces-data` in your active project. Edit the script if you want to use a different bucket name.
+
+Once you start a VM instance from the template, you can SSH into it and run the experiments. The dependencies are isolated in a Docker image on the VM. From inside the VM, you can start the container using `/home/<user>/launch_docker.sh`, where `<user>` is your VM username. This will mount the `/home/<user>/workspace/` directory into the container at `/home/pisces/workspace/`.
 
 ## Run all experiments and make the figures
-If you're using Mac or Linux/Docker, use `./scripts/paper_run_all.sh`; on Windows, use `./scripts/paper_run_all.ps1` instead. Detailed Windows instructions are in `WINDOWS.md`. If you want to make sure all of the feature preprocessing and training outputs are fresh from data CSVs, then add the "clean" argument, like `./scripts/paper_run_all.sh clean`
+If you're using Mac or Linux/Docker, use `fresh_start.sh`.
 
 These scripts will execute `scripts/paper_run_all.py` on the JSON configurations found in `scripts/json-config/` which control training sets, testing sets, cross-validation method (Leave One Out (LOO) or Leave Three Out (L3O)), training outputs directory, and model hyperparameters.
 

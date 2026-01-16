@@ -62,7 +62,6 @@ WORKDIR /home/${USERNAME}/workspace
 
 # Copy run config into workspace
 COPY run_config.py .
-COPY .vscode /home/${USERNAME}/workspace/.vscode/
 
 # Set environment variables for better container behavior
 ENV NVIDIA_VISIBLE_DEVICES=all
@@ -75,4 +74,4 @@ CMD ["/bin/bash"]
 LABEL runtime.options.gpu="--gpus all"
 LABEL runtime.options.ipc="--ipc=host"
 LABEL runtime.options.security="--security-opt label=disable"
-LABEL runtime.example="docker run -it --gpus all --ipc=host --security-opt label=disable -v /path/to/data:/home/psices/workspace pisces2"
+LABEL runtime.example="docker run -it --gpus all --ipc=host --security-opt label=disable -v /path/to/data:/home/pisces/workspace pisces2:latest"
