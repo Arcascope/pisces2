@@ -45,6 +45,7 @@ class TwoPathModelConfig(ModelConfig):
     n_dilated_layers: int = 2
     l1reg: float = 3e-5
     tvreg: float = 0.1
+    fftreg: float = 0.0
     channels: int = 1
     x_length: int = constants.MAX_INPUT_LEN
     y_length: int = constants.MAX_INPUT_LEN // 2
@@ -265,7 +266,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
         **kwargs,
     ):
         super(TwoPathSleepModel, self).__init__(**kwargs)
-        self.config: TwoPathModelConfig
+        self.config = config
         self.num_classes = config.num_classes
         self.base_filters = config.base_filters
         self.filters_multiplier = config.filters_multiplier
@@ -391,11 +392,11 @@ class TwoPathSleepModel(keras.Model, CVModel):
             return keras.regularizers.L1L2(l1=self.layer_regularization, l2=1e-4)
 
         elif regularizer_name == "tv":
-            # Start with something like 0.01 or 0.1 depending on magnitude of weights
             return TotalVariationRegularizer(
                 l1=self.layer_regularization,
                 l2=1e-4,
                 tv=self.tv_regularization,
+                fft=self.config.fftreg,
             )
 
         return None
