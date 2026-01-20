@@ -67,4 +67,5 @@ python lp.py \
 
 # This creates a figure that shows a DREAMT subject with high AUROC for ETC wake model.
 # And it colors the true wake/sleep states and the predicted wake/sleep states (at validation set 95% threshold).
-python high_etc_example.py
+python final_figures/high_etc_example.py
+python final_figures/etc_demo.py
