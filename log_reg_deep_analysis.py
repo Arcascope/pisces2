@@ -169,12 +169,26 @@ def analyze_kernels(model_dir: str):
 
     # Plot Mean Kernels
     mean_ch0 = np.mean(kernels_ch0, axis=0)
-    ax1.plot(t, mean_ch0, color="blue", linewidth=2, linestyle="-", label="Mean Ch0")
+    ax1.plot(
+        t,
+        mean_ch0,
+        marker="+",
+        color="blue",
+        linewidth=2,
+        linestyle="-",
+        label="Mean Ch0",
+    )
 
     if len(kernels_ch1) > 0:
         mean_ch1 = np.mean(kernels_ch1, axis=0)
         ax1.plot(
-            t, mean_ch1, color="orange", linewidth=2, linestyle="-", label="Mean Ch1"
+            t,
+            mean_ch1,
+            marker="^",
+            color="orange",
+            linewidth=2,
+            linestyle="-",
+            label="Mean Ch1",
         )
 
     # Plot Fixed Kernel
