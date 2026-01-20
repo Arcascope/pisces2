@@ -282,6 +282,16 @@ def analyze_kernels(model_dir: str):
             label="Ch1 Weights",
         )
 
+    # Plot Fixed Kernel Histogram
+    ax4.hist(
+        fixed_k,
+        bins=30,
+        density=True,
+        alpha=0.5,
+        color="red",
+        label="Fixed (ETC) Weights",
+    )
+
     # Fit Normal to Ch0 (for reference)
     mu, sigma_dist = stats.norm.fit(flat_ch0)
     x_dist = np.linspace(flat_ch0.min(), flat_ch0.max(), 1000)

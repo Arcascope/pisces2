@@ -50,7 +50,7 @@ class TwoPathModelConfig(ModelConfig):
     y_length: int = constants.MAX_INPUT_LEN // 2
     returns_logits = True
     regularizer: str = "l1l2"
-    final_regularizer: str = "tv"
+    final_regularizer: str = "l1l2"
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
