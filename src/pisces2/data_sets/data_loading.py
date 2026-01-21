@@ -5,7 +5,7 @@ from typing import Optional, Tuple
 
 import pandas as pd
 
-from .constants import TIMESTAMP_COL, X_COL, Y_COL, Z_COL, PSG_COL
+from pisces2.constants import TIMESTAMP_COL, X_COL, Y_COL, Z_COL, PSG_COL
 
 
 def determine_header_rows_and_delimiter(

@@ -8,7 +8,7 @@ import pandas as pd
 from scipy import ndimage
 import senpy
 
-from .constants import (
+from pisces2.constants import (
     TIMESTAMP_COL,
     X_COL,
     Y_COL,

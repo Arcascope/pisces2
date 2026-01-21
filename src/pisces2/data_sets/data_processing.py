@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from scipy import signal, ndimage
 
-from .constants import (
+from pisces2.constants import (
     TIMESTAMP_COL,
     X_COL,
     Y_COL,
