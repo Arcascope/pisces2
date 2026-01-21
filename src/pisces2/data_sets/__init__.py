@@ -63,7 +63,6 @@ from pisces2.data_sets.data_processing import (
 # Export motion extraction
 from pisces2.data_sets.motion_extraction import (
     MotionExtraction,
-    extract_motion,
     compute_motion_rates,
 )
 
@@ -114,6 +113,5 @@ __all__ = [
     "calculate_motion_std",
     # Motion extraction
     "MotionExtraction",
-    "extract_motion",
     "compute_motion_rates",
 ]
