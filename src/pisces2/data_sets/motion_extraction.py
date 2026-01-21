@@ -51,12 +51,15 @@ class MotionExtraction:
         psg_df: DataFrame containing processed PSG labels with timestamps
         accel_df: DataFrame containing resampled accelerometer data
         jerk_spectrogram: Optional 2D array of jerk spectrogram (frequencies × time)
-                         Only populated if return_specgram=True in extract_motion()
     
     Example:
-        >>> result = extract_motion(accel_data, psg_data)
-        >>> X_train = result.features
-        >>> y_train = result.labels
+        >>> motion_ex = MotionExtraction(
+        ...     features=np.array([[1.0, 70.0]]),
+        ...     labels=np.array([0]),
+        ...     feature_time=np.array([0.0]),
+        ...     psg_df=psg_data,
+        ...     accel_df=accel_data
+        ... )
     """
     features: np.ndarray
     labels: np.ndarray
@@ -246,174 +249,4 @@ def compute_motion_rates(
             times=t_spec,
             Sxx=p_full,
         ),
-    )
-
-
-def extract_motion(
-    raw_accelerometer_data: pd.DataFrame,
-    raw_psg_data: pd.DataFrame,
-    acc_g_factor: float = 1.0,
-    mask_psg: bool = True,
-    resampling_frequency: float = 50.0,
-    seconds_per_window: float = 30,
-    nfft: Optional[int] = None,
-    noverlap: Optional[int] = None,
-    sleep_class_label: int = SLEEP_CLASS_LABEL,
-    num_classes: int = 2,
-    return_specgram: bool = False,
-) -> MotionExtraction:
-    """
-    Complete pipeline for extracting motion-based features and labels from accelerometer and PSG data.
-    
-    This is the main entry point for sleep/wake classification feature extraction. It handles
-    the full processing pipeline:
-    1. Align and trim accelerometer and PSG data to overlapping time range
-    2. Resample accelerometer to uniform sampling rate
-    3. Mask PSG epochs with insufficient accelerometer data
-    4. Map PSG stages to classification labels (2, 3, or 4 classes)
-    5. Compute motion features (heart rate, breathing rate, frequency sum)
-    6. Align feature time points with PSG labels
-    
-    Args:
-        raw_accelerometer_data: DataFrame with columns [timestamp, x, y, z]
-        raw_psg_data: DataFrame with columns [timestamp, psg_stage]
-        acc_g_factor: Scaling factor to convert accelerometer to g-force (default: 1.0)
-        mask_psg: Whether to mask PSG epochs with insufficient accel data (default: True)
-        resampling_frequency: Target accelerometer sampling rate in Hz (default: 50.0)
-        seconds_per_window: Duration of feature extraction windows (default: 30)
-        nfft: FFT window size in samples (default: auto-calculated)
-        noverlap: FFT overlap in samples (default: auto-calculated)
-        sleep_class_label: Integer label for sleep class in binary classification (default: SLEEP_CLASS_LABEL)
-        num_classes: Number of classification classes (default: 2)
-                    - 2: Wake/Sleep
-                    - 3: Wake/Non-REM/REM  
-                    - 4: Wake/Light/Deep/REM
-        return_specgram: Include full jerk spectrogram in results (default: False)
-    
-    Returns:
-        MotionExtraction object containing:
-        - features: 2D array of motion features (n_epochs × n_features)
-        - labels: 1D array of sleep stage labels (n_epochs)
-        - feature_time: 1D array of timestamps for each epoch
-        - psg_df: Processed PSG DataFrame
-        - accel_df: Resampled accelerometer DataFrame
-        - jerk_spectrogram: Full spectrogram if return_specgram=True, else None
-    
-    Raises:
-        ValueError: If num_classes is not 2, 3, or 4
-    
-    Example:
-        >>> result = extract_motion(
-        ...     accelerometer_df, psg_df,
-        ...     resampling_frequency=50.0,
-        ...     num_classes=2
-        ... )
-        >>> X = result.features  # Shape: (n_epochs, 2) - [frequency_sum, heart_rate]
-        >>> y = result.labels    # Shape: (n_epochs,) - binary sleep/wake labels
-    
-    Note:
-        The last 2 PSG epochs are typically dropped due to spectrogram window alignment.
-    """
-    sleep_class = (
-        sleep_class_label if sleep_class_label is not None else SLEEP_CLASS_LABEL
-    )
-    wake_class = 1 - sleep_class
-    # Align, trim, and resample accelerometer and PSG data
-    trimmed_accelerometer_data, trimmed_psg_data = align_trim(
-        raw_accelerometer_data,
-        raw_psg_data,
-    )
-    start_resampling = trimmed_psg_data[TIMESTAMP_COL].min()
-    end_resampling = trimmed_psg_data[TIMESTAMP_COL].max()
-    print(f"Resampling data from {start_resampling} to {end_resampling} seconds")
-    resampled_accelerometer_data = resample_accelerometer_data(
-        trimmed_accelerometer_data,
-        every_ms=1000 * 1 / resampling_frequency,
-        acc_g_factor=acc_g_factor,
-        start_timestamp=start_resampling,
-        end_timestamp=end_resampling,
-    )
-    trimmed_psg_data = trimmed_psg_data
-    print(
-        "Resampled accelerometer data time span: ",
-        resampled_accelerometer_data[TIMESTAMP_COL].iloc[0],
-        " to ",
-        resampled_accelerometer_data[TIMESTAMP_COL].iloc[-1],
-    )
-    print("N points:", len(resampled_accelerometer_data))
-    print(
-        "N 30 second epochs:",
-        len(resampled_accelerometer_data) / (30 * resampling_frequency),
-    )
-    # Mask PSG data and convert to class labels
-    masked_psg_data = (
-        mask_data(
-            raw_accelerometer_data,
-            trimmed_psg_data,
-        )
-        if mask_psg
-        else trimmed_psg_data
-    )
-
-    num_class_resolved_psg: np.ndarray
-    if num_classes == 2:
-        # repeat the cast here, since we un-mask pre and post sleep wake above
-        num_class_resolved_psg = psg_to_sleep_wake(
-            masked_psg_data,
-            sleep_class_label=sleep_class,
-            wake_class_label=wake_class,
-        )
-    elif num_classes == 3:
-        num_class_resolved_psg = psg_map(masked_psg_data, mapping_dict=PSG_MAPPING_WNR)
-    elif num_classes == 4:
-        num_class_resolved_psg = psg_map(masked_psg_data, mapping_dict=PSG_MAPPING_WLDR)
-    else:
-        raise ValueError(
-            f"Unsupported number of classes: {num_classes}. "
-            "Supported values are 2 (Sleep/Wake), 3 (Wake/Non-REM/REM), and 4 (Wake/Light/Deep/REM)."
-        )
-
-    results = compute_motion_rates(
-        resampled_accelerometer_data,
-        data_sampling_frequency=resampling_frequency,
-        nfft=nfft,
-        noverlap=noverlap,
-    )
-    # std_dict = calculate_motion_std(
-    #     results["HR_smooth"],
-    #     results["BR_smooth"],
-    # )
-    features = np.column_stack(
-        (
-            results.frequency_sum,
-            results.heart_rate,
-            # std_dict["HR_std"],
-            # results["BR_smooth"],
-            # std_dict["BR_std"],
-        )
-    )
-    features = np.nan_to_num(features, nan=0.0)
-    aligned_labels = align_labels(
-        num_class_resolved_psg,
-        results.spectrogram.times,
-        num_classes=num_classes,
-    )
-    # missing last 2 PSG epochs, due to 1024 NFFT = 32 seconds, specgram skips non-full windows
-    aligned_labels = aligned_labels[:-2]
-
-    x_len = features.shape[0]
-    y_len = 2 * aligned_labels.shape[0]
-
-    print(">>>>>> X features shape:", features.shape)
-    print(">>>>>> y labels shape:", aligned_labels.shape)
-
-    return MotionExtraction(
-        **{
-            "features": features,
-            "labels": aligned_labels,
-            "feature_time": results.spectrogram.times,
-            "psg_df": num_class_resolved_psg,
-            "accel_df": resampled_accelerometer_data,
-            "jerk_spectrogram": results.spectrogram.Sxx if return_specgram else None,
-        }
     )
