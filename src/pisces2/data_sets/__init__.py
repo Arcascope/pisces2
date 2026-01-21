@@ -57,7 +57,6 @@ from pisces2.data_sets.data_processing import (
     rescale_spectrogram,
     find_spectrogram_peaks,
     smooth_spectrogram_peaks,
-    calculate_motion_std,
 )
 
 # Export motion extraction
@@ -110,7 +109,6 @@ __all__ = [
     "rescale_spectrogram",
     "find_spectrogram_peaks",
     "smooth_spectrogram_peaks",
-    "calculate_motion_std",
     # Motion extraction
     "MotionExtraction",
     "compute_motion_rates",
