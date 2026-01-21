@@ -11,7 +11,7 @@ from typing import DefaultDict, Dict, Iterable, List
 import pandas as pd
 
 from pisces2.arcana import IdExtractor
-from .constants import LOG_LEVEL
+from pisces2.constants import LOG_LEVEL
 from .data_loading import determine_header_rows_and_delimiter
 
 
