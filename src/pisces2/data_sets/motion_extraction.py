@@ -36,6 +36,28 @@ from .data_processing import (
 
 @dataclass
 class MotionExtraction:
+    """
+    Container for motion-based sleep/wake classification features and labels.
+    
+    This dataclass holds the results of motion feature extraction from accelerometer
+    and PSG data, including the computed features, aligned labels, and intermediate
+    processing results.
+    
+    Attributes:
+        features: 2D array of extracted features (n_epochs × n_features)
+                 Typically includes frequency_sum and heart_rate
+        labels: 1D array of sleep stage labels aligned with features (n_epochs)
+        feature_time: 1D array of timestamps for each feature epoch (seconds)
+        psg_df: DataFrame containing processed PSG labels with timestamps
+        accel_df: DataFrame containing resampled accelerometer data
+        jerk_spectrogram: Optional 2D array of jerk spectrogram (frequencies × time)
+                         Only populated if return_specgram=True in extract_motion()
+    
+    Example:
+        >>> result = extract_motion(accel_data, psg_data)
+        >>> X_train = result.features
+        >>> y_train = result.labels
+    """
     features: np.ndarray
     labels: np.ndarray
     feature_time: np.ndarray
@@ -63,6 +85,50 @@ def compute_motion_rates(
     y_col=Y_COL,
     z_col=Z_COL,
 ) -> senpy.MotionFeatures:
+    """
+    Extract heart rate, breathing rate, and frequency sum from accelerometer data.
+    
+    This function computes a spectrogram from accelerometer jerk and extracts
+    physiological features (heart rate and breathing rate) by identifying dominant
+    frequencies in specific ranges. These features are useful for sleep/wake classification.
+    
+    The process:
+    1. Calculate jerk (derivative of acceleration)
+    2. Compute spectrogram using Short-Time Fourier Transform
+    3. Extract dominant peaks in HR and BR frequency ranges
+    4. Smooth extracted rates to remove artifacts
+    5. Compute frequency sum as an overall motion indicator
+    
+    Args:
+        accelerometer_data: DataFrame with resampled accelerometer data
+        data_sampling_frequency: Sampling rate in Hz (e.g., 50.0)
+        nfft: FFT window size in samples (default: auto-calculated from seconds_per_fft_window)
+        noverlap: Number of overlapping samples between windows (default: auto-calculated)
+        seconds_per_fft_window: Duration of each FFT window in seconds (default: 30.0)
+        seconds_per_overlap: Overlap duration in seconds (default: 15.0)
+        freq_sum_smoothing: Smoothing parameter for frequency sum (default: 1.0)
+        spectrogram_smoothing: (freq_sigma, time_sigma) for Gaussian smoothing (default: (1.0, 2.0))
+        breathing_range: Min/max breathing rate in Hz, not BPM (default: (0.15, 0.42) = 9-25 breaths/min)
+        hr_range: Min/max heart rate in Hz, not BPM (default: (0.5, 2.0) = 30-120 beats/min)
+        hr_max_change_per_second_smoothing: Max HR change per second in BPM for smoothing (default: 15)
+        br_max_change_per_second_smoothing: Max BR change per second in BPM for smoothing (default: 7.5)
+        smooth_HR_spectrogram: Apply Gaussian smoothing to HR spectrogram (default: True)
+        smooth_BR_spectrogram: Apply Gaussian smoothing to BR spectrogram (default: False)
+        x_col: Column name for X-axis acceleration (default: X_COL)
+        y_col: Column name for Y-axis acceleration (default: Y_COL)
+        z_col: Column name for Z-axis acceleration (default: Z_COL)
+    
+    Returns:
+        MotionFeatures object with attributes:
+        - heart_rate: Smoothed heart rate in BPM (1D array)
+        - breathing_rate: Smoothed breathing rate in BPM (1D array)
+        - frequency_sum: Sum of all frequencies, motion indicator (1D array)
+        - spectrogram: SpectrogramResult with frequencies, times, and power spectrum
+    
+    Note:
+        Heart rate and breathing rate are returned in beats/breaths per minute,
+        while the input ranges are in Hz.
+    """
 
     samples_per_segment = (
         nfft
@@ -196,6 +262,58 @@ def extract_motion(
     num_classes: int = 2,
     return_specgram: bool = False,
 ) -> MotionExtraction:
+    """
+    Complete pipeline for extracting motion-based features and labels from accelerometer and PSG data.
+    
+    This is the main entry point for sleep/wake classification feature extraction. It handles
+    the full processing pipeline:
+    1. Align and trim accelerometer and PSG data to overlapping time range
+    2. Resample accelerometer to uniform sampling rate
+    3. Mask PSG epochs with insufficient accelerometer data
+    4. Map PSG stages to classification labels (2, 3, or 4 classes)
+    5. Compute motion features (heart rate, breathing rate, frequency sum)
+    6. Align feature time points with PSG labels
+    
+    Args:
+        raw_accelerometer_data: DataFrame with columns [timestamp, x, y, z]
+        raw_psg_data: DataFrame with columns [timestamp, psg_stage]
+        acc_g_factor: Scaling factor to convert accelerometer to g-force (default: 1.0)
+        mask_psg: Whether to mask PSG epochs with insufficient accel data (default: True)
+        resampling_frequency: Target accelerometer sampling rate in Hz (default: 50.0)
+        seconds_per_window: Duration of feature extraction windows (default: 30)
+        nfft: FFT window size in samples (default: auto-calculated)
+        noverlap: FFT overlap in samples (default: auto-calculated)
+        sleep_class_label: Integer label for sleep class in binary classification (default: SLEEP_CLASS_LABEL)
+        num_classes: Number of classification classes (default: 2)
+                    - 2: Wake/Sleep
+                    - 3: Wake/Non-REM/REM  
+                    - 4: Wake/Light/Deep/REM
+        return_specgram: Include full jerk spectrogram in results (default: False)
+    
+    Returns:
+        MotionExtraction object containing:
+        - features: 2D array of motion features (n_epochs × n_features)
+        - labels: 1D array of sleep stage labels (n_epochs)
+        - feature_time: 1D array of timestamps for each epoch
+        - psg_df: Processed PSG DataFrame
+        - accel_df: Resampled accelerometer DataFrame
+        - jerk_spectrogram: Full spectrogram if return_specgram=True, else None
+    
+    Raises:
+        ValueError: If num_classes is not 2, 3, or 4
+    
+    Example:
+        >>> result = extract_motion(
+        ...     accelerometer_df, psg_df,
+        ...     resampling_frequency=50.0,
+        ...     num_classes=2
+        ... )
+        >>> X = result.features  # Shape: (n_epochs, 2) - [frequency_sum, heart_rate]
+        >>> y = result.labels    # Shape: (n_epochs,) - binary sleep/wake labels
+    
+    Note:
+        The last 2 PSG epochs are typically dropped due to spectrogram window alignment.
+    """
     sleep_class = (
         sleep_class_label if sleep_class_label is not None else SLEEP_CLASS_LABEL
     )

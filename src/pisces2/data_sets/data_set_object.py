@@ -16,6 +16,35 @@ from .data_loading import determine_header_rows_and_delimiter
 
 
 class DataSetObject:
+    """
+    Manager for multi-feature sleep study datasets with standardized directory structure.
+    
+    This class handles datasets organized with a specific directory structure where each
+    feature type (e.g., 'accelerometer', 'psg', 'eeg') has its own subdirectory prefixed
+    with 'cleaned_'. It provides methods to load, cache, and manipulate data for multiple
+    subjects across multiple features.
+    
+    Directory Structure:
+        dataset_name/
+            cleaned_accelerometer/
+                subject_001.csv
+                subject_002.csv
+            cleaned_psg/
+                subject_001.csv
+                subject_002.csv
+    
+    Attributes:
+        name: Name of the dataset
+        path: Root path to the dataset directory
+        ids: List of subject IDs found across all features
+        features: List of available feature types (e.g., ['accelerometer', 'psg'])
+        FEATURE_PREFIX: Prefix for feature directories (default: 'cleaned_')
+    
+    Example:
+        >>> dataset = DataSetObject.find_data_sets('/path/to/data')
+        >>> accel_data = dataset['walch_et_al'].get_feature_data('accelerometer', '001')
+        >>> psg_data = dataset['walch_et_al'].get_feature_data('psg', '001')
+    """
     FEATURE_PREFIX = "cleaned_"
 
     # Set up logging
@@ -29,6 +58,13 @@ class DataSetObject:
     logger.addHandler(console_handler)
 
     def __init__(self, name: str, path: Path):
+        """
+        Initialize a DataSetObject.
+        
+        Args:
+            name: Name identifier for this dataset
+            path: Root directory path containing the dataset
+        """
         self.name = name
         self.path = path
         self.ids: List[str] = []
@@ -53,6 +89,15 @@ class DataSetObject:
 
     @property
     def features(self) -> List[str]:
+        """
+        Get list of all available feature types in this dataset.
+        
+        Returns union of features from both file map and memory cache to handle
+        cases where features are programmatically added without files.
+        
+        Returns:
+            List of feature type names (e.g., ['accelerometer', 'psg', 'eeg'])
+        """
         # unique union of features cache and map, since sometimes these get out of sync.
         # eg when making a new data set in code, assigning dataframes.
         return list(
@@ -63,6 +108,18 @@ class DataSetObject:
         return f"{self.name}: {self.path}"
 
     def drop_feature_data(self, feature: str, id: str):
+        """
+        Remove cached feature data for a specific subject from memory.
+        
+        This doesn't delete the underlying file, only removes it from the in-memory cache.
+        
+        Args:
+            feature: Feature type (e.g., 'accelerometer')
+            id: Subject ID
+        
+        Warns:
+            If the feature doesn't exist in the dataset
+        """
         if feature not in self.features:
             warnings.warn(f"Feature {feature} not found in {self.name}.")
         self._feature_cache[feature].pop(id, None)
@@ -73,6 +130,29 @@ class DataSetObject:
         id: str,
         keep_in_memory: bool = True,  # should the data be kept in memory? Setting to False is useful when processing large datasets, so the data is discarded once loaded for processing.
     ) -> pd.DataFrame | None:
+        """
+        Load and return feature data for a specific subject.
+        
+        Data is loaded from CSV file on first access and optionally cached in memory
+        for subsequent accesses. The CSV format is automatically detected.
+        
+        Args:
+            feature: Feature type to load (e.g., 'accelerometer', 'psg')
+            id: Subject identifier
+            keep_in_memory: If True, cache loaded data in memory for faster subsequent access.
+                          If False, data is loaded each time (useful for large datasets)
+        
+        Returns:
+            DataFrame containing the feature data, sorted by timestamp (first column).
+            Returns None if feature/ID not found or if there's an error reading the file.
+        
+        Warns:
+            If feature or ID not found, or if file cannot be read
+        
+        Example:
+            >>> accel = dataset.get_feature_data('accelerometer', '001')
+            >>> psg = dataset.get_feature_data('psg', '001', keep_in_memory=False)
+        """
         if feature not in self.features:
             warnings.warn(
                 f"Feature {feature} not found in {self.name}. Returning None."
@@ -104,6 +184,16 @@ class DataSetObject:
         return df
 
     def get_filename(self, feature: str, id: str) -> Path | None:
+        """
+        Get the full file path for a specific feature and subject ID.
+        
+        Args:
+            feature: Feature type
+            id: Subject ID
+        
+        Returns:
+            Path to the data file, or None if feature/ID not found
+        """
         feature_ids = self._feature_map.get(feature)
         if feature_ids is None:
             # raise ValueError(f"Feature {feature_ids} not found in {self.name}")
@@ -117,6 +207,15 @@ class DataSetObject:
         return self.get_feature_path(feature).joinpath(file)
 
     def get_feature_path(self, feature: str) -> Path:
+        """
+        Get the directory path for a specific feature type.
+        
+        Args:
+            feature: Feature type (e.g., 'accelerometer')
+        
+        Returns:
+            Path to the feature directory (e.g., 'path/cleaned_accelerometer/')
+        """
         return self.path.joinpath(self.FEATURE_PREFIX + feature)
 
     def _extract_ids(
@@ -131,6 +230,27 @@ class DataSetObject:
         id_template: str | None,
         id_symbol: str,
     ):
+        """
+        Register a set of files for a feature type and extract subject IDs.
+        
+        This method maps filenames to subject IDs using an optional template pattern.
+        The extracted IDs are added to the dataset's subject list.
+        
+        Args:
+            feature: Feature type name (e.g., 'accelerometer')
+            files: Iterable of filenames (not full paths)
+            id_template: Template for extracting IDs from filenames (e.g., 'subject_<<ID>>.csv').
+                        If None, entire filename is used as ID.
+            id_symbol: Symbol marking the ID position in the template (default: '<<ID>>')
+        
+        Example:
+            >>> dataset.add_feature_files(
+            ...     'accelerometer',
+            ...     ['subject_001.csv', 'subject_002.csv'],
+            ...     'subject_<<ID>>.csv',
+            ...     '<<ID>>'
+            ... )
+        """
         if feature not in self.features:
             self.logger.debug(f"Adding feature {feature} to {self.name}")
             self._feature_map[feature] = {}
@@ -162,6 +282,26 @@ class DataSetObject:
     def find_data_sets(
         cls, root: str | Path, try_parse: bool = True
     ) -> Dict[str, "DataSetObject"]:
+        """
+        Discover and load all datasets in a directory tree.
+        
+        Walks through the directory structure looking for folders matching the
+        pattern 'cleaned_<feature>/' and creates DataSetObject instances for each
+        unique dataset found.
+        
+        Args:
+            root: Root directory to search for datasets
+            try_parse: If True, automatically parse files and extract subject IDs
+                      for each discovered dataset (default: True)
+        
+        Returns:
+            Dictionary mapping dataset names to DataSetObject instances
+        
+        Example:
+            >>> datasets = DataSetObject.find_data_sets('/data/sleep_studies')
+            >>> print(datasets.keys())  # ['walch_et_al', 'dreamt', 'hf_cleaned']
+            >>> walch_data = datasets['walch_et_al']
+        """
         root = str(root).replace("\\", "/")  # Use consistent separators
 
         feature_dir_regex = rf".*/(.+)/{cls.FEATURE_PREFIX}(.+)/?"
@@ -213,6 +353,17 @@ class DataSetObject:
             self.add_feature_files(feature, relevant_files, id_template, id_symbol)
 
     def set_feature_data(self, feature: str, id: str, data: pd.DataFrame):
+        """
+        Store feature data in memory cache for a subject.
+        
+        This allows programmatically adding or modifying feature data without
+        writing to disk.
+        
+        Args:
+            feature: Feature type
+            id: Subject ID  
+            data: DataFrame to cache
+        """
         self._feature_cache[feature][id] = data
 
     def save_feature_data(self, feature: str, id: str, path: Path):
@@ -223,6 +374,22 @@ class DataSetObject:
         data.write_csv(path)
 
     def save_set(self, path: Path):
+        """
+        Save the entire dataset to disk with standard directory structure.
+        
+        Creates 'cleaned_<feature>/' subdirectories and writes all cached data
+        as CSV files named '<id>.csv'.
+        
+        Args:
+            path: Root directory where dataset should be saved
+        
+        Warns:
+            If any subject's data is missing from cache
+        
+        Example:
+            >>> dataset.save_set(Path('/output/my_dataset'))
+            # Creates: /output/my_dataset/cleaned_accelerometer/001.csv, etc.
+        """
         path.mkdir(parents=True, exist_ok=True)
         for feature in self.features:
             feature_path = path.joinpath(self.FEATURE_PREFIX + feature)

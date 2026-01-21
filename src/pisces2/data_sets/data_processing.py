@@ -24,8 +24,21 @@ def check_duplicate_timestamps(
     df: pd.DataFrame, timestamp_col: str = TIMESTAMP_COL
 ) -> pd.DataFrame:
     """
-    Returns a DataFrame of timestamp values that are duplicated in the input.
-    Useful for diagnosing issues with interpolation or resampling.
+    Identify duplicate timestamp values in a DataFrame.
+    
+    This function is useful for diagnosing issues with interpolation or resampling,
+    as duplicate timestamps can cause problems in time-series analysis.
+    
+    Args:
+        df: DataFrame containing timestamp data
+        timestamp_col: Name of the column containing timestamps (default: TIMESTAMP_COL)
+    
+    Returns:
+        DataFrame containing only the rows with duplicated timestamp values
+    
+    Example:
+        >>> duplicates = check_duplicate_timestamps(accelerometer_data)
+        >>> print(f"Found {len(duplicates)} duplicate timestamps")
     """
     return df[df[timestamp_col].duplicated()]
 
@@ -37,13 +50,26 @@ def psg_map(
     psg_mask: int = PSG_MASK,  # value used to mask PSG data
 ) -> pd.DataFrame:
     """
-    Convert PSG data to Wake Light Deep REM labels.
-    - Wake => Wake
-    - (1, 2) N1, N2 => Light
-    - (3) N3 => Deep
-    - (5) REM => REM
-    - PSG_MASK => PSG_MASK (masked data)
-    Assumes that PSG data has been masked.
+    Map PSG sleep stage values to consolidated sleep stage labels.
+    
+    This function remaps PSG sleep stages (e.g., N1, N2, N3, REM) to simplified
+    class labels. Common mappings include:
+    - Wake/Light/Deep/REM (4 classes)
+    - Wake/Non-REM/REM (3 classes)
+    - Wake/Sleep (2 classes)
+    
+    Args:
+        psg_data: DataFrame containing PSG sleep stage data
+        mapping_dict: Dictionary mapping original PSG values to new class labels.
+                     Use PSG_MAPPING_WLDR, PSG_MAPPING_WNR, or PSG_MAPPING_WS constants.
+        psg_col: Column name containing PSG stage data (default: PSG_COL)
+        psg_mask: Value to use for masked/invalid data (default: PSG_MASK)
+    
+    Returns:
+        DataFrame with PSG values remapped to new class labels. Original DataFrame is modified.
+    
+    Note:
+        This function assumes PSG data has already been masked for invalid epochs.
     """
     psg_data[psg_col] = psg_data[psg_col].map(mapping_dict).fillna(psg_mask).astype(int)
     return psg_data
@@ -57,8 +83,23 @@ def psg_to_sleep_wake(
     wake_class_label: int = WAKE_CLASS_LABEL,  # class label for wake
 ) -> pd.DataFrame:
     """
-    Convert PSG data to sleep/wake labels.
-    Assumes that PSG data has been masked.
+    Convert PSG sleep stage data to binary sleep/wake classification.
+    
+    All sleep stages (N1, N2, N3, REM) are mapped to a single 'sleep' class,
+    while wake stages (W, P) are mapped to 'wake'. Masked values are preserved.
+    
+    Args:
+        psg_data: DataFrame containing PSG sleep stage data
+        psg_col: Column name containing PSG stage data (default: PSG_COL)
+        psg_mask: Value indicating masked/invalid data (default: PSG_MASK)
+        sleep_class_label: Integer label for sleep class (default: SLEEP_CLASS_LABEL)
+        wake_class_label: Integer label for wake class (default: WAKE_CLASS_LABEL)
+    
+    Returns:
+        New DataFrame with binary sleep/wake labels. Original DataFrame is not modified.
+    
+    Note:
+        Values >= 1 are considered sleep, value 0 is wake, masked values are preserved.
     """
     # any value larger or equal than 1 is sleep, if 0 is wake, if psg_mask then value stays
     psg_data_copy = psg_data.copy()
@@ -82,9 +123,29 @@ def resample_accelerometer_data(
     acc_g_factor: float = 1.0,
 ) -> pd.DataFrame:
     """
-    Resample accelerometer data to a fixed frequency, interpolating missing values.
-    This function assumes the input DataFrame has columns for timestamps, x, y, and z accelerometer data.
-    Timestamps should be in seconds, and the output will also have timestamps in seconds.
+    Resample accelerometer data to a uniform sampling rate using linear interpolation.
+    
+    This function takes irregularly sampled or variable-rate accelerometer data and
+    resamples it to a consistent sampling interval. Missing values are interpolated
+    linearly, and NaN values are replaced with zeros.
+    
+    Args:
+        acc_raw: DataFrame with columns for timestamp, x, y, and z acceleration
+        every_ms: Target sampling interval in milliseconds (e.g., 20 for 50 Hz)
+        start_timestamp: Start time in seconds (default: minimum timestamp in data)
+        end_timestamp: End time in seconds (default: maximum timestamp in data)
+        timestamp_col: Name of timestamp column (default: TIMESTAMP_COL)
+        x_col: Name of X-axis acceleration column (default: X_COL)
+        y_col: Name of Y-axis acceleration column (default: Y_COL)
+        z_col: Name of Z-axis acceleration column (default: Z_COL)
+        acc_g_factor: Scaling factor to convert to g-force units (default: 1.0)
+    
+    Returns:
+        DataFrame with uniformly sampled accelerometer data at the specified interval
+    
+    Example:
+        >>> # Resample to 50 Hz (20 ms intervals)
+        >>> resampled = resample_accelerometer_data(raw_accel, every_ms=20)
     """
     x = np.nan_to_num(acc_raw[x_col].values)
     y = np.nan_to_num(acc_raw[y_col].values)
@@ -154,8 +215,23 @@ def align_trim(
     timestamp_col: str = TIMESTAMP_COL,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
-    Align and trim accelerometer and PSG data based on their timestamps.
-    This function finds the overlapping time section between the two datasets and trims them accordingly.
+    Synchronize accelerometer and PSG data to their overlapping time range.
+    
+    This function identifies the common time window between accelerometer and PSG
+    recordings and trims both datasets to this shared range. The accelerometer
+    timestamps are aligned to PSG epoch boundaries (typically 30-second intervals).
+    
+    Args:
+        accelerometer_data: DataFrame containing accelerometer recordings
+        psg_data: DataFrame containing PSG sleep stage data
+        timestamp_col: Name of timestamp column in both DataFrames (default: TIMESTAMP_COL)
+    
+    Returns:
+        Tuple of (trimmed_accelerometer_data, trimmed_psg_data) covering the same time range
+    
+    Note:
+        Both input DataFrames are sorted by timestamp before trimming.
+        Accelerometer start/end times are rounded to nearest PSG epoch boundary.
     """
     # Sort both datasets by timestamp
     accelerometer_data = accelerometer_data.sort_values(by=timestamp_col)
@@ -192,8 +268,28 @@ def mask_data(
     extra_mask_minutes = 1.5
 ) -> pd.DataFrame:
     """
-    Mask accelerometer data based on PSG data.
-    Assumes that PSG and accelerometer data have been aligned and trimmed.
+    Identify and mask PSG epochs with insufficient accelerometer coverage.
+    
+    This function flags PSG epochs where the accelerometer has too few samples,
+    which typically indicates missing data, device removal, or recording gaps.
+    Epochs with insufficient data are masked, along with a buffer window around them.
+    
+    Args:
+        accelerometer_data: DataFrame containing accelerometer recordings
+        psg_data: DataFrame containing PSG sleep stage data (will be modified)
+        timestamp_col: Name of timestamp column (default: TIMESTAMP_COL)
+        psg_dt: Duration of each PSG epoch in seconds (default: PSG_DT = 30)
+        minimum_accel_samples_per_psg: Minimum required accelerometer samples per PSG epoch
+                                       (default: MINIMUM_ACCEL_SAMPLES_PER_PSG)
+        psg_col: Column name for PSG stage data (default: PSG_COL)
+        mask_value: Value to assign to masked epochs (default: -2)
+        extra_mask_minutes: Minutes before/after insufficient data to also mask (default: 1.5)
+    
+    Returns:
+        PSG DataFrame with masked epochs marked with mask_value
+    
+    Note:
+        This function assumes data has been aligned and trimmed. The PSG DataFrame is modified in-place.
     """
     masks_added = 0
     for tidx, psg_time in enumerate(psg_data[timestamp_col]):
@@ -276,7 +372,21 @@ def calculate_binary_activity(
     threshold: float = 50.0,
 ) -> pd.DataFrame:
     """
-    Calculate binary activity from accelerometer data using a threshold on the norm of the accelerometer.
+    Compute binary activity indicator from accelerometer magnitude.
+    
+    This function calculates the L2 norm of the accelerometer vector, normalizes it,
+    squares it, and applies a threshold to create a binary activity indicator.
+    Values above the threshold indicate movement/activity.
+    
+    Args:
+        accelerometer_data: DataFrame with X_COL, Y_COL, Z_COL acceleration columns
+        threshold: Threshold value for binary classification (default: 50.0)
+    
+    Returns:
+        Binary array where 1 indicates activity above threshold, 0 otherwise
+    
+    Note:
+        The norm is z-score normalized before squaring and thresholding.
     """
     norm = np.sqrt(
         accelerometer_data[X_COL] ** 2
@@ -296,7 +406,19 @@ def calculate_norm(
     z_col: str = Z_COL,
 ) -> pd.DataFrame:
     """
-    Calculate the norm of the accelerometer data.
+    Calculate the L2 norm (magnitude) of 3-axis accelerometer data.
+    
+    Computes sqrt(x² + y² + z²) for each time point, representing the
+    total acceleration magnitude regardless of device orientation.
+    
+    Args:
+        accelerometer_data: DataFrame with acceleration columns
+        x_col: Name of X-axis column (default: X_COL)
+        y_col: Name of Y-axis column (default: Y_COL)
+        z_col: Name of Z-axis column (default: Z_COL)
+    
+    Returns:
+        Series containing the L2 norm at each time point
     """
     return np.sqrt(
         accelerometer_data[x_col] ** 2
@@ -312,8 +434,24 @@ def calculate_jerk(
     z_col: str = Z_COL,
 ) -> pd.DataFrame:
     """
-    Calculate the jerk of the accelerometer data.
-    Jerk is the derivative of acceleration.
+    Calculate jerk (rate of change of acceleration) from accelerometer data.
+    
+    Jerk is the first derivative of acceleration and represents the rate of change
+    in movement. It's useful for detecting sudden movements or transitions between
+    activity states.
+    
+    Args:
+        accelerometer_data: DataFrame with acceleration columns
+        x_col: Name of X-axis column (default: X_COL)
+        y_col: Name of Y-axis column (default: Y_COL)
+        z_col: Name of Z-axis column (default: Z_COL)
+    
+    Returns:
+        Series containing the L2 norm of jerk vector at each time point
+    
+    Note:
+        Missing values at the first time point are filled with 0.
+        Derivative is not normalized by time interval; assumes uniform sampling.
     """
     diff_x = accelerometer_data[x_col].diff().fillna(0)
     diff_y = accelerometer_data[y_col].diff().fillna(0)
@@ -332,7 +470,27 @@ def calculate_spectrogram(
     scaling: str = "density",
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
-    Calculate the spectrogram of the accelerometer data.
+    Compute the spectrogram of a time-series signal using Short-Time Fourier Transform.
+    
+    This function calculates frequency content over time by applying STFT to
+    overlapping windows of the input signal. Commonly used to extract heart rate
+    and breathing rate from accelerometer jerk signals.
+    
+    Args:
+        data: 1D array of signal values (e.g., jerk magnitude)
+        data_sampling_frequency: Sampling rate of the data in Hz
+        samples_per_segment: Number of samples per FFT window (higher = better frequency resolution)
+        samples_overlap: Number of overlapping samples between windows (higher = better time resolution)
+        window: Window function to apply (default: "hann")
+        return_onesided: Return only positive frequencies for real signals (default: True)
+        mode: Type of spectrogram - "magnitude", "psd", etc. (default: "magnitude")
+        scaling: Scaling mode - "density" or "spectrum" (default: "density")
+    
+    Returns:
+        Tuple of (frequencies, times, spectrogram_values):
+        - frequencies: 1D array of frequency bins (Hz)
+        - times: 1D array of time points (seconds)
+        - spectrogram_values: 2D array of power/magnitude values (frequencies × times)
     """
     f, t, Sxx = signal.spectrogram(
         data,
@@ -353,7 +511,19 @@ def rescale_spectrogram(
     epsilon: float = 1e-12,
 ) -> np.ndarray:
     """
-    Rescale the spectrogram
+    Normalize spectrogram values to [0, 1] range.
+    
+    Rescales spectrogram by dividing by the maximum value along the specified axis.
+    This normalization makes it easier to identify peaks and compare spectrograms
+    with different absolute power levels.
+    
+    Args:
+        Sxx: Spectrogram array to rescale
+        axis: Axis along which to find maximum (default: 0 = frequency axis)
+        epsilon: Small value to prevent division by zero (default: 1e-12)
+    
+    Returns:
+        Rescaled spectrogram with values in [0, 1] range
     """
     return Sxx / np.maximum(Sxx.max(axis=axis, keepdims=True), epsilon)
 
@@ -363,6 +533,24 @@ def find_spectrogram_peaks(
     n_timepoints: int,
     prominence_threshold: float = 0.2,
 ) -> np.ndarray:
+    """
+    Identify dominant frequency peaks at each time point in a spectrogram.
+    
+    For each time point, this function finds the most prominent frequency peak
+    in the power spectrum. This is used to extract instantaneous heart rate or
+    breathing rate from accelerometer spectrograms.
+    
+    Args:
+        power_spectrum: 2D array of power values (frequencies × time)
+        n_timepoints: Number of time points in the spectrogram
+        prominence_threshold: Minimum peak prominence for detection (default: 0.2)
+    
+    Returns:
+        1D array of peak frequency indices for each time point (length = n_timepoints)
+    
+    Note:
+        If no peak is found at a time point, the index is set to 0.
+    """
 
     peak_idx = np.zeros(n_timepoints, dtype=int)
     for i in range(n_timepoints):
@@ -416,7 +604,25 @@ def calculate_motion_std(
     seconds_per_window: float = 30.0,
 ) -> dict[str, np.ndarray]:
     """
-    Calculate the standard deviation of heart rate and breathing rate.
+    Compute rolling standard deviation of heart rate and breathing rate.
+    
+    This function calculates the variability in HR and BR over a sliding time window,
+    which can be used as features for sleep/wake classification. Higher variability
+    may indicate wakefulness or transitions between sleep stages.
+    
+    Args:
+        HR: Array of heart rate values (beats per minute)
+        BR: Array of breathing rate values (breaths per minute)
+        window_minutes: Duration of rolling window in minutes (default: 5.0)
+        seconds_per_window: Time resolution of HR/BR samples in seconds (default: 30.0)
+    
+    Returns:
+        Dictionary with keys 'HR_std' and 'BR_std', each containing an array of
+        standard deviation values computed over the rolling window
+    
+    Example:
+        >>> std_features = calculate_motion_std(heart_rate, breathing_rate)
+        >>> hr_variability = std_features['HR_std']
     """
     window_idx = int(window_minutes * 60 / seconds_per_window)
     BR_std = np.array(
