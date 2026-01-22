@@ -295,6 +295,13 @@ def analyze_kernels(model_dir: str, n_clusters: int = 1, cache_dir: str | None =
 
         for i in range(grad.shape[0]):
             ax2.plot(t, grad[:, i], color="blue")
+            ax2.plot(
+                t,
+                (p * (1 - p) * fixed_k.reshape(-1, 1))[:, i],
+                color="red",
+                # linestyle="--",
+                alpha=0.5,
+            )
         # std_ch0 = np.std(k_ch0_cluster, axis=0)
         # ax2.fill_between(
         #     t,
@@ -316,7 +323,14 @@ def analyze_kernels(model_dir: str, n_clusters: int = 1, cache_dir: str | None =
         #         alpha=0.1,
         #         label="Ch1 +/- 1 Std",
         #     )
-        ax2.plot(t, fixed_k, color="red", linestyle="--", alpha=0.5, label="Fixed")
+        # ax2.plot(
+        #     t,
+        #     p * (1 - p) * fixed_k,
+        #     color="red",
+        #     linestyle="--",
+        #     alpha=0.5,
+        #     label="Fixed",
+        # )
         ax2.set_title(
             "Activity-Gradient of Softmax Kernel (Index-wise)"
         ), ax2.set_xlabel("Time/Index (centered)")
