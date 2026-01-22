@@ -49,11 +49,62 @@ class TotalVariationRegularizer(keras.regularizers.Regularizer):
         return x_t
 
     def _fft_eigenfunction_loss(self, x) -> float:
-        x_t = self._fft_prep_transpose(x)
-        x_tc = tf.cast(x_t, dtype=tf.complex64)
-        full_fft = tf.signal.fft(x_tc)
+        # We replace the cosine similarity with a Heisenberg Uncertainty Principle based loss
+        # to enforce a Gaussian-like shape ("eigenfunction family"), while avoiding
+        # the trivial 0 solution.
 
-        loss = self.fft * tf.reduce_mean(tf.abs(x_tc - full_fft))
+        x_t = self._fft_prep_transpose(x)  # (1, Channels, Filters, Time)
+
+        # --- 1. Avoid Trivial Solution (Mass Penalty) ---
+        # Penalize if the total energy is too small.
+        # Using a simple barrier: 1 / E
+        epsilon = 1e-9
+        energy = tf.reduce_sum(tf.square(x_t), axis=-1, keepdims=True)
+        mass_penalty = 1.0 / (tf.reduce_mean(energy) + epsilon)
+
+        # --- 2. Gaussian Shape (Heisenberg Uncertainty) ---
+        # Minimize var_t * var_f
+        # This product is minimized by Gaussian functions.
+
+        # Time Domain Variance
+        # Normalize to get a probability distribution
+        prob_t = tf.square(x_t) / (energy + epsilon)
+
+        n_time = tf.shape(x_t)[-1]
+        dtype = x.dtype
+        t_grid = tf.range(n_time, dtype=dtype)  # Shape (T,)
+
+        # Center of mass (Mean Time)
+        # t_grid (T,) broadcasts against prob_t (1, C, F, T) -> (1, C, F, T)
+        mu_t = tf.reduce_sum(t_grid * prob_t, axis=-1, keepdims=True)
+
+        # Variance in Time: E[(t - mu)^2]
+        var_t = tf.reduce_sum(tf.square(t_grid - mu_t) * prob_t, axis=-1, keepdims=True)
+
+        # Frequency Domain Variance
+        x_tc = tf.cast(x_t, dtype=tf.complex64)
+        x_fft = tf.signal.fft(x_tc)
+
+        power_spec = tf.square(tf.abs(x_fft))
+        energy_f = tf.reduce_sum(power_spec, axis=-1, keepdims=True)
+        prob_f = power_spec / (energy_f + epsilon)
+
+        # Frequency Grid (distance from DC)
+        # FFT indices: 0, 1, ..., N/2, ..., N-1
+        # Corresponding freqs (abs): 0, 1, ..., N/2, ..., 1
+        indices = tf.range(n_time, dtype=dtype)
+        # Distance from 0 (circular)
+        f_dist = tf.minimum(indices, tf.cast(n_time, dtype) - indices)
+
+        # Variance in Freq (Second moment around 0/DC)
+        var_f = tf.reduce_sum(tf.square(f_dist) * prob_f, axis=-1, keepdims=True)
+
+        # --- Total Loss ---
+        # Product of variances (scale invariant)
+        uncertainty = var_t * var_f
+
+        # Combined loss
+        loss = self.fft * (tf.reduce_mean(uncertainty) + 0.001 * mass_penalty)
 
         return loss
 
