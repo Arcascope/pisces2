@@ -1,5 +1,5 @@
 """
-Pisces2 data_sets module 
+Pisces2 data_sets module
 
 This module provides functionality for:
 - Loading and managing multi-feature datasets (accelerometer, PSG, etc.)
@@ -42,28 +42,16 @@ from pisces2.data_sets.data_loading import (
 
 # Export data processing functions
 from pisces2.data_sets.data_processing import (
-    check_duplicate_timestamps,
     psg_map,
     psg_to_sleep_wake,
-    resample_accelerometer_data,
-    resample_psg_data,
     align_trim,
     mask_data,
     align_labels,
     calculate_binary_activity,
-    calculate_norm,
-    calculate_jerk,
-    calculate_spectrogram,
     rescale_spectrogram,
-    find_spectrogram_peaks,
     smooth_spectrogram_peaks,
 )
 
-# Export motion extraction
-from pisces2.data_sets.motion_extraction import (
-    MotionExtraction,
-    compute_motion_rates,
-)
 
 # This is for defining what is available when importing * from this module
 __all__ = [
@@ -93,23 +81,13 @@ __all__ = [
     "load_weaver",
     "get_subject_data",
     # Preprocessing
-    "check_duplicate_timestamps",
     "psg_map",
     "psg_to_sleep_wake",
-    "resample_accelerometer_data",
-    "resample_psg_data",
     "align_trim",
     "mask_data",
     "align_labels",
     # Utilities
     "calculate_binary_activity",
-    "calculate_norm",
-    "calculate_jerk",
-    "calculate_spectrogram",
     "rescale_spectrogram",
-    "find_spectrogram_peaks",
     "smooth_spectrogram_peaks",
-    # Motion extraction
-    "MotionExtraction",
-    "compute_motion_rates",
 ]
