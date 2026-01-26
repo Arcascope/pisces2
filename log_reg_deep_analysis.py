@@ -10,6 +10,10 @@ import argparse
 
 from pisces2.model_io import ModelIOBundle
 
+COLE_KRIPKE_KERNEL = np.array(
+    [0.00404, 0.00598, 0.00326, 0.00441, 0.01408, 0.00508, 0.00350, 0.0, 0.0]
+)
+
 
 def gaussian(x, amplitude, mean, std):
     """Gaussian function."""
@@ -66,6 +70,166 @@ def extract_weights_from_keras(model_path):
     except Exception as e:
         print(f"Error reading {model_path}: {e}")
         return None
+
+
+def extract_etc_kernel_from_keras(model_path, kernel_width=71):
+    """Extract EasyToClassify kernel parameters from .keras file and compute the kernel.
+
+    The TrainableGaussianSmoother stores log_sigma and log_A, and the kernel is:
+        A * exp(-0.5 * t^2 / sigma^2)
+    where t is a fixed grid based on the initial sigma_0 = kernel_width / 6.
+    """
+    try:
+        with zipfile.ZipFile(model_path, "r") as z:
+            try:
+                weights_data = z.read("model.weights.h5")
+            except KeyError:
+                return None
+
+            with tempfile.NamedTemporaryFile(suffix=".h5", delete=False) as tmp:
+                tmp.write(weights_data)
+                tmp_path = tmp.name
+
+            with h5py.File(tmp_path, "r") as f:
+                # Try to find trainable_gaussian_smoother weights
+                try:
+                    log_sigma = f["layers/trainable_gaussian_smoother/vars/0"][()]
+                    log_A = f["layers/trainable_gaussian_smoother/vars/1"][()]
+                except KeyError:
+                    print(f"Could not find trainable_gaussian_smoother keys in {model_path.name}")
+                    Path(tmp_path).unlink()
+                    return None
+
+            Path(tmp_path).unlink()
+
+        # Compute the kernel from the learned parameters
+        sigma_0 = kernel_width / 6.0
+        t = np.linspace(-3 * sigma_0, 3 * sigma_0, kernel_width).astype(np.float32)
+
+        sigma = np.exp(log_sigma)
+        A = np.exp(log_A)
+        kernel = A * np.exp(-0.5 * (t / sigma) ** 2)
+
+        return {
+            "kernel": kernel,
+            "log_sigma": log_sigma,
+            "log_A": log_A,
+            "sigma": sigma,
+            "A": A,
+            "t": t,
+        }
+    except Exception as e:
+        print(f"Error reading ETC weights from {model_path}: {e}")
+        return None
+
+
+def analyze_etc_kernels(model_dir: str, kernel_width: int = 71):
+    """Analyze EasyToClassify trained kernels and compare to the fixed initial kernel."""
+    model_path = Path(model_dir)
+    if not model_path.exists():
+        print(f"Directory {model_dir} does not exist.")
+        return
+
+    model_files = sorted(model_path.glob("*.keras"))
+    if not model_files:
+        print(f"No .keras files found in {model_dir}")
+        return
+
+    print(f"Found {len(model_files)} model files in {model_dir}")
+
+    # Extract trained kernels
+    trained_kernels = []
+    sigmas = []
+    amplitudes = []
+
+    for mf in model_files:
+        etc_data = extract_etc_kernel_from_keras(mf, kernel_width)
+        if etc_data is not None:
+            trained_kernels.append(etc_data["kernel"])
+            sigmas.append(etc_data["sigma"])
+            amplitudes.append(etc_data["A"])
+            print(f"  {mf.name}: sigma={etc_data['sigma']:.4f}, A={etc_data['A']:.6f}")
+
+    if not trained_kernels:
+        print("No ETC kernels extracted.")
+        return
+
+    trained_kernels = np.array(trained_kernels)
+    sigmas = np.array(sigmas)
+    amplitudes = np.array(amplitudes)
+
+    # Generate the fixed (initial) kernel for comparison
+    t, fixed_kernel = generate_fixed_kernel(kernel_width)
+
+    # Plotting
+    fig, axes = plt.subplots(2, 2, figsize=(14, 10))
+    fig.suptitle("EasyToClassify Kernel Analysis: Trained vs Fixed", fontsize=14)
+
+    # 1. Kernel overlay (spaghetti + mean)
+    ax1 = axes[0, 0]
+    for i, k in enumerate(trained_kernels):
+        ax1.plot(t, k, alpha=0.3, color="blue", label="Trained" if i == 0 else None)
+    mean_trained = np.mean(trained_kernels, axis=0)
+    ax1.plot(t, mean_trained, color="blue", lw=2, label="Mean Trained")
+    ax1.plot(t, fixed_kernel, color="red", lw=2, ls="--", label="Fixed (Initial)")
+    ax1.set_title("Kernel Weights (Time Domain)")
+    ax1.set_xlabel("Time (centered)")
+    ax1.set_ylabel("Weight")
+    ax1.legend()
+    ax1.grid(True, alpha=0.3)
+
+    # 2. Sigma distribution
+    ax2 = axes[0, 1]
+    sigma_0 = kernel_width / 6.0
+    ax2.hist(sigmas, bins=max(10, len(sigmas) // 2), alpha=0.7, color="blue", edgecolor="black")
+    ax2.axvline(sigma_0, color="red", ls="--", lw=2, label=f"Initial σ₀={sigma_0:.2f}")
+    ax2.axvline(np.mean(sigmas), color="blue", ls="-", lw=2, label=f"Mean σ={np.mean(sigmas):.2f}")
+    ax2.set_title("Learned Sigma Distribution")
+    ax2.set_xlabel("σ (sigma)")
+    ax2.set_ylabel("Count")
+    ax2.legend()
+    ax2.grid(True, alpha=0.3)
+
+    # 3. Amplitude distribution
+    ax3 = axes[1, 0]
+    initial_kernel_unnorm = np.exp(-0.5 * (t / sigma_0) ** 2)
+    initial_A = 1.0 / np.sum(initial_kernel_unnorm)
+    ax3.hist(amplitudes, bins=max(10, len(amplitudes) // 2), alpha=0.7, color="blue", edgecolor="black")
+    ax3.axvline(initial_A, color="red", ls="--", lw=2, label=f"Initial A={initial_A:.4f}")
+    ax3.axvline(np.mean(amplitudes), color="blue", ls="-", lw=2, label=f"Mean A={np.mean(amplitudes):.4f}")
+    ax3.set_title("Learned Amplitude Distribution")
+    ax3.set_xlabel("A (amplitude)")
+    ax3.set_ylabel("Count")
+    ax3.legend()
+    ax3.grid(True, alpha=0.3)
+
+    # 4. FFT comparison
+    ax4 = axes[1, 1]
+    freqs = np.fft.rfftfreq(kernel_width)
+    fft_fixed = np.abs(np.fft.rfft(fixed_kernel))
+    fft_trained_mean = np.abs(np.fft.rfft(mean_trained))
+    ax4.plot(freqs, fft_fixed, color="red", ls="--", lw=2, label="Fixed FFT")
+    ax4.plot(freqs, fft_trained_mean, color="blue", lw=2, label="Mean Trained FFT")
+    ax4.set_title("Frequency Domain")
+    ax4.set_xlabel("Frequency")
+    ax4.set_ylabel("Magnitude")
+    ax4.set_yscale("log")
+    ax4.legend()
+    ax4.grid(True, alpha=0.3)
+
+    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    save_path = model_path.parent / "etc_kernel_analysis.png"
+    plt.savefig(save_path, dpi=150)
+    plt.close(fig)
+    print(f"\nETC kernel analysis saved to: {save_path}")
+
+    # Summary statistics
+    print("\n--- ETC Kernel Analysis Summary ---")
+    print(f"Number of models: {len(trained_kernels)}")
+    print(f"Initial σ₀: {sigma_0:.4f}")
+    print(f"Learned σ: mean={np.mean(sigmas):.4f}, std={np.std(sigmas):.4f}, range=[{np.min(sigmas):.4f}, {np.max(sigmas):.4f}]")
+    print(f"Initial A: {initial_A:.6f}")
+    print(f"Learned A: mean={np.mean(amplitudes):.6f}, std={np.std(amplitudes):.6f}, range=[{np.min(amplitudes):.6f}, {np.max(amplitudes):.6f}]")
 
 
 def analyze_kernels(model_dir: str, n_clusters: int = 1, cache_dir: str | None = None):
@@ -233,6 +397,7 @@ def analyze_kernels(model_dir: str, n_clusters: int = 1, cache_dir: str | None =
 
     # --- Generate Fixed Kernel for Comparison ---
     t, fixed_k = generate_fixed_kernel(n_points)
+    c_k_t = np.linspace(t[0], t[-1], len(COLE_KRIPKE_KERNEL))
     fixed_label = "Fixed (Target)"
 
     # ================= PLOTTING LOOP =================
@@ -262,6 +427,7 @@ def analyze_kernels(model_dir: str, n_clusters: int = 1, cache_dir: str | None =
             mean_ch1 = np.mean(k_ch1_cluster, axis=0)
             ax1.plot(t, mean_ch1, marker="^", lw=2, ls="-", label="Mean Ch1")
         ax1.plot(t, fixed_k, color="red", lw=2, ls="--", label=fixed_label)
+        ax1.plot(c_k_t, COLE_KRIPKE_KERNEL, color="green")
         ax1.set_title("Mean Kernel Weights (Time Domain)")
         ax1.set_xlabel("Time/Index (centered)"), ax1.set_ylabel("Weight Magnitude")
         ax1.legend(), ax1.grid(True, alpha=0.3)
@@ -270,31 +436,32 @@ def analyze_kernels(model_dir: str, n_clusters: int = 1, cache_dir: str | None =
         ax2 = fig.add_subplot(gs[0, 1])
         mc0_1 = mean_ch0.reshape(-1, 1)
         mc1_1 = mean_ch1.reshape(-1, 1)
-        mean_channels = np.concatenate([mc0_1, mc1_1], axis=1)
+        # mean_channels = np.concatenate([mc0_1, mc1_1], axis=1)
 
-        kernel_shape = mean_ch0.shape[0]
+        # kernel_shape = mean_ch0.shape[0]
 
-        if combined_io is not None:
-            print("USING ACTUAL DATA")
-            a = np.lib.stride_tricks.sliding_window_view(
-                combined_io.X, window_shape=kernel_shape, axis=1
-            ).reshape(-1, kernel_shape)
-        else:
-            print("USING SYNTHETIC DATA")
-            a = 1e-3 * np.random.random_sample(size=[5000, kernel_shape])
-        # a =  * np.random.poisson(5.0, size=[5000, kernel_shape])
-        mean_a = np.dot(a, mean_channels)
-        # p = (np.exp(mean_a) / np.sum(np.exp(mean_a), axis=1, keepdims=True))[:, 0]
+        # if combined_io is not None:
+        #     print("USING ACTUAL DATA")
+        #     a = np.lib.stride_tricks.sliding_window_view(
+        #         combined_io.X, window_shape=kernel_shape, axis=1
+        #     ).reshape(-1, kernel_shape)
+        #     mean_a = np.dot(a, mean_channels)
+        #     print(f"a: {a.shape}")
+        #     print(f"mean a: {mean_a.shape}")
         p = np.linspace(0, 1, 500)
         # grad = np.mean(p * (1 - p)) * (mc0_1 - mc1_1)
-        print(f"a: {a.shape}")
-        print(f"mean a: {mean_a.shape}")
         print(f"p shape: {p.shape}")
         grad = p * (1 - p) * (mc0_1 - mc1_1)
         print(f"grad shape: {grad.shape}")
 
         for i in range(grad.shape[0]):
             ax2.plot(t, grad[:, i], color="blue")
+            ax2.plot(
+                c_k_t,
+                (p * (1 - p) * COLE_KRIPKE_KERNEL.reshape(-1, 1))[:, i],
+                color="green",
+                alpha=0.5,
+            )
             ax2.plot(
                 t,
                 (p * (1 - p) * fixed_k.reshape(-1, 1))[:, i],
@@ -434,8 +601,15 @@ if __name__ == "__main__":
         "--dir",
         "-d",
         type=str,
-        required=True,
-        help="Path to results directory containing .keras files",
+        required=False,
+        help="Path to LogReg results directory containing .keras files",
+    )
+    parser.add_argument(
+        "--etc-dir",
+        "-e",
+        type=str,
+        required=False,
+        help="Path to EasyToClassify results directory containing .keras files",
     )
     parser.add_argument(
         "--io-path",
@@ -451,6 +625,21 @@ if __name__ == "__main__":
         default=1,
         help="Number of clusters for K-means. Default=1 (no clustering).",
     )
+    parser.add_argument(
+        "--kernel-width",
+        "-k",
+        type=int,
+        default=71,
+        help="Kernel width for ETC analysis. Default=71.",
+    )
 
     args = parser.parse_args()
-    analyze_kernels(args.dir, args.n_clusters, args.io_path)
+
+    if not args.dir and not args.etc_dir:
+        parser.error("At least one of --dir (-d) or --etc-dir (-e) is required.")
+
+    if args.dir:
+        analyze_kernels(args.dir, args.n_clusters, args.io_path)
+
+    if args.etc_dir:
+        analyze_etc_kernels(args.etc_dir, args.kernel_width)
