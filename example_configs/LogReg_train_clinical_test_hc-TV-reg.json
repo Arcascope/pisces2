@@ -1,0 +1,45 @@
+{
+  "enable_plotting": true,
+  "processing_config": {
+    "type": "frequency_sum"
+  },
+  "model_config": {
+    "name": "2path",
+    "num_classes": 2,
+    "base_dilation": 2,
+    "base_filters": 4,
+    "dilation_multiplier": 3,
+    "filters_multiplier": 3,
+    "kernel_width": 101,
+    "n_main_layers": 0,
+    "n_dilated_layers": 0,
+    "l1reg": 1e-3,
+    "tvreg": 1e-5,
+    "final_regularizer": "tv",
+    "fftreg": 0.0
+  },
+  "cv_config": {
+    "run_extn": "LogReg-tr-clinical-l1reg-1e-3-tv-1e-5-fft-0.0",
+    "training_sets": [
+      "hf_cleaned"
+    ],
+    "testing_sets": [
+      "walch_et_al",
+      "hf_cleaned",
+      "dreamt"
+    ],
+    "validation_sets": [
+      "hf_healthy"
+    ],
+    "cv_type": "LOO",
+    "leave_k_out": null,
+    "mc_iterations": 3
+  },
+  "training_config": {
+    "run_seed": 123,
+    "epochs": 100,
+    "batch_size": 16,
+    "lr": 0.00445,
+    "weight_decay": 0.003
+  }
+}
