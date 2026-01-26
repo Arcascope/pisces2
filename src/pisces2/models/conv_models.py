@@ -316,7 +316,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
                 dilation_multiplier=self.dilation_multiplier,
                 regularizer=self._regularizer,
                 name="wide_branch",
-                channels_in=bool(config.hannels),
+                channels_in=bool(config.channels),
                 channels_out=True,
             )
             if config.n_dilated_layers > 0
@@ -595,18 +595,11 @@ class TwoPathSleepModel(keras.Model, CVModel):
             return model
 
     def get_config(self):
-        config = super(TwoPathSleepModel, self).get_config()
-        config.update(
-            {
-                "num_classes": self.num_classes,
-                "base_filters": self.base_filters,
-                "filters_multiplier": self.filters_multiplier,
-                "kernel_width": self.kernel_width,
-                "base_dilation": self.base_dilation,
-                "dilation_multiplier": self.dilation_multiplier,
-                "l1reg": self.layer_regularization,
-                "regularizer": self.regularizer,
-                "softmax_output": self.softmax_output,
-            }
-        )
-        return config
+        base_config = super(TwoPathSleepModel, self).get_config()
+        base_config.update({"config": self.config.to_dict()})
+        return base_config
+
+    @classmethod
+    def from_config(cls, config):
+        model_config = TwoPathModelConfig.from_dict(config.pop("config"))
+        return cls(config=model_config)

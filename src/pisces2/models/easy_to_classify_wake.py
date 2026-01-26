@@ -246,10 +246,11 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
             return model
 
     def get_config(self):
-        config = super(EasyToClassifyWakeClassifier, self).get_config()
-        config.update(
-            {
-                "kernel_width": self.kernel_width,
-            }
-        )
-        return config
+        base_config = super(EasyToClassifyWakeClassifier, self).get_config()
+        base_config.update({"config": self.config.to_dict()})
+        return base_config
+
+    @classmethod
+    def from_config(cls, config):
+        model_config = EasyToClassifyWakeConfig.from_dict(config.pop("config"))
+        return cls(config=model_config)

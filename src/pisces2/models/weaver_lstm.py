@@ -305,13 +305,11 @@ class LocalGlobalLSTM(keras.Model, CVModel):
             return model
 
     def get_config(self):
-        config = super(LocalGlobalLSTM, self).get_config()
-        config.update(
-            {
-                "local_hidden_dim": self.local_hidden_dim,
-                "global_hidden_dim": self.global_hidden_dim,
-                "dropout": self.dropout_rate,
-                "n_class": self.num_classes,
-            }
-        )
-        return config
+        base_config = super(LocalGlobalLSTM, self).get_config()
+        base_config.update({"config": self.config.to_dict()})
+        return base_config
+
+    @classmethod
+    def from_config(cls, config):
+        model_config = LocalGlobalLSTMConfig.from_dict(config.pop("config"))
+        return cls(config=model_config)
