@@ -50,11 +50,11 @@ class TestTwoPathSerialization(unittest.TestCase):
 
     def test_save_load_trained(self):
         """Test saving and loading a built/trained TwoPathSleepModel."""
-        config = TwoPathModelConfig(num_classes=2)
+        config = TwoPathModelConfig(num_classes=2, x_length=2048, y_length=1024)
         model = TwoPathSleepModel(config=config)
 
-        # Build the model with dummy data
-        x = np.random.randn(2, 2880, 1).astype(np.float32)
+        # Build the model with dummy data (batch, time, freq, channels)
+        x = np.random.randn(2, 2048, 31, 1).astype(np.float32)
         original_output = model(x)
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -197,12 +197,15 @@ class TestRandomForestSerialization(unittest.TestCase):
 
     def test_save_load_trained(self):
         """Test saving and loading a trained RandomForest."""
-        config = RandomForestConfig(num_classes=2, num_trees=10, window=1)
+        # Use explicit x_length and y_length that match input data shape
+        config = RandomForestConfig(
+            num_classes=2, num_trees=10, window=1, x_length=100, y_length=100
+        )
         model = RandomForest(config=config)
 
-        # Train with dummy data
-        x = np.random.randn(4, 1440, 31).astype(np.float32)
-        y = np.random.randint(0, 2, (4, 1440))
+        # Train with dummy data matching config dimensions
+        x = np.random.randn(4, 100, 31).astype(np.float32)
+        y = np.random.randint(0, 2, (4, 100))
         model.train_with_callbacks(
             train_x=x,
             train_y=y,
