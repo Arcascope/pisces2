@@ -17,7 +17,7 @@ pip install -e .
 ```
 If you're using a Mac with Apple Silicon, you may need to install `tensorflow-metal` TensorFlow separately after this step to use the GPU; see the [TensorFlow Mac installation instructions](https://developer.apple.com/metal/tensorflow-plugin/) for details.
 
-### Docker container (Linus/Windows)
+### Docker container (Linux/Windows)
 If you are using Docker, you can build a pisces2 container with the dependencies set up by running `./docker/build_docker.sh`. This will create a Docker image tagged `pisces2:latest`. Note that the base container is not compatible with mac GPUs, so we recommend using a virtual environment on Mac.
 
 You can then start and attach to the container with `./docker/local_run.sh`, which mounts the pisces2 directory into the container at `/home/ubuntu/workspace/` and starts a bash shell.
