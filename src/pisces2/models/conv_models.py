@@ -1,5 +1,6 @@
 from dataclasses import asdict, dataclass
 import json
+import tempfile
 from typing import List, Optional
 from pathlib import Path
 import keras
@@ -12,7 +13,7 @@ import senpy
 
 from pisces2.constants import get_class_names, WAKE_TO_SLEEP_PENALTY
 from pisces2.masked_metrics import MaskedMetrics
-from pisces2.models.cv_model import CVModel
+from pisces2.models.cv_model import CVModel, _create_archive, _extract_archive
 
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
@@ -544,6 +545,54 @@ class TwoPathSleepModel(keras.Model, CVModel):
         with open(tflite_path, "wb") as f:
             f.write(tflite_model)
         print(f"Converted model to TFLite and saved to {tflite_path}")
+
+    def save(self, filepath: str | Path) -> None:
+        """Save model config and weights to .pisces archive.
+
+        Args:
+            filepath: Path to save the model archive (should end in .pisces)
+        """
+        filepath = Path(filepath)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir = Path(tmpdir)
+
+            # Save metadata
+            metadata = {
+                "version": "1.0",
+                "model_class": self.__class__.__name__,
+                "config_class": self.config.__class__.__name__,
+                "config": self.config.to_dict(),
+                "backend": "keras",
+                "is_trained": self.built,
+            }
+            (tmpdir / "metadata.json").write_text(json.dumps(metadata, indent=2))
+
+            # Save Keras model using native format
+            weights_dir = tmpdir / "weights"
+            weights_dir.mkdir()
+            keras.saving.save_model(self, weights_dir / "model.keras")
+
+            # Create zip archive
+            _create_archive(tmpdir, filepath)
+
+    @classmethod
+    def load(cls, filepath: str | Path) -> "TwoPathSleepModel":
+        """Load model from .pisces archive.
+
+        Args:
+            filepath: Path to the .pisces archive
+
+        Returns:
+            New TwoPathSleepModel instance with restored weights
+        """
+        filepath = Path(filepath)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir = Path(tmpdir)
+            _extract_archive(filepath, tmpdir)
+
+            # Load Keras model directly (it handles custom objects via registry)
+            model = keras.saving.load_model(tmpdir / "weights" / "model.keras")
+            return model
 
     def get_config(self):
         config = super(TwoPathSleepModel, self).get_config()

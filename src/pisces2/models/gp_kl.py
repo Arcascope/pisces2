@@ -1,6 +1,8 @@
 """Gaussian Processes and the Karhunen–Loève representation (PCA for temporal RVs) of a stochastic process."""
 
 import json
+import pickle
+import tempfile
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from typing import List, Optional
@@ -19,7 +21,7 @@ from pisces2.configuration.model_configuration import ModelConfig
 import pisces2.data_sets as pds
 import pisces2.processing as pproc
 from pisces2.constants import get_class_names
-from pisces2.models.cv_model import CVModel
+from pisces2.models.cv_model import CVModel, _create_archive, _extract_archive
 from pisces2.models.conv_models import TwoPathSleepModel, TwoPathModelConfig
 
 from pisces2 import constants
@@ -32,6 +34,15 @@ class TimePCAClassifierConfig(ModelConfig):
     x_length: int = constants.MAX_INPUT_LEN // 2
     y_length: int = constants.MAX_INPUT_LEN // 2
     returns_logits: bool = True
+
+    def to_dict(self) -> dict:
+        """Convert to dictionary."""
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "TimePCAClassifierConfig":
+        """Create TimePCAClassifierConfig from dictionary."""
+        return cls(**data)
 
     def make_model(self):
         return TimePCAClassifier(config=self)
@@ -350,3 +361,124 @@ class TimePCAClassifier(CVModel):
         return self.coeff_classifier(
             self._rebatch_x(input_coeffs, n_t=input_t), training=training
         )
+
+    def returns_logits(self) -> bool:
+        return self.config.returns_logits
+
+    def save(self, filepath: str | Path) -> None:
+        """Save model config and weights to .pisces archive.
+
+        Args:
+            filepath: Path to save the model archive (should end in .pisces)
+        """
+        filepath = Path(filepath)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir = Path(tmpdir)
+
+            # Determine if trained (kmeans_ is set after fit)
+            is_trained = self.mixing_coefficient_model.kmeans_ is not None
+
+            # Save metadata
+            metadata = {
+                "version": "1.0",
+                "model_class": "TimePCAClassifier",
+                "config_class": "TimePCAClassifierConfig",
+                "config": self.config.to_dict(),
+                "backend": "hybrid",
+                "is_trained": is_trained,
+            }
+            (tmpdir / "metadata.json").write_text(json.dumps(metadata, indent=2))
+
+            weights_dir = tmpdir / "weights"
+            weights_dir.mkdir()
+
+            if is_trained:
+                # Pickle the mixing coefficient model's fitted state
+                mcm = self.mixing_coefficient_model
+                fitted_state = {
+                    "n_t": mcm.n_t,
+                    "n_f": mcm.n_f,
+                    "kmeans_": mcm.kmeans_,  # sklearn KMeans is picklable
+                    "smoothing_sigma": mcm.smoothing_sigma,
+                    "n_modes": mcm.n_modes,
+                    "regime_solvers": [
+                        {
+                            "mean_vector": solver.mean_vector.numpy(),
+                            "eigenvalues": solver.eigenvalues.numpy(),
+                            "eigenvectors": solver.eigenvectors.numpy(),
+                            "k": solver.k,
+                        }
+                        for solver in mcm.regime_solvers_
+                    ],
+                }
+                with open(weights_dir / "mixing_model.pkl", "wb") as f:
+                    pickle.dump(fitted_state, f)
+
+            # Save embedded classifier using nested .pisces
+            self.coeff_classifier.save(weights_dir / "coeff_classifier.pisces")
+
+            # Create zip archive
+            _create_archive(tmpdir, filepath)
+
+    @classmethod
+    def load(cls, filepath: str | Path) -> "TimePCAClassifier":
+        """Load model from .pisces archive.
+
+        Args:
+            filepath: Path to the .pisces archive
+
+        Returns:
+            New TimePCAClassifier instance with restored weights
+        """
+        filepath = Path(filepath)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir = Path(tmpdir)
+            _extract_archive(filepath, tmpdir)
+
+            # Load metadata
+            metadata = json.loads((tmpdir / "metadata.json").read_text())
+            config = TimePCAClassifierConfig.from_dict(metadata["config"])
+            model = cls(config=config)
+
+            weights_dir = tmpdir / "weights"
+
+            if metadata.get("is_trained", False):
+                # Restore mixing coefficient model state
+                with open(weights_dir / "mixing_model.pkl", "rb") as f:
+                    fitted_state = pickle.load(f)
+
+                mcm = model.mixing_coefficient_model
+                mcm.n_t = fitted_state["n_t"]
+                mcm.n_f = fitted_state["n_f"]
+                mcm.kmeans_ = fitted_state["kmeans_"]
+                mcm.smoothing_sigma = fitted_state["smoothing_sigma"]
+                mcm.n_modes = fitted_state["n_modes"]
+
+                # Reconstruct regime solvers
+                mcm.regime_solvers_ = []
+                for solver_state in fitted_state["regime_solvers"]:
+                    # Create a minimal solver object with the saved state
+                    solver = _ReconstructedKLSolver(
+                        mean_vector=tf.constant(solver_state["mean_vector"], dtype=tf.float64),
+                        eigenvalues=tf.constant(solver_state["eigenvalues"], dtype=tf.float64),
+                        eigenvectors=tf.constant(solver_state["eigenvectors"], dtype=tf.float64),
+                        k=solver_state["k"],
+                    )
+                    mcm.regime_solvers_.append(solver)
+
+            # Load embedded classifier
+            model.coeff_classifier = TwoPathSleepModel.load(
+                weights_dir / "coeff_classifier.pisces"
+            )
+
+            return model
+
+
+class _ReconstructedKLSolver:
+    """A lightweight stand-in for MatrixKLExpansionLogSpace with just the fitted attributes."""
+
+    def __init__(self, mean_vector, eigenvalues, eigenvectors, k):
+        self.mean_vector = mean_vector
+        self.eigenvalues = eigenvalues
+        self.eigenvectors = eigenvectors
+        self.k = k

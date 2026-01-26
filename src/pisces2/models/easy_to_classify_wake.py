@@ -1,5 +1,6 @@
 from dataclasses import asdict, dataclass
 import json
+import tempfile
 from pathlib import Path
 from typing import List
 import keras
@@ -69,6 +70,7 @@ class EasyToClassifyWakeConfig(ModelConfig):
         return EasyToClassifyWakeClassifier(config=self)
 
 
+@keras.saving.register_keras_serializable()
 class EasyToClassifyWakeClassifier(keras.Model, CVModel):
     """For spectrogram inputs.
     Sums along the frequency axis and then applies a Gaussian smoother across `kernel_width` time axis inputs.
@@ -194,6 +196,54 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         inputs = keras.Input(shape=input_shape)
         outputs = self.call(inputs)
         return keras.Model(inputs=inputs, outputs=outputs)
+
+    def save(self, filepath: str | Path) -> None:
+        """Save model config and weights to .pisces archive.
+
+        Args:
+            filepath: Path to save the model archive (should end in .pisces)
+        """
+        filepath = Path(filepath)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir = Path(tmpdir)
+
+            # Save metadata
+            metadata = {
+                "version": "1.0",
+                "model_class": self.__class__.__name__,
+                "config_class": self.config.__class__.__name__,
+                "config": self.config.to_dict(),
+                "backend": "keras",
+                "is_trained": self.built,
+            }
+            (tmpdir / "metadata.json").write_text(json.dumps(metadata, indent=2))
+
+            # Save Keras model using native format
+            weights_dir = tmpdir / "weights"
+            weights_dir.mkdir()
+            keras.saving.save_model(self, weights_dir / "model.keras")
+
+            # Create zip archive
+            _create_archive(tmpdir, filepath)
+
+    @classmethod
+    def load(cls, filepath: str | Path) -> "EasyToClassifyWakeClassifier":
+        """Load model from .pisces archive.
+
+        Args:
+            filepath: Path to the .pisces archive
+
+        Returns:
+            New EasyToClassifyWakeClassifier instance with restored weights
+        """
+        filepath = Path(filepath)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir = Path(tmpdir)
+            _extract_archive(filepath, tmpdir)
+
+            # Load Keras model directly (it handles custom objects via registry)
+            model = keras.saving.load_model(tmpdir / "weights" / "model.keras")
+            return model
 
     def get_config(self):
         config = super(EasyToClassifyWakeClassifier, self).get_config()
