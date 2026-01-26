@@ -28,7 +28,7 @@ from cycler import cycler
 from collections import defaultdict
 from typing import List
 from matplotlib.patches import Patch
-from pisces2.data_sets import rescale_spectrogram, MotionExtraction
+from pisces2.data_sets import rescale_spectrogram
 import matplotlib.colors as mcolors
 import matplotlib.font_manager as fm
 
