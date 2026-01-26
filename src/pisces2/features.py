@@ -283,7 +283,7 @@ class FrequencyBandPeaks(FrequencyFeature):
                 n_peaks[i] = n_peaks_i
 
         spec_dt = spectrogram_result.time_resolution
-        peaks = pds.smooth_spectrogram_peaks(
+        peaks = senpy.smooth_spectrogram_peaks(
             peaks, sampling_rate=spec_dt, max_change_per_sec=15.0
         )
         peaks *= self.peak_scalar

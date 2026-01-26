@@ -299,36 +299,3 @@ def rescale_spectrogram(
         Rescaled spectrogram with values in [0, 1] range
     """
     return Sxx / np.maximum(Sxx.max(axis=axis, keepdims=True), epsilon)
-
-
-def smooth_spectrogram_peaks(
-    spectrogram_peaks: np.ndarray,
-    sampling_rate: float,
-    max_change_per_sec: float = 10.0,
-    filter_sigma: float = 2.0,
-) -> np.ndarray:
-    """
-    Smooth the spectrogram peaks using a Gaussian filter,
-    then enforce a maximum allowable rate of change per second.
-
-    Parameters:
-        spectrogram_peaks: array of peak values (e.g., heart rate in BPM)
-        max_change_per_sec: maximum allowed delta in BPM per second
-        sampling_rate: frequency at which spectrogram peaks are sampled (Hz)
-        filter_sigma: standard deviation for Gaussian filter
-
-    Returns:
-        np.ndarray: smoothed peak signal
-    """
-    # Smooth using Gaussian filter
-    smoothed = ndimage.gaussian_filter1d(spectrogram_peaks, sigma=filter_sigma)
-    # smoothed = spectrogram_peaks.copy()
-
-    # Apply maximum change constraint (clamp derivative)
-    max_delta = max_change_per_sec / sampling_rate
-    constrained = smoothed.copy()
-    for i in range(1, len(smoothed)):
-        delta = constrained[i] - constrained[i - 1]
-        if np.abs(delta) > max_delta:
-            constrained[i] = constrained[i - 1] + np.sign(delta) * max_delta
-    return constrained
