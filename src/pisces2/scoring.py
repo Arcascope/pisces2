@@ -1,4 +1,5 @@
 import csv
+import os
 from pathlib import Path
 from typing import List, Tuple, Dict
 import numpy as np
@@ -96,8 +97,7 @@ class ThresholdFinder:
         # Convert logits to probabilities
         # elements here represent the probability of the target class
         y_pred_prob = to_numpy(
-            tf.softmax(y_pred, axis=-1)
-            if from_logits else y_pred
+            tf.softmax(y_pred, axis=-1) if from_logits else y_pred
         ).flatten()
 
         # Filter out masked values
@@ -293,18 +293,27 @@ def evaluate_predictions(
 
 
 class CSVLogger:
-    def __init__(self, filepath: str, fieldnames: List[str]):
+    def __init__(self, filepath: str | None, fieldnames: List[str]):
         self.filepath = Path(filepath)
 
         self.fieldnames = fieldnames
-        self.output_dir = Path(filepath).parent
-        if not self.filepath.exists():
-            # don't knock out existing records or add extra headers.
-            with open(self.filepath, mode="w") as csvfile:
-                writer = csv.DictWriter(csvfile, fieldnames=self.fieldnames)
-                writer.writeheader()
+        self.output_dir = None
+        if filepath is not None:
+            self.output_dir = Path(filepath).parent
+            os.makedirs(self.output_dir, exist_ok=True)
+            if not self.filepath.exists():
+                # don't knock out existing records or add extra headers.
+                with open(self.filepath, mode="w") as csvfile:
+                    writer = csv.DictWriter(csvfile, fieldnames=self.fieldnames)
+                    writer.writeheader()
+
+    @property
+    def has_output_dir(self) -> bool:
+        return self.output_dir is not None
 
     def log(self, data: Dict[str, float | int | str]):
+        if not self.has_output_dir:
+            return
         with open(self.filepath, mode="a") as csvfile:
             writer = csv.DictWriter(csvfile, fieldnames=self.fieldnames)
             writer.writerow(data)

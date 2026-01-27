@@ -49,7 +49,6 @@ from pisces2.data_sets.data_processing import (
     align_labels,
     calculate_binary_activity,
     rescale_spectrogram,
-    smooth_spectrogram_peaks,
 )
 
 
@@ -89,5 +88,4 @@ __all__ = [
     # Utilities
     "calculate_binary_activity",
     "rescale_spectrogram",
-    "smooth_spectrogram_peaks",
 ]
