@@ -1,4 +1,4 @@
-"""Tests for CVModel serialization (.pisces archive format)."""
+"""Tests for CVModel serialization (.zip archive format)."""
 
 import json
 import tempfile
@@ -30,7 +30,7 @@ class TestTwoPathSerialization(unittest.TestCase):
         model = TwoPathSleepModel(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
+            filepath = Path(tmpdir) / "model.zip"
             model.save(filepath)
 
             # Verify archive exists and is explorable
@@ -58,7 +58,7 @@ class TestTwoPathSerialization(unittest.TestCase):
         original_output = model(x)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
+            filepath = Path(tmpdir) / "model.zip"
             model.save(filepath)
 
             loaded = TwoPathSleepModel.load(filepath)
@@ -75,7 +75,7 @@ class TestTwoPathSerialization(unittest.TestCase):
         model = TwoPathSleepModel(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
+            filepath = Path(tmpdir) / "model.zip"
             model.save(filepath)
 
             loaded = load_model(filepath)
@@ -89,7 +89,7 @@ class TestLocalGlobalLSTMSerialization(unittest.TestCase):
         model = LocalGlobalLSTM(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
+            filepath = Path(tmpdir) / "model.zip"
             model.save(filepath)
 
             loaded = LocalGlobalLSTM.load(filepath)
@@ -105,7 +105,7 @@ class TestLocalGlobalLSTMSerialization(unittest.TestCase):
         original_output = model(x)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
+            filepath = Path(tmpdir) / "model.zip"
             model.save(filepath)
 
             loaded = LocalGlobalLSTM.load(filepath)
@@ -121,7 +121,7 @@ class TestLocalGlobalLSTMSerialization(unittest.TestCase):
         model = LocalGlobalLSTM(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
+            filepath = Path(tmpdir) / "model.zip"
             model.save(filepath)
 
             loaded = load_model(filepath)
@@ -135,7 +135,7 @@ class TestRandomForestSerialization(unittest.TestCase):
         model = RandomForest(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
+            filepath = Path(tmpdir) / "model.zip"
             model.save(filepath)
 
             # Verify metadata
@@ -174,7 +174,7 @@ class TestRandomForestSerialization(unittest.TestCase):
         )
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
+            filepath = Path(tmpdir) / "model.zip"
             model.save(filepath)
 
             # Verify metadata indicates trained
@@ -196,7 +196,7 @@ class TestRandomForestSerialization(unittest.TestCase):
         model = RandomForest(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
+            filepath = Path(tmpdir) / "model.zip"
             model.save(filepath)
 
             loaded = load_model(filepath)
@@ -210,7 +210,7 @@ class TestTimePCAClassifierSerialization(unittest.TestCase):
         model = TimePCAClassifier(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
+            filepath = Path(tmpdir) / "model.zip"
             model.save(filepath)
 
             # Verify metadata
@@ -229,7 +229,7 @@ class TestTimePCAClassifierSerialization(unittest.TestCase):
         model = TimePCAClassifier(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
+            filepath = Path(tmpdir) / "model.zip"
             model.save(filepath)
 
             loaded = load_model(filepath)
@@ -238,12 +238,12 @@ class TestTimePCAClassifierSerialization(unittest.TestCase):
 
 class TestArchiveFormat(unittest.TestCase):
     def test_archive_is_zip_explorable(self):
-        """Test that .pisces files are standard zip archives."""
+        """Test that .zip files are standard zip archives."""
         config = TwoPathModelConfig(num_classes=2)
         model = TwoPathSleepModel(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
+            filepath = Path(tmpdir) / "model.zip"
             model.save(filepath)
 
             # Should be a valid zip file
@@ -263,7 +263,7 @@ class TestArchiveFormat(unittest.TestCase):
         model = TwoPathSleepModel(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
+            filepath = Path(tmpdir) / "model.zip"
             model.save(filepath)
 
             with zipfile.ZipFile(filepath, "r") as zf:

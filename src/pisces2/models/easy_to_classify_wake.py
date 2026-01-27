@@ -9,7 +9,10 @@ from keras import layers
 
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
-from pisces2.models.cv_model import CVModel, _create_archive, _extract_archive
+from pisces2.constants import get_class_names
+from pisces2.masked_metrics import MaskedMetrics
+from pisces2.models.cv_model import CVModel
+from pisces2.utils import _create_archive, _extract_archive
 
 
 @dataclass
@@ -198,10 +201,10 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         return keras.Model(inputs=inputs, outputs=outputs)
 
     def save(self, filepath: str | Path) -> None:
-        """Save model config and weights to .pisces archive.
+        """Save model config and weights to .zip archive.
 
         Args:
-            filepath: Path to save the model archive (should end in .pisces)
+            filepath: Path to save the model archive (should end in .zip)
         """
         filepath = Path(filepath)
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -228,10 +231,10 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
 
     @classmethod
     def load(cls, filepath: str | Path) -> "EasyToClassifyWakeClassifier":
-        """Load model from .pisces archive.
+        """Load model from .zip archive.
 
         Args:
-            filepath: Path to the .pisces archive
+            filepath: Path to the .zip archive
 
         Returns:
             New EasyToClassifyWakeClassifier instance with restored weights

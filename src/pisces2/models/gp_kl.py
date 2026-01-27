@@ -21,7 +21,8 @@ from pisces2.configuration.model_configuration import ModelConfig
 import pisces2.data_sets as pds
 import pisces2.processing as pproc
 from pisces2.constants import get_class_names
-from pisces2.models.cv_model import CVModel, _create_archive, _extract_archive
+from pisces2.models.cv_model import CVModel
+from pisces2.utils import _create_archive, _extract_archive
 from pisces2.models.conv_models import TwoPathSleepModel, TwoPathModelConfig
 
 from pisces2 import constants
@@ -366,10 +367,10 @@ class TimePCAClassifier(CVModel):
         return self.config.returns_logits
 
     def save(self, filepath: str | Path) -> None:
-        """Save model config and weights to .pisces archive.
+        """Save model config and weights to .zip archive.
 
         Args:
-            filepath: Path to save the model archive (should end in .pisces)
+            filepath: Path to save the model archive (should end in .zip)
         """
         filepath = Path(filepath)
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -414,18 +415,18 @@ class TimePCAClassifier(CVModel):
                 with open(weights_dir / "mixing_model.pkl", "wb") as f:
                     pickle.dump(fitted_state, f)
 
-            # Save embedded classifier using nested .pisces
-            self.coeff_classifier.save(weights_dir / "coeff_classifier.pisces")
+            # Save embedded classifier using nested .zip
+            self.coeff_classifier.save(weights_dir / "coeff_classifier.zip")
 
             # Create zip archive
             _create_archive(tmpdir, filepath)
 
     @classmethod
     def load(cls, filepath: str | Path) -> "TimePCAClassifier":
-        """Load model from .pisces archive.
+        """Load model from .zip archive.
 
         Args:
-            filepath: Path to the .pisces archive
+            filepath: Path to the .zip archive
 
         Returns:
             New TimePCAClassifier instance with restored weights
@@ -459,16 +460,22 @@ class TimePCAClassifier(CVModel):
                 for solver_state in fitted_state["regime_solvers"]:
                     # Create a minimal solver object with the saved state
                     solver = _ReconstructedKLSolver(
-                        mean_vector=tf.constant(solver_state["mean_vector"], dtype=tf.float64),
-                        eigenvalues=tf.constant(solver_state["eigenvalues"], dtype=tf.float64),
-                        eigenvectors=tf.constant(solver_state["eigenvectors"], dtype=tf.float64),
+                        mean_vector=tf.constant(
+                            solver_state["mean_vector"], dtype=tf.float64
+                        ),
+                        eigenvalues=tf.constant(
+                            solver_state["eigenvalues"], dtype=tf.float64
+                        ),
+                        eigenvectors=tf.constant(
+                            solver_state["eigenvectors"], dtype=tf.float64
+                        ),
                         k=solver_state["k"],
                     )
                     mcm.regime_solvers_.append(solver)
 
             # Load embedded classifier
             model.coeff_classifier = TwoPathSleepModel.load(
-                weights_dir / "coeff_classifier.pisces"
+                weights_dir / "coeff_classifier.zip"
             )
 
             return model

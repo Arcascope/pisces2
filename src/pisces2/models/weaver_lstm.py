@@ -11,7 +11,8 @@ import tensorflow as tf
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
 from pisces2.masked_metrics import MaskedMetrics
-from pisces2.models.cv_model import CVModel, _create_archive, _extract_archive
+from pisces2.utils import _create_archive, _extract_archive
+from pisces2.models.cv_model import CVModel
 
 
 @dataclass
@@ -222,10 +223,9 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         if checkpoint_path is not None:
             callbacks.append(
                 keras.callbacks.ModelCheckpoint(
-                    filepath=checkpoint_path,
-                    save_best_only=True,
-                    monitor="val_loss"
-                ))
+                    filepath=checkpoint_path, save_best_only=True, monitor="val_loss"
+                )
+            )
         history = self.fit(
             train_x,
             train_y,
@@ -257,10 +257,10 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         print(f"Converted model to TFLite and saved to {tflite_path}")
 
     def save(self, filepath: str | Path) -> None:
-        """Save model config and weights to .pisces archive.
+        """Save model config and weights to .zip archive.
 
         Args:
-            filepath: Path to save the model archive (should end in .pisces)
+            filepath: Path to save the model archive (should end in .zip)
         """
         filepath = Path(filepath)
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -287,10 +287,10 @@ class LocalGlobalLSTM(keras.Model, CVModel):
 
     @classmethod
     def load(cls, filepath: str | Path) -> "LocalGlobalLSTM":
-        """Load model from .pisces archive.
+        """Load model from .zip archive.
 
         Args:
-            filepath: Path to the .pisces archive
+            filepath: Path to the .zip archive
 
         Returns:
             New LocalGlobalLSTM instance with restored weights
