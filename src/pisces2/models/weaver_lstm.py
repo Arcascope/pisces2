@@ -1,5 +1,6 @@
 from dataclasses import asdict, dataclass
 import json
+import tempfile
 from pathlib import Path
 from typing import List
 import numpy as np
@@ -10,6 +11,7 @@ import tensorflow as tf
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
 from pisces2.masked_metrics import MaskedMetrics
+from pisces2.utils import create_archive, extract_archive
 from pisces2.models.cv_model import CVModel
 
 
@@ -221,10 +223,9 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         if checkpoint_path is not None:
             callbacks.append(
                 keras.callbacks.ModelCheckpoint(
-                    filepath=checkpoint_path,
-                    save_best_only=True,
-                    monitor="val_loss"
-                ))
+                    filepath=checkpoint_path, save_best_only=True, monitor="val_loss"
+                )
+            )
         history = self.fit(
             train_x,
             train_y,
@@ -255,14 +256,60 @@ class LocalGlobalLSTM(keras.Model, CVModel):
             f.write(tflite_model)
         print(f"Converted model to TFLite and saved to {tflite_path}")
 
-    def get_config(self):
-        config = super(LocalGlobalLSTM, self).get_config()
-        config.update(
-            {
-                "local_hidden_dim": self.local_hidden_dim,
-                "global_hidden_dim": self.global_hidden_dim,
-                "dropout": self.dropout_rate,
-                "n_class": self.num_classes,
+    def save(self, filepath: str | Path) -> None:
+        """Save model config and weights to .zip archive.
+
+        Args:
+            filepath: Path to save the model archive (should end in .zip)
+        """
+        filepath = Path(filepath)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir = Path(tmpdir)
+
+            # Save metadata
+            metadata = {
+                "version": "1.0",
+                "model_class": self.__class__.__name__,
+                "config_class": self.config.__class__.__name__,
+                "config": self.config.to_dict(),
+                "backend": "keras",
+                "is_trained": self.built,
             }
-        )
-        return config
+            (tmpdir / "metadata.json").write_text(json.dumps(metadata, indent=2))
+
+            # Save Keras model using native format
+            weights_dir = tmpdir / "weights"
+            weights_dir.mkdir()
+            keras.saving.save_model(self, weights_dir / "model.keras")
+
+            # Create zip archive
+            create_archive(tmpdir, filepath)
+
+    @classmethod
+    def load(cls, filepath: str | Path) -> "LocalGlobalLSTM":
+        """Load model from .zip archive.
+
+        Args:
+            filepath: Path to the .zip archive
+
+        Returns:
+            New LocalGlobalLSTM instance with restored weights
+        """
+        filepath = Path(filepath)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir = Path(tmpdir)
+            extract_archive(filepath, tmpdir)
+
+            # Load Keras model directly (it handles custom objects via registry)
+            model = keras.saving.load_model(tmpdir / "weights" / "model.keras")
+            return model
+
+    def get_config(self):
+        base_config = super(LocalGlobalLSTM, self).get_config()
+        base_config.update({"config": self.config.to_dict()})
+        return base_config
+
+    @classmethod
+    def from_config(cls, config):
+        model_config = LocalGlobalLSTMConfig.from_dict(config.pop("config"))
+        return cls(config=model_config)

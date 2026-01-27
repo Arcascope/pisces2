@@ -1,5 +1,6 @@
 from dataclasses import asdict, dataclass
 import json
+import tempfile
 from typing import List, Optional
 from pathlib import Path
 import keras
@@ -13,6 +14,7 @@ import senpy
 from pisces2.constants import get_class_names, WAKE_TO_SLEEP_PENALTY
 from pisces2.masked_metrics import MaskedMetrics
 from pisces2.models.cv_model import CVModel
+from pisces2.utils import create_archive, extract_archive
 
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
@@ -262,7 +264,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
         **kwargs,
     ):
         super(TwoPathSleepModel, self).__init__(**kwargs)
-        self.config: TwoPathModelConfig
+        self.config: TwoPathModelConfig = config
         self.num_classes = config.num_classes
         self.base_filters = config.base_filters
         self.filters_multiplier = config.filters_multiplier
@@ -315,7 +317,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
                 dilation_multiplier=self.dilation_multiplier,
                 regularizer=self._regularizer,
                 name="wide_branch",
-                channels_in=bool(config.hannels),
+                channels_in=bool(config.channels),
                 channels_out=True,
             )
             if config.n_dilated_layers > 0
@@ -545,19 +547,60 @@ class TwoPathSleepModel(keras.Model, CVModel):
             f.write(tflite_model)
         print(f"Converted model to TFLite and saved to {tflite_path}")
 
-    def get_config(self):
-        config = super(TwoPathSleepModel, self).get_config()
-        config.update(
-            {
-                "num_classes": self.num_classes,
-                "base_filters": self.base_filters,
-                "filters_multiplier": self.filters_multiplier,
-                "kernel_width": self.kernel_width,
-                "base_dilation": self.base_dilation,
-                "dilation_multiplier": self.dilation_multiplier,
-                "l1reg": self.layer_regularization,
-                "regularizer": self.regularizer,
-                "softmax_output": self.softmax_output,
+    def save(self, filepath: str | Path) -> None:
+        """Save model config and weights to .zip archive.
+
+        Args:
+            filepath: Path to save the model archive (should end in .zip)
+        """
+        filepath = Path(filepath)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir = Path(tmpdir)
+
+            # Save metadata
+            metadata = {
+                "version": "1.0",
+                "model_class": self.__class__.__name__,
+                "config_class": self.config.__class__.__name__,
+                "config": self.config.to_dict(),
+                "backend": "keras",
+                "is_trained": self.built,
             }
-        )
-        return config
+            (tmpdir / "metadata.json").write_text(json.dumps(metadata, indent=2))
+
+            # Save Keras model using native format
+            weights_dir = tmpdir / "weights"
+            weights_dir.mkdir()
+            keras.saving.save_model(self, weights_dir / "model.keras")
+
+            # Create zip archive
+            create_archive(tmpdir, filepath)
+
+    @classmethod
+    def load(cls, filepath: str | Path) -> "TwoPathSleepModel":
+        """Load model from .zip archive.
+
+        Args:
+            filepath: Path to the .zip archive
+
+        Returns:
+            New TwoPathSleepModel instance with restored weights
+        """
+        filepath = Path(filepath)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir = Path(tmpdir)
+            extract_archive(filepath, tmpdir)
+
+            # Load Keras model directly (it handles custom objects via registry)
+            model = keras.saving.load_model(tmpdir / "weights" / "model.keras")
+            return model
+
+    def get_config(self):
+        base_config = super(TwoPathSleepModel, self).get_config()
+        base_config.update({"config": self.config.to_dict()})
+        return base_config
+
+    @classmethod
+    def from_config(cls, config):
+        model_config = TwoPathModelConfig.from_dict(config.pop("config"))
+        return cls(config=model_config)
