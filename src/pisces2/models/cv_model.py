@@ -1,7 +1,14 @@
 from pathlib import Path
-from typing import List
+from typing import List, TYPE_CHECKING
+import json
+import shutil
+import tempfile
+import zipfile
 import numpy as np
 import keras
+
+if TYPE_CHECKING:
+    from pisces2.models.cv_model import CVModel
 
 
 class CVModel:
@@ -12,9 +19,10 @@ class CVModel:
     - Prepare input/output bundles with caching
     - Train with custom callbacks and metrics
     """
+
     def __init__(self, config):
         self.config = config
-    
+
     def returns_logits(self) -> bool:
         raise NotImplementedError("Models should determine this at the model level.")
 
@@ -36,13 +44,32 @@ class CVModel:
         raise NotImplementedError(
             "Models should define their own training loop that compiles appropriate metrics."
         )
-    
+
     def infer(self, input_x: np.ndarray) -> np.ndarray:
         # In case your model subclasses keras.Model, you can replace this method with:
         # def infer(self, input_x: np.ndarray) -> np.ndarray:
         #     return self.call(input_x, training=False)
 
-
         raise NotImplementedError(
             "Models should define their own method for turning inputs into outputs."
         )
+
+    def save(self, filepath: str | Path) -> None:
+        """Save model config and weights to .zip archive.
+
+        Args:
+            filepath: Path to save the model archive (should end in .zip )
+        """
+        raise NotImplementedError("Models should implement their own save method.")
+
+    @classmethod
+    def load(cls, filepath: str | Path) -> "CVModel":
+        """Load model from .zip archive.
+
+        Args:
+            filepath: Path to the .zip archive
+
+        Returns:
+            New instance of the model with restored weights
+        """
+        raise NotImplementedError("Models should implement their own load classmethod.")
