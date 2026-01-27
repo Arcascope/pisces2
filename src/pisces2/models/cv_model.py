@@ -33,9 +33,10 @@ class CVModel:
     - Prepare input/output bundles with caching
     - Train with custom callbacks and metrics
     """
+
     def __init__(self, config):
         self.config = config
-    
+
     def returns_logits(self) -> bool:
         raise NotImplementedError("Models should determine this at the model level.")
 
@@ -57,37 +58,32 @@ class CVModel:
         raise NotImplementedError(
             "Models should define their own training loop that compiles appropriate metrics."
         )
-    
+
     def infer(self, input_x: np.ndarray) -> np.ndarray:
         # In case your model subclasses keras.Model, you can replace this method with:
         # def infer(self, input_x: np.ndarray) -> np.ndarray:
         #     return self.call(input_x, training=False)
-
 
         raise NotImplementedError(
             "Models should define their own method for turning inputs into outputs."
         )
 
     def save(self, filepath: str | Path) -> None:
-        """Save model config and weights to .pisces archive.
+        """Save model config and weights to .zip archive.
 
         Args:
-            filepath: Path to save the model archive (should end in .pisces)
+            filepath: Path to save the model archive (should end in .zip )
         """
-        raise NotImplementedError(
-            "Models should implement their own save method."
-        )
+        raise NotImplementedError("Models should implement their own save method.")
 
     @classmethod
     def load(cls, filepath: str | Path) -> "CVModel":
-        """Load model from .pisces archive.
+        """Load model from .zip archive.
 
         Args:
-            filepath: Path to the .pisces archive
+            filepath: Path to the .zip archive
 
         Returns:
             New instance of the model with restored weights
         """
-        raise NotImplementedError(
-            "Models should implement their own load classmethod."
-        )
+        raise NotImplementedError("Models should implement their own load classmethod.")

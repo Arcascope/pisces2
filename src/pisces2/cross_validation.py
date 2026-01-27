@@ -22,26 +22,27 @@ def print_timing_report(timings: List[float], tag: str = ""):
     print(f"{tag} > LAST: {timings[-1]:0.3f} seconds")
     print(f"{tag} > MEAN: {mean:0.3f}±{stdev:0.3f} seconds")
 
+
 def lr_scheduler_callback(
     monitor_metric: str = "val_loss",
     metric_mode: str = "min",
     initial_patience: int = 10,
     reduce_every: int = 10,
-    natural_decay_rate: float = -0.2
+    natural_decay_rate: float = -0.2,
 ) -> List[keras.callbacks.Callback]:
     """Exponential decay on LR on fixed epoch schedule, after initial patience."""
+
     def scheduler(epoch: int, lr: float) -> float:
-        # if initial period is over, and epoch is divisible by step frequency, 
+        # if initial period is over, and epoch is divisible by step frequency,
         # scale `lr` by `e^(lnr)` where `lnr` = natural decay rate
         if (epoch >= initial_patience) and (epoch % reduce_every == 0):
             return lr * np.exp(natural_decay_rate)
         return lr
 
-    callbacks = [
-        keras.callbacks.LearningRateScheduler(scheduler, verbose=0)
-    ]
+    callbacks = [keras.callbacks.LearningRateScheduler(scheduler, verbose=0)]
 
     return callbacks
+
 
 def lr_adjust_and_early_stopping_callbacks(
     checkpoint_path: Path,
@@ -51,8 +52,9 @@ def lr_adjust_and_early_stopping_callbacks(
     reduce_lr_patience: int = 15,
 ) -> List[keras.callbacks.Callback]:
     """Provides callbacks that stop early once `monitor_metric` fails to improve (as defined by `metric_mode`), and adjust learning rate on the same improvement but with a different patience.
-    
-    NOTE! This can give inconsistent behavior, eg early stopping before the model is trained sufficiently if the validation set takes longer to grok."""
+
+    NOTE! This can give inconsistent behavior, eg early stopping before the model is trained sufficiently if the validation set takes longer to grok.
+    """
     callbacks = [
         keras.callbacks.EarlyStopping(
             monitor=monitor_metric,
@@ -237,8 +239,11 @@ def leave_one_out_with_scorer(
                 if callbacks_factory is not None
                 else []
             )
-            checkpoint_path = checkpoint_path_factory(unique_run_id) \
-                if checkpoint_path_factory is not None else None
+            checkpoint_path = (
+                checkpoint_path_factory(unique_run_id)
+                if checkpoint_path_factory is not None
+                else None
+            )
             train_start = time()
             model.train_with_callbacks(
                 train_x=X_train,
@@ -254,6 +259,10 @@ def leave_one_out_with_scorer(
                 train_verbose=verbose,
                 fit_seed=fit_seed,
             )
+            if checkpoint_path is not None:
+                checkpoint_extn = checkpoint_path.name.split(".")[-1]
+                final_name = checkpoint_path.name.replace(f".{checkpoint_extn}", ".zip")
+                model.save(checkpoint_path.parent / final_name)
             train_end = time()
 
             training_times.append(train_end - train_start)

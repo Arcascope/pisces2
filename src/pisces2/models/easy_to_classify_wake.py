@@ -9,7 +9,7 @@ from keras import layers
 
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
-from pisces2.models.cv_model import CVModel
+from pisces2.models.cv_model import CVModel, _create_archive, _extract_archive
 
 
 @dataclass
