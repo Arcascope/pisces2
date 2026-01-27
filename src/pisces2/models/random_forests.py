@@ -8,7 +8,7 @@ import numpy as np
 import ydf
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
-from pisces2.utils import _create_archive, _extract_archive
+from pisces2.utils import create_archive, extract_archive
 from pisces2.models.cv_model import CVModel
 from pisces2.utils import pad_or_truncate
 
@@ -199,7 +199,7 @@ class RandomForest(CVModel):
                 self.forest.save(str(weights_dir / "model"))  # YDF saves as directory
 
             # Create zip archive
-            _create_archive(tmpdir, filepath)
+            create_archive(tmpdir, filepath)
 
     @classmethod
     def load(cls, filepath: str | Path) -> "RandomForest":
@@ -214,7 +214,7 @@ class RandomForest(CVModel):
         filepath = Path(filepath)
         with tempfile.TemporaryDirectory() as tmpdir:
             tmpdir = Path(tmpdir)
-            _extract_archive(filepath, tmpdir)
+            extract_archive(filepath, tmpdir)
 
             # Load metadata
             metadata = json.loads((tmpdir / "metadata.json").read_text())
