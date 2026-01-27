@@ -139,7 +139,6 @@ class CVOrchestrator:
         scorer_config = ScorerConfig(
             num_classes=self.model_config.num_classes,
             target_sleep_accuracy=self.cv_config.target_sleep_accuracy,
-            log_batch=False,
         )
 
         csv_path = (

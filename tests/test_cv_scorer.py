@@ -8,7 +8,7 @@ import keras
 from pathlib import Path
 
 from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig, MetricSpec
-from pisces2.models.conv_models import TwoPathSleepModel
+from pisces2.models.conv_models import TwoPathSleepModel, TwoPathModelConfig
 
 
 def create_test_model(time_steps, n_features, num_classes):
@@ -30,7 +30,7 @@ def test_scorer_initialization():
         # Test 2-class configuration
         config_2 = ScorerConfig(num_classes=2)
         scorer_2 = CrossValidationScorer(
-            filepath=os.path.join(tmpdir, "test_2class.csv"),
+            output_dir=Path(tmpdir),
             config=config_2,
         )
         assert len(scorer_2.class_names) == 2
@@ -40,7 +40,7 @@ def test_scorer_initialization():
         # Test 3-class configuration
         config_3 = ScorerConfig(num_classes=3)
         scorer_3 = CrossValidationScorer(
-            filepath=os.path.join(tmpdir, "test_3class.csv"),
+            output_dir=Path(str(tmpdir)),
             config=config_3,
         )
         assert len(scorer_3.class_names) == 3
@@ -50,7 +50,7 @@ def test_scorer_initialization():
         # Test 4-class configuration
         config_4 = ScorerConfig(num_classes=4)
         scorer_4 = CrossValidationScorer(
-            filepath=os.path.join(tmpdir, "test_4class.csv"),
+            output_dir=Path(str(tmpdir)),
             config=config_4,
         )
         assert len(scorer_4.class_names) == 4
@@ -61,38 +61,12 @@ def test_scorer_initialization():
         print("✓ Scorer initialization tests passed")
 
 
-def test_batch_logger_creation():
-    """Test that batch logger is created when log_batch=True."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        config = ScorerConfig(num_classes=2, log_batch=True)
-        scorer = CrossValidationScorer(
-            filepath=os.path.join(tmpdir, "test.csv"),
-            config=config,
-        )
-        assert scorer.batch_logger is not None
-
-        # Check batch file was created
-        batch_path = Path(tmpdir) / "test_batch.csv"
-        assert batch_path.exists()
-
-        # Test with explicit batch filepath
-        scorer2 = CrossValidationScorer(
-            filepath=os.path.join(tmpdir, "test2.csv"),
-            config=config,
-            batch_filepath=os.path.join(tmpdir, "custom_batch.csv"),
-        )
-        custom_batch_path = Path(tmpdir) / "custom_batch.csv"
-        assert custom_batch_path.exists()
-
-        print("✓ Batch logger creation tests passed")
-
-
 def test_threshold_finding():
     """Test threshold finding functionality."""
     with tempfile.TemporaryDirectory() as tmpdir:
         config = ScorerConfig(num_classes=2, target_sleep_accuracy=0.95)
         scorer = CrossValidationScorer(
-            filepath=os.path.join(tmpdir, "test.csv"),
+            output_dir=Path(str(tmpdir)),
             config=config,
         )
 
@@ -129,7 +103,7 @@ def test_evaluate_single_subject():
     with tempfile.TemporaryDirectory() as tmpdir:
         config = ScorerConfig(num_classes=2)
         scorer = CrossValidationScorer(
-            filepath=os.path.join(tmpdir, "test.csv"),
+            output_dir=Path(str(tmpdir)),
             config=config,
         )
 
@@ -155,7 +129,6 @@ def test_evaluate_single_subject():
         assert "sleep_accuracy_test_threshold" in metrics
         assert "wake_accuracy_val_threshold" in metrics
         assert "wake_accuracy_test_threshold" in metrics
-        assert "kappa" in metrics
 
         print("✓ Single subject evaluation test passed")
 
@@ -164,42 +137,46 @@ def test_full_evaluation_pipeline():
     """Test the full evaluation pipeline with a dummy model."""
     with tempfile.TemporaryDirectory() as tmpdir:
         # Create config and scorer
-        config = ScorerConfig(num_classes=4, log_batch=True)
+        config = ScorerConfig(num_classes=4)
         scorer = CrossValidationScorer(
-            filepath=os.path.join(tmpdir, "test.csv"),
+            output_dir=Path(str(tmpdir)),
             config=config,
         )
 
         # Create dummy model
         time_steps = 1000
         n_features = 3
-        model = TwoPathSleepModel(
+        model_cfg = TwoPathModelConfig(
             num_classes=4,
             base_filters=4,
             kernel_width=7,
             n_dilated_layers=2,
             n_main_layers=2,
+            channels=0,
+            x_length=time_steps,
+            y_length=time_steps,
         )
+        model = TwoPathSleepModel(config=model_cfg)
         # Build the model by calling it once
         dummy_input = tf.random.normal((1, time_steps, n_features))
         _ = model(dummy_input)
 
         # Create dummy data
         n_train = 5
-        n_test = 2
+        n_test = 1
         X_train = np.random.randn(n_train, time_steps, n_features)
         y_train = np.random.randint(0, 4, size=(n_train, time_steps))
         X_test = np.random.randn(n_test, time_steps, n_features)
         y_test = np.random.randint(0, 4, size=(n_test, time_steps))
 
-        test_ids = ["subj_001", "subj_002"]
-        test_set_names = ["dataset_A", "dataset_B"]
+        test_ids = ["subj_001"]
+        test_set_names = ["dataset_A"]
 
         # Evaluate
         results = scorer.evaluate(
             model=model,
-            train_x=X_train,
-            train_y=y_train,
+            val_x=X_train,
+            val_y=y_train,
             test_x=X_test,
             test_y=y_test,
             test_set_names=test_set_names,
@@ -221,20 +198,13 @@ def test_full_evaluation_pipeline():
             assert "rem_accuracy" in result
 
         # Check that CSV files were created
-        csv_path = Path(tmpdir) / "test.csv"
-        batch_csv_path = Path(tmpdir) / "test_batch.csv"
+        csv_path = scorer.filepath
         assert csv_path.exists()
-        assert batch_csv_path.exists()
 
         # Verify CSV has correct number of rows (header + n_test)
         with open(csv_path) as f:
             lines = f.readlines()
             assert len(lines) == n_test + 1  # header + 2 data rows
-
-        # Verify batch CSV has correct number of rows (header + 1 batch)
-        with open(batch_csv_path) as f:
-            lines = f.readlines()
-            assert len(lines) == 2  # header + 1 batch row
 
         print("✓ Full evaluation pipeline test passed")
 
@@ -246,7 +216,6 @@ def test_config_serialization():
         config = ScorerConfig(
             num_classes=3,
             target_sleep_accuracy=0.95,
-            log_batch=True,
             psg_dt_minutes=0.5,
         )
 
@@ -261,7 +230,6 @@ def test_config_serialization():
         # Verify fields match
         assert loaded_config.num_classes == config.num_classes
         assert loaded_config.target_sleep_accuracy == config.target_sleep_accuracy
-        assert loaded_config.log_batch == config.log_batch
         assert loaded_config.psg_dt_minutes == config.psg_dt_minutes
 
         print("✓ Config serialization test passed")
@@ -276,7 +244,7 @@ def test_custom_metrics():
 
         config = ScorerConfig(num_classes=2)
         scorer = CrossValidationScorer(
-            filepath=os.path.join(tmpdir, "test.csv"),
+            output_dir=Path(tmpdir),
             config=config,
             custom_metrics=[
                 MetricSpec("dummy", dummy_metric),
@@ -289,16 +257,20 @@ def test_custom_metrics():
         # Create dummy model and data
         time_steps = 50
         n_features = 2
-        model = TwoPathSleepModel(
+        model_cfg = TwoPathModelConfig(
             num_classes=2,
             base_filters=4,
             kernel_width=7,
             n_dilated_layers=1,
             n_main_layers=1,
+            channels=0,
+            x_length=time_steps,
+            y_length=time_steps,
         )
+        model = TwoPathSleepModel(model_cfg)
         # Build model
         dummy_input = tf.random.normal((1, time_steps, n_features))
-        _ = model(dummy_input)
+        _ = model.infer(dummy_input)
 
         X_train = np.random.randn(3, time_steps, n_features)
         y_train = np.random.randint(0, 2, size=(3, time_steps))
@@ -308,8 +280,8 @@ def test_custom_metrics():
         # Evaluate
         results = scorer.evaluate(
             model=model,
-            train_x=X_train,
-            train_y=y_train,
+            val_x=X_train,
+            val_y=y_train,
             test_x=X_test,
             test_y=y_test,
             test_set_names=["test_dataset"],

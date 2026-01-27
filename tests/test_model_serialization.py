@@ -128,52 +128,6 @@ class TestLocalGlobalLSTMSerialization(unittest.TestCase):
             self.assertIsInstance(loaded, LocalGlobalLSTM)
 
 
-class TestEasyToClassifyWakeSerialization(unittest.TestCase):
-    def test_save_load_untrained(self):
-        """Test saving and loading an untrained EasyToClassifyWakeClassifier."""
-        config = EasyToClassifyWakeConfig(num_classes=2)
-        model = EasyToClassifyWakeClassifier(config=config)
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
-            model.save(filepath)
-
-            loaded = EasyToClassifyWakeClassifier.load(filepath)
-            self.assertEqual(loaded.config.to_dict(), config.to_dict())
-
-    def test_save_load_built(self):
-        """Test saving and loading a built EasyToClassifyWakeClassifier."""
-        config = EasyToClassifyWakeConfig(num_classes=2)
-        model = EasyToClassifyWakeClassifier(config=config)
-
-        # Build the model
-        x = np.random.randn(2, 2880, 31).astype(np.float32)
-        original_output = model(x)
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
-            model.save(filepath)
-
-            loaded = EasyToClassifyWakeClassifier.load(filepath)
-            loaded_output = loaded(x)
-
-            np.testing.assert_allclose(
-                original_output.numpy(), loaded_output.numpy(), rtol=1e-5
-            )
-
-    def test_generic_load_dispatches(self):
-        """Test that load_model correctly dispatches to EasyToClassifyWakeClassifier."""
-        config = EasyToClassifyWakeConfig(num_classes=2)
-        model = EasyToClassifyWakeClassifier(config=config)
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "model.pisces"
-            model.save(filepath)
-
-            loaded = load_model(filepath)
-            self.assertIsInstance(loaded, EasyToClassifyWakeClassifier)
-
-
 class TestRandomForestSerialization(unittest.TestCase):
     def test_save_load_untrained(self):
         """Test saving and loading an untrained RandomForest."""

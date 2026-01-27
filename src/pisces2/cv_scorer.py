@@ -6,6 +6,7 @@ of a cross-validation loop with comprehensive metrics tracking.
 
 import json
 from dataclasses import dataclass
+import os
 import keras
 import matplotlib.pyplot as plt
 from pathlib import Path
@@ -55,7 +56,6 @@ class ScorerConfig:
     wake_class: int = 0
     sleep_class: int = 1
     psg_dt_minutes: float = 0.5
-    log_batch: bool = False
     custom_metrics: List[Tuple[str, str]] = None  # For JSON serialization
 
     def to_json(self, filepath: str):
@@ -66,7 +66,6 @@ class ScorerConfig:
             "wake_class": self.wake_class,
             "sleep_class": self.sleep_class,
             "psg_dt_minutes": self.psg_dt_minutes,
-            "log_batch": self.log_batch,
         }
         with open(filepath, "w") as f:
             json.dump(data, f, indent=2)
@@ -111,7 +110,6 @@ class CrossValidationScorer(CSVLogger):
         output_dir: Path | str | None,
         config: ScorerConfig,
         custom_metrics: List[MetricSpec] = None,
-        batch_filepath: str = None,
         unique_key_prefix: str = "",
         plotter: LiveCVPlotter | None = None,
     ):
@@ -121,7 +119,6 @@ class CrossValidationScorer(CSVLogger):
             filepath: Path to the CSV file for individual subject results
             config: Configuration object specifying num_classes, thresholds, etc.
             custom_metrics: List of MetricSpec tuples for additional metrics
-            batch_filepath: Optional path for batch-level results (if log_batch=True)
             unique_key_prefix: Optional prefix for unique_key generation
         """
         self.config = config
@@ -139,21 +136,17 @@ class CrossValidationScorer(CSVLogger):
         if output_dir is None and plotter is not None:
             output_dir = plotter.output_dir
 
-        filepath = output_dir / "cv_results.csv"
+        filepath = output_dir / "cv_results.csv" if output_dir is not None else None
 
         # Initialize parent CSVLogger
+        # This will set self.output_dir
         super().__init__(filepath=filepath, fieldnames=fieldnames)
-
-        # Initialize batch logger if requested
-        self.batch_logger = None
-        if config.log_batch:
-            # This is not supported ATM
-            pass
 
         self.results: pd.DataFrame = pd.DataFrame(columns=self.fieldnames)
         self.roc_curves: roca.ROCResultCollection = roca.ROCResultCollection([])
 
-        if filepath.exists():
+        if self.has_output_dir and filepath.exists():
+            os.makedirs(self.output_dir / "training_artifacts", exist_ok=True)
             cached_results, cached_roc = load_results_from_dirs([output_dir])
             self.results = cached_results
             if cached_roc is not None:
@@ -515,12 +508,13 @@ class CrossValidationScorer(CSVLogger):
             y_true_subj = test_y[i]
             y_pred_proba_subj = test_pred_proba[i]
             # Save test_pred_proba to a file
-            np.savetxt(
-                self.output_dir
-                / "training_artifacts"
-                / f"{subject_id}_pred_from_{train_dataset_name}.csv",
-                y_pred_proba_subj.reshape(-1, n_classes),
-            )
+            if self.output_dir is not None:
+                np.savetxt(
+                    self.output_dir
+                    / "training_artifacts"
+                    / f"{subject_id}_pred_from_{train_dataset_name}.csv",
+                    y_pred_proba_subj.reshape(-1, n_classes),
+                )
 
             # Evaluate with both thresholds
             print(f"!!! EVALUATING {subject_id}")

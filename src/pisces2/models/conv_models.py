@@ -263,7 +263,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
         **kwargs,
     ):
         super(TwoPathSleepModel, self).__init__(**kwargs)
-        self.config: TwoPathModelConfig
+        self.config: TwoPathModelConfig = config
         self.num_classes = config.num_classes
         self.base_filters = config.base_filters
         self.filters_multiplier = config.filters_multiplier
