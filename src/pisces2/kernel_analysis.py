@@ -6,7 +6,7 @@ import h5py
 import os
 from pathlib import Path
 from dataclasses import dataclass, field
-from typing import Optional, Union, List
+from typing import Optional, Union, List, Dict
 
 import matplotlib.pyplot as plt
 from scipy import stats
@@ -70,6 +70,60 @@ class TaylorTerms:
     p_ref: Union[float, np.ndarray]
     gradient: np.ndarray  # First derivative vector (Sensitivity)
     hessian: Optional[np.ndarray] = None  # Second derivative matrix (Curvature)
+
+
+# =============================================================================
+# LSTM-specific Dataclasses
+# =============================================================================
+
+
+@dataclass
+class TemporalKernel:
+    """
+    Container for temporal Jacobian at a specific output timestep.
+
+    For sequence-to-sequence LSTM with input x ∈ ℝ^{T×D} and output p ∈ ℝ^{T'×C}:
+        J_{t',c}[s,d] = ∂p_{t',c}/∂x_{s,d}
+
+    This tells us how the probability at output time t' for class c depends on
+    input at time s, dimension d.
+    """
+
+    output_time: int  # t' - the output timestep being analyzed
+    class_idx: int  # c - which class probability
+    window_start: int  # Start of input window (inclusive)
+    window_end: int  # End of input window (exclusive)
+    jacobian: np.ndarray  # Shape: (window_size, D) - the sensitivity matrix
+    input_times: np.ndarray  # Actual input time indices corresponding to jacobian rows
+
+
+@dataclass
+class TemporalReceptiveField:
+    """
+    Container for aggregated temporal sensitivity analysis across multiple output timesteps.
+
+    Captures how sensitivity varies with temporal lag and provides statistics.
+    """
+
+    output_times: np.ndarray  # Which output timesteps were sampled
+    class_idx: int  # Which class probability
+    window_half_width: int  # W - half-width of temporal window
+    jacobians: np.ndarray  # Shape: (n_output_times, 2*W+1, D) - all Jacobians
+    mean_sensitivity: np.ndarray  # Shape: (2*W+1, D) - mean across output times
+    std_sensitivity: np.ndarray  # Shape: (2*W+1, D) - std across output times
+
+
+@dataclass
+class LSTMKernelAnalysisResult:
+    """
+    Container for complete LSTM kernel analysis results.
+    """
+
+    model_path: Optional[Path]  # Path to model weights if loaded from file
+    receptive_fields: Dict[int, TemporalReceptiveField]  # Keyed by class_idx
+    reference_input: np.ndarray  # The input used for analysis
+    reference_output: np.ndarray  # Model output at reference input
+    convergence_data: Optional[Dict[int, float]] = None  # Window size -> kernel energy
 
 
 # =============================================================================
@@ -571,6 +625,419 @@ class ETCAnalyzer(KernelAnalyzer):
         return params_list
 
 
+class LSTMAnalyzer(KernelAnalyzer):
+    """
+    Analyzer for LocalGlobalLSTM using GradientTape for temporal Jacobians.
+
+    Computes temporal Jacobians J_{t',c}[s,d] = ∂p_{t',c}/∂x_{s,d} which capture
+    how the probability at output time t' for class c depends on input at time s.
+
+    The analysis is performed in probability space (∂p/∂x) to match the LogReg
+    analysis and provide interpretable "change in predicted probability" values.
+    """
+
+    def __init__(self, model=None):
+        """
+        Initialize the LSTM analyzer.
+
+        Args:
+            model: Optional LocalGlobalLSTM model instance. If None, must call
+                   load_weights() before analysis.
+        """
+        self.model = model
+        self._model_path: Optional[Path] = None
+
+    def load_weights(self, path: Union[str, Path]) -> bool:
+        """
+        Load a LocalGlobalLSTM model from a saved archive.
+
+        Args:
+            path: Path to the .zip model archive
+
+        Returns:
+            True if successful, False otherwise
+        """
+        try:
+            # Import here to avoid circular imports
+            from pisces2.models.weaver_lstm import LocalGlobalLSTM
+
+            path = Path(path)
+            if not path.exists():
+                return False
+
+            self.model = LocalGlobalLSTM.load(path)
+            self._model_path = path
+            return True
+        except Exception as e:
+            print(f"Error loading LSTM model from {path}: {e}")
+            return False
+
+    def _compute_jacobian_tf(
+        self,
+        x: np.ndarray,
+        output_time: int,
+        class_idx: int,
+    ) -> np.ndarray:
+        """
+        Compute the Jacobian ∂p_{t',c}/∂x using TensorFlow GradientTape.
+
+        Args:
+            x: Input tensor of shape (1, T, D)
+            output_time: Output timestep t' to compute gradient for
+            class_idx: Class index c
+
+        Returns:
+            Jacobian of shape (T_in, D) where T_in is input sequence length
+        """
+        import tensorflow as tf
+
+        x_tf = tf.constant(x, dtype=tf.float32)
+
+        with tf.GradientTape() as tape:
+            tape.watch(x_tf)
+            logits = self.model(x_tf, training=False)
+            # Apply softmax to get probabilities
+            probs = tf.nn.softmax(logits, axis=-1)
+            # Select the specific output: p_{t', c}
+            p_tc = probs[0, output_time, class_idx]
+
+        # Compute gradient: ∂p_{t',c}/∂x
+        jacobian = tape.gradient(p_tc, x_tf)
+
+        if jacobian is None:
+            raise RuntimeError(
+                f"Gradient computation failed for output_time={output_time}, "
+                f"class_idx={class_idx}. This may indicate the output is not "
+                "connected to the input."
+            )
+
+        return jacobian.numpy()[0]  # Remove batch dimension: (T, D)
+
+    def compute_jacobian_at_timestep(
+        self,
+        x: np.ndarray,
+        output_time: int,
+        class_idx: int,
+        window_half_width: int,
+    ) -> TemporalKernel:
+        """
+        Compute the temporal Jacobian for a specific output timestep within a window.
+
+        Args:
+            x: Input array of shape (T, D) or (1, T, D)
+            output_time: Output timestep t' to analyze
+            class_idx: Which class probability to differentiate
+            window_half_width: Half-width W of the temporal window around t'
+
+        Returns:
+            TemporalKernel containing the windowed Jacobian
+        """
+        if self.model is None:
+            raise ValueError("Model not loaded. Call load_weights() first.")
+
+        # Ensure batch dimension
+        if x.ndim == 2:
+            x = x[np.newaxis, ...]  # (1, T, D)
+
+        T_in = x.shape[1]
+
+        # Compute full Jacobian
+        full_jacobian = self._compute_jacobian_tf(x, output_time, class_idx)
+
+        # Map output time to input time (accounting for downsampling)
+        # For LocalGlobalLSTM, output is downsampled by time_downsample_rate
+        downsample_rate = getattr(self.model, "time_downsample_rate", 1)
+        # The output at time t' corresponds to input window around t' * downsample_rate
+        input_center = output_time * downsample_rate + downsample_rate // 2
+
+        # Compute window bounds
+        window_start = max(0, input_center - window_half_width)
+        window_end = min(T_in, input_center + window_half_width + 1)
+
+        # Extract windowed Jacobian
+        windowed_jacobian = full_jacobian[window_start:window_end, :]
+        input_times = np.arange(window_start, window_end)
+
+        return TemporalKernel(
+            output_time=output_time,
+            class_idx=class_idx,
+            window_start=window_start,
+            window_end=window_end,
+            jacobian=windowed_jacobian,
+            input_times=input_times,
+        )
+
+    def compute_receptive_field(
+        self,
+        x: np.ndarray,
+        class_idx: int,
+        window_half_width: int,
+        n_output_samples: int = 10,
+        output_times: Optional[np.ndarray] = None,
+    ) -> TemporalReceptiveField:
+        """
+        Compute the temporal receptive field by sampling multiple output timesteps.
+
+        Args:
+            x: Input array of shape (T, D) or (1, T, D)
+            class_idx: Which class probability to analyze
+            window_half_width: Half-width W of temporal windows
+            n_output_samples: Number of output timesteps to sample
+            output_times: Optional specific output times to use (overrides n_output_samples)
+
+        Returns:
+            TemporalReceptiveField with aggregated statistics
+        """
+        if self.model is None:
+            raise ValueError("Model not loaded. Call load_weights() first.")
+
+        # Ensure batch dimension
+        if x.ndim == 2:
+            x = x[np.newaxis, ...]
+
+        # Get output sequence length
+        with np.errstate(all="ignore"):
+            test_output = self.model(x, training=False)
+        T_out = test_output.shape[1]
+
+        # Determine which output times to sample
+        if output_times is None:
+            # Sample evenly across middle portion (avoid edges)
+            margin = max(1, T_out // 10)
+            output_times = np.linspace(
+                margin, T_out - margin - 1, n_output_samples, dtype=int
+            )
+        else:
+            output_times = np.asarray(output_times)
+
+        # Compute Jacobians for each output time
+        window_size = 2 * window_half_width + 1
+        D = x.shape[2]
+
+        # Store aligned Jacobians (padded to window_size)
+        jacobians = []
+
+        for t_out in output_times:
+            kernel = self.compute_jacobian_at_timestep(
+                x, t_out, class_idx, window_half_width
+            )
+
+            # Align Jacobian to center (pad if near edges)
+            aligned_jac = np.zeros((window_size, D))
+            actual_size = kernel.jacobian.shape[0]
+
+            # Determine where this fits in the aligned window
+            downsample_rate = getattr(self.model, "time_downsample_rate", 1)
+            input_center = t_out * downsample_rate + downsample_rate // 2
+
+            # Relative positions
+            rel_start = kernel.window_start - (input_center - window_half_width)
+            rel_end = rel_start + actual_size
+
+            # Clip to valid range
+            src_start = max(0, -rel_start)
+            src_end = actual_size - max(0, rel_end - window_size)
+            dst_start = max(0, rel_start)
+            dst_end = min(window_size, rel_end)
+
+            if src_end > src_start and dst_end > dst_start:
+                aligned_jac[dst_start:dst_end, :] = kernel.jacobian[src_start:src_end, :]
+
+            jacobians.append(aligned_jac)
+
+        jacobians = np.array(jacobians)  # (n_output_times, window_size, D)
+
+        return TemporalReceptiveField(
+            output_times=output_times,
+            class_idx=class_idx,
+            window_half_width=window_half_width,
+            jacobians=jacobians,
+            mean_sensitivity=np.mean(jacobians, axis=0),
+            std_sensitivity=np.std(jacobians, axis=0),
+        )
+
+    def analyze_kernel_convergence(
+        self,
+        x: np.ndarray,
+        class_idx: int,
+        window_sizes: List[int],
+        output_time: Optional[int] = None,
+    ) -> Dict[int, float]:
+        """
+        Analyze how kernel energy changes with window size.
+
+        As the window grows, the total Jacobian energy should plateau once
+        the effective receptive field is captured.
+
+        Args:
+            x: Input array of shape (T, D) or (1, T, D)
+            class_idx: Which class to analyze
+            window_sizes: List of window half-widths to test
+            output_time: Specific output time to analyze (default: middle)
+
+        Returns:
+            Dictionary mapping window_size -> total Jacobian energy (Frobenius norm)
+        """
+        if self.model is None:
+            raise ValueError("Model not loaded. Call load_weights() first.")
+
+        if x.ndim == 2:
+            x = x[np.newaxis, ...]
+
+        # Default to middle output time
+        if output_time is None:
+            test_output = self.model(x, training=False)
+            T_out = test_output.shape[1]
+            output_time = T_out // 2
+
+        convergence = {}
+        for W in window_sizes:
+            kernel = self.compute_jacobian_at_timestep(x, output_time, class_idx, W)
+            # Frobenius norm as measure of "kernel energy"
+            energy = np.linalg.norm(kernel.jacobian, "fro")
+            convergence[W] = float(energy)
+
+        return convergence
+
+    def compute_gradient(self, p: Union[float, np.ndarray]) -> np.ndarray:
+        """
+        Compute a representative gradient for ABC compliance.
+
+        For LSTM, returns the mean Jacobian across output timesteps, aggregated
+        over the temporal dimension. This provides a feature-level sensitivity measure.
+
+        Note: This is an approximation since LSTM sensitivity varies by timestep.
+        For detailed analysis, use compute_receptive_field() instead.
+
+        Args:
+            p: Operating probability (used for weighting, similar to LogReg)
+
+        Returns:
+            Aggregated gradient vector of shape (D,)
+        """
+        raise NotImplementedError(
+            "compute_gradient() requires an input tensor. For LSTM analysis, "
+            "use compute_jacobian_at_timestep() or compute_receptive_field() "
+            "which take explicit inputs."
+        )
+
+    def compute_hessian(self, p: Union[float, np.ndarray]) -> np.ndarray:
+        """
+        Compute Gauss-Newton approximation of the Hessian.
+
+        For LSTM, we use H ≈ J^T J which captures the main curvature direction
+        efficiently (O(TD) instead of O(T²D²) for full Hessian).
+
+        Note: This is a Gauss-Newton approximation, not the exact Hessian.
+
+        Args:
+            p: Operating probability (not used directly for LSTM)
+
+        Returns:
+            Gauss-Newton Hessian approximation
+        """
+        raise NotImplementedError(
+            "compute_hessian() requires an input tensor. For LSTM analysis, "
+            "compute the Jacobian first using compute_jacobian_at_timestep() "
+            "then form H ≈ J^T J manually."
+        )
+
+    def compute_gauss_newton_hessian(
+        self,
+        x: np.ndarray,
+        output_time: int,
+        class_idx: int,
+    ) -> np.ndarray:
+        """
+        Compute the Gauss-Newton approximation of the Hessian: H ≈ J^T J.
+
+        This approximation is efficient and captures the dominant curvature
+        direction for the specific output.
+
+        Args:
+            x: Input array of shape (T, D) or (1, T, D)
+            output_time: Output timestep t' to analyze
+            class_idx: Which class probability
+
+        Returns:
+            Gauss-Newton Hessian of shape (T*D, T*D) or windowed version
+        """
+        if self.model is None:
+            raise ValueError("Model not loaded. Call load_weights() first.")
+
+        if x.ndim == 2:
+            x = x[np.newaxis, ...]
+
+        # Get full Jacobian
+        jacobian = self._compute_jacobian_tf(x, output_time, class_idx)
+        # Flatten to vector: (T*D,)
+        J_flat = jacobian.flatten()
+        # Gauss-Newton: H ≈ J^T J (outer product since J is 1D here)
+        H_gn = np.outer(J_flat, J_flat)
+
+        return H_gn
+
+    def analyze(
+        self,
+        x: np.ndarray,
+        window_half_widths: List[int] = None,
+        n_output_samples: int = 10,
+        class_indices: Optional[List[int]] = None,
+    ) -> LSTMKernelAnalysisResult:
+        """
+        Perform full LSTM kernel analysis.
+
+        Args:
+            x: Input array of shape (T, D) or (1, T, D)
+            window_half_widths: Window sizes for receptive field analysis
+                               Default: [100, 500, 1000, 2000]
+            n_output_samples: Number of output timesteps to sample
+            class_indices: Which classes to analyze (default: all)
+
+        Returns:
+            LSTMKernelAnalysisResult with receptive fields and convergence data
+        """
+        if self.model is None:
+            raise ValueError("Model not loaded. Call load_weights() first.")
+
+        if window_half_widths is None:
+            window_half_widths = [100, 500, 1000, 2000]
+
+        if x.ndim == 2:
+            x = x[np.newaxis, ...]
+
+        # Get model output for reference
+        reference_output = self.model(x, training=False).numpy()[0]
+        num_classes = reference_output.shape[-1]
+
+        if class_indices is None:
+            class_indices = list(range(num_classes))
+
+        # Compute receptive fields for each class
+        receptive_fields = {}
+        for c in class_indices:
+            # Use the largest window for comprehensive analysis
+            max_window = max(window_half_widths)
+            rf = self.compute_receptive_field(
+                x, c, max_window, n_output_samples=n_output_samples
+            )
+            receptive_fields[c] = rf
+
+        # Analyze convergence for each class
+        convergence_data = {}
+        for c in class_indices:
+            conv = self.analyze_kernel_convergence(x, c, window_half_widths)
+            convergence_data[c] = conv
+
+        return LSTMKernelAnalysisResult(
+            model_path=self._model_path,
+            receptive_fields=receptive_fields,
+            reference_input=x[0],  # Remove batch dim
+            reference_output=reference_output,
+            convergence_data=convergence_data,
+        )
+
+
 # =============================================================================
 # Plotting Functions
 # =============================================================================
@@ -900,3 +1367,751 @@ def plot_cluster_mapping(
     plt.savefig(output_path, dpi=150)
     plt.close(fig)
     print(f"Cluster mapping plot saved to: {output_path}")
+
+
+def plot_taylor_expansion_analysis(
+    result: KernelAnalysisResult,
+    fixed_kernel: FixedGaussianKernel,
+    output_path: Path,
+    p_values: List[float] = None,
+    cluster_idx: int = 0,
+) -> None:
+    """
+    Visualize Taylor expansion terms including Hessian analysis.
+
+    This plot shows:
+    1. Hessian heatmap at selected operating point p
+    2. How the Hessian scaling coefficient varies with p
+    3. Eigenvalue spectrum comparison (trained vs fixed)
+    4. Effective curvature direction (principal eigenvector)
+
+    Args:
+        result: KernelAnalysisResult from LogRegAnalyzer.analyze_model_directory
+        fixed_kernel: Reference Gaussian kernel for comparison
+        output_path: Path to save the figure
+        p_values: Operating points to analyze (default: [0.3, 0.5, 0.7])
+        cluster_idx: Which cluster to plot (if clustering was used)
+    """
+    if p_values is None:
+        p_values = [0.3, 0.5, 0.7]
+
+    t = fixed_kernel.t
+    fixed_k = fixed_kernel.kernel
+    n_points = fixed_kernel.n_points
+
+    # Get cluster mask
+    if result.cluster_labels_ch0 is not None:
+        k_ch0_cluster = result.kernels_ch0[result.cluster_labels_ch0 == cluster_idx]
+        if result.kernels_ch1 is not None and result.cluster_labels_ch1 is not None:
+            k_ch1_cluster = result.kernels_ch1[
+                result.cluster_labels_ch1 == cluster_idx
+            ]
+        else:
+            k_ch1_cluster = np.array([])
+        n_clusters = len(np.unique(result.cluster_labels_ch0))
+    else:
+        k_ch0_cluster = result.kernels_ch0
+        k_ch1_cluster = (
+            result.kernels_ch1 if result.kernels_ch1 is not None else np.array([])
+        )
+        n_clusters = 1
+
+    if len(k_ch0_cluster) == 0:
+        print(f"Skipping Cluster {cluster_idx}: No channel 0 kernels assigned.")
+        return
+
+    # Compute effective kernel (w = w0 - w1 for binary)
+    mean_ch0 = np.mean(k_ch0_cluster, axis=0)
+    if len(k_ch1_cluster) > 0:
+        mean_ch1 = np.mean(k_ch1_cluster, axis=0)
+        w_trained = mean_ch0 - mean_ch1
+    else:
+        w_trained = mean_ch0
+
+    w_fixed = fixed_k
+
+    fig = plt.figure(figsize=(18, 14))
+    title = "Taylor Expansion Analysis (Hessian)"
+    if n_clusters > 1:
+        title = f"Cluster {cluster_idx} Taylor Analysis ({len(k_ch0_cluster)} models)"
+    fig.suptitle(title, fontsize=16)
+
+    gs = fig.add_gridspec(3, 3)
+
+    # 1. Hessian coefficient curve: p(1-p)(1-2p)
+    ax1 = fig.add_subplot(gs[0, 0])
+    p_range = np.linspace(0.01, 0.99, 500)
+    hess_coef = p_range * (1 - p_range) * (1 - 2 * p_range)
+    ax1.plot(p_range, hess_coef, "b-", lw=2, label="p(1-p)(1-2p)")
+    ax1.axhline(0, color="gray", ls="--", alpha=0.5)
+    ax1.axvline(0.5, color="gray", ls=":", alpha=0.5, label="p=0.5 (inflection)")
+    for p_val in p_values:
+        coef_at_p = p_val * (1 - p_val) * (1 - 2 * p_val)
+        ax1.plot(p_val, coef_at_p, "ro", markersize=10)
+        ax1.annotate(
+            f"p={p_val}",
+            (p_val, coef_at_p),
+            textcoords="offset points",
+            xytext=(5, 5),
+            fontsize=9,
+        )
+    ax1.set_title("Hessian Scaling Coefficient")
+    ax1.set_xlabel("Operating Point p")
+    ax1.set_ylabel("Coefficient")
+    ax1.legend()
+    ax1.grid(True, alpha=0.3)
+
+    # 2. Gradient coefficient curve: p(1-p)
+    ax2 = fig.add_subplot(gs[0, 1])
+    grad_coef = p_range * (1 - p_range)
+    ax2.plot(p_range, grad_coef, "g-", lw=2, label="p(1-p)")
+    ax2.axvline(0.5, color="gray", ls=":", alpha=0.5, label="p=0.5 (max)")
+    for p_val in p_values:
+        coef_at_p = p_val * (1 - p_val)
+        ax2.plot(p_val, coef_at_p, "ro", markersize=10)
+    ax2.set_title("Gradient Scaling Coefficient")
+    ax2.set_xlabel("Operating Point p")
+    ax2.set_ylabel("Coefficient")
+    ax2.legend()
+    ax2.grid(True, alpha=0.3)
+
+    # 3. Eigenvalue comparison
+    ax3 = fig.add_subplot(gs[0, 2])
+    # For H = coef * w w^T, the only non-zero eigenvalue is coef * ||w||^2
+    norm_trained = np.linalg.norm(w_trained)
+    norm_fixed = np.linalg.norm(w_fixed)
+
+    eigenval_trained = np.abs(hess_coef) * norm_trained**2
+    eigenval_fixed = np.abs(hess_coef) * norm_fixed**2
+
+    ax3.plot(p_range, eigenval_trained, "b-", lw=2, label=f"Trained (||w||={norm_trained:.3f})")
+    ax3.plot(p_range, eigenval_fixed, "r--", lw=2, label=f"Fixed (||w||={norm_fixed:.3f})")
+    ax3.set_title("Dominant Eigenvalue of Hessian")
+    ax3.set_xlabel("Operating Point p")
+    ax3.set_ylabel("|λ₁| = |coef| × ||w||²")
+    ax3.legend()
+    ax3.grid(True, alpha=0.3)
+
+    # 4-6. Hessian heatmaps at different p values
+    for idx, p_val in enumerate(p_values[:3]):
+        ax = fig.add_subplot(gs[1, idx])
+        coef = p_val * (1 - p_val) * (1 - 2 * p_val)
+        H_trained = coef * np.outer(w_trained, w_trained)
+
+        # Use symmetric colormap centered at 0
+        vmax = np.max(np.abs(H_trained))
+        im = ax.imshow(
+            H_trained,
+            cmap="RdBu_r",
+            aspect="auto",
+            vmin=-vmax,
+            vmax=vmax,
+            extent=[t[0], t[-1], t[-1], t[0]],
+        )
+        ax.set_title(f"Trained Hessian (p={p_val})\ncoef={coef:.4f}")
+        ax.set_xlabel("Time index j")
+        ax.set_ylabel("Time index i")
+        plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+
+    # 7-9. Fixed kernel Hessian for comparison
+    for idx, p_val in enumerate(p_values[:3]):
+        ax = fig.add_subplot(gs[2, idx])
+        coef = p_val * (1 - p_val) * (1 - 2 * p_val)
+        H_fixed = coef * np.outer(w_fixed, w_fixed)
+
+        vmax = np.max(np.abs(H_fixed))
+        im = ax.imshow(
+            H_fixed,
+            cmap="RdBu_r",
+            aspect="auto",
+            vmin=-vmax,
+            vmax=vmax,
+            extent=[t[0], t[-1], t[-1], t[0]],
+        )
+        ax.set_title(f"Fixed Hessian (p={p_val})\ncoef={coef:.4f}")
+        ax.set_xlabel("Time index j")
+        ax.set_ylabel("Time index i")
+        plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+
+    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    plt.savefig(output_path, dpi=150)
+    plt.close(fig)
+    print(f"Taylor expansion analysis plot saved to: {output_path}")
+
+    # Print analysis summary
+    print(f"\n--- Taylor Expansion Analysis (Cluster {cluster_idx}) ---")
+    print(f"Kernel size: {n_points}")
+    print(f"Trained effective kernel ||w||: {norm_trained:.6f}")
+    print(f"Fixed kernel ||w||: {norm_fixed:.6f}")
+    print(f"Ratio (trained/fixed): {norm_trained/norm_fixed:.4f}")
+    print("\nHessian coefficient at selected p values:")
+    for p_val in p_values:
+        coef = p_val * (1 - p_val) * (1 - 2 * p_val)
+        print(f"  p={p_val}: coef={coef:.6f}, |λ₁|_trained={abs(coef)*norm_trained**2:.6f}")
+
+
+def plot_higher_order_taylor(
+    result: KernelAnalysisResult,
+    fixed_kernel: FixedGaussianKernel,
+    output_path: Path,
+    p_ref: float = 0.3,
+    activity_range: float = 0.5,
+    cluster_idx: int = 0,
+) -> None:
+    """
+    Visualize Taylor approximation accuracy at different orders.
+
+    Shows how well the 1st and 2nd order Taylor approximations capture
+    the true sigmoid response near the operating point.
+
+    Args:
+        result: KernelAnalysisResult from LogRegAnalyzer.analyze_model_directory
+        fixed_kernel: Reference Gaussian kernel for comparison
+        output_path: Path to save the figure
+        p_ref: Reference probability (operating point)
+        activity_range: Range of activity perturbation to visualize
+        cluster_idx: Which cluster to plot (if clustering was used)
+    """
+    fixed_k = fixed_kernel.kernel
+
+    # Get cluster mask
+    if result.cluster_labels_ch0 is not None:
+        k_ch0_cluster = result.kernels_ch0[result.cluster_labels_ch0 == cluster_idx]
+        if result.kernels_ch1 is not None and result.cluster_labels_ch1 is not None:
+            k_ch1_cluster = result.kernels_ch1[
+                result.cluster_labels_ch1 == cluster_idx
+            ]
+        else:
+            k_ch1_cluster = np.array([])
+    else:
+        k_ch0_cluster = result.kernels_ch0
+        k_ch1_cluster = (
+            result.kernels_ch1 if result.kernels_ch1 is not None else np.array([])
+        )
+
+    if len(k_ch0_cluster) == 0:
+        print(f"Skipping Cluster {cluster_idx}: No channel 0 kernels assigned.")
+        return
+
+    # Compute effective kernel
+    mean_ch0 = np.mean(k_ch0_cluster, axis=0)
+    if len(k_ch1_cluster) > 0:
+        mean_ch1 = np.mean(k_ch1_cluster, axis=0)
+        w = mean_ch0 - mean_ch1
+    else:
+        w = mean_ch0
+
+    # Simulate 1D activity perturbation along the kernel direction
+    alpha_range = np.linspace(-activity_range, activity_range, 200)
+
+    # Compute exact sigmoid response
+    # For activity a, the logit change is w^T a = alpha * ||w||
+    logit_ref = np.log(p_ref / (1 - p_ref))  # logit at reference
+    w_magnitude = np.linalg.norm(w)
+
+    # Exact: p(a) = sigmoid(logit_ref + w^T a)
+    logits = logit_ref + alpha_range * w_magnitude
+    p_exact = 1 / (1 + np.exp(-logits))
+
+    # 1st order Taylor: p ≈ p_ref + p_ref(1-p_ref) * w^T a
+    grad_coef = p_ref * (1 - p_ref)
+    p_taylor1 = p_ref + grad_coef * alpha_range * w_magnitude
+
+    # 2nd order Taylor: p ≈ p_ref + grad_coef * w^T a + 0.5 * hess_coef * (w^T a)^2
+    hess_coef = p_ref * (1 - p_ref) * (1 - 2 * p_ref)
+    p_taylor2 = (
+        p_ref
+        + grad_coef * alpha_range * w_magnitude
+        + 0.5 * hess_coef * (alpha_range * w_magnitude) ** 2
+    )
+
+    fig, axes = plt.subplots(2, 2, figsize=(14, 10))
+    fig.suptitle(
+        f"Taylor Approximation Analysis (p_ref={p_ref}, cluster {cluster_idx})",
+        fontsize=14,
+    )
+
+    # 1. Response curves
+    ax1 = axes[0, 0]
+    ax1.plot(alpha_range, p_exact, "k-", lw=2, label="Exact sigmoid")
+    ax1.plot(alpha_range, p_taylor1, "b--", lw=2, label="1st order Taylor")
+    ax1.plot(alpha_range, p_taylor2, "r:", lw=2, label="2nd order Taylor")
+    ax1.axhline(p_ref, color="gray", ls=":", alpha=0.5)
+    ax1.axvline(0, color="gray", ls=":", alpha=0.5)
+    ax1.set_title("Probability Response to Activity")
+    ax1.set_xlabel("Activity α (along kernel direction)")
+    ax1.set_ylabel("Probability p(α)")
+    ax1.legend()
+    ax1.grid(True, alpha=0.3)
+    ax1.set_ylim(0, 1)
+
+    # 2. Approximation error
+    ax2 = axes[0, 1]
+    error1 = np.abs(p_taylor1 - p_exact)
+    error2 = np.abs(p_taylor2 - p_exact)
+    ax2.plot(alpha_range, error1, "b-", lw=2, label="1st order error")
+    ax2.plot(alpha_range, error2, "r-", lw=2, label="2nd order error")
+    ax2.set_title("Approximation Error")
+    ax2.set_xlabel("Activity α")
+    ax2.set_ylabel("|p_approx - p_exact|")
+    ax2.legend()
+    ax2.grid(True, alpha=0.3)
+    ax2.set_yscale("log")
+
+    # 3. Error ratio (improvement from 2nd order)
+    ax3 = axes[1, 0]
+    # Avoid division by zero
+    with np.errstate(divide="ignore", invalid="ignore"):
+        improvement = error1 / error2
+        improvement = np.where(np.isfinite(improvement), improvement, np.nan)
+    ax3.plot(alpha_range, improvement, "g-", lw=2)
+    ax3.axhline(1, color="gray", ls="--", alpha=0.5, label="No improvement")
+    ax3.set_title("Error Reduction Ratio (1st/2nd order)")
+    ax3.set_xlabel("Activity α")
+    ax3.set_ylabel("Error ratio")
+    ax3.legend()
+    ax3.grid(True, alpha=0.3)
+    ax3.set_ylim(0, 10)
+
+    # 4. Comparison with fixed kernel
+    w_fixed = fixed_k
+    w_fixed_magnitude = np.linalg.norm(w_fixed)
+
+    logits_fixed = logit_ref + alpha_range * w_fixed_magnitude
+    p_exact_fixed = 1 / (1 + np.exp(-logits_fixed))
+    p_taylor2_fixed = (
+        p_ref
+        + grad_coef * alpha_range * w_fixed_magnitude
+        + 0.5 * hess_coef * (alpha_range * w_fixed_magnitude) ** 2
+    )
+
+    ax4 = axes[1, 1]
+    ax4.plot(alpha_range, p_exact, "b-", lw=2, label="Trained (exact)")
+    ax4.plot(alpha_range, p_taylor2, "b--", lw=1.5, label="Trained (2nd order)")
+    ax4.plot(alpha_range, p_exact_fixed, "r-", lw=2, label="Fixed (exact)")
+    ax4.plot(alpha_range, p_taylor2_fixed, "r--", lw=1.5, label="Fixed (2nd order)")
+    ax4.axhline(p_ref, color="gray", ls=":", alpha=0.5)
+    ax4.set_title("Trained vs Fixed Kernel Response")
+    ax4.set_xlabel("Activity α")
+    ax4.set_ylabel("Probability p(α)")
+    ax4.legend()
+    ax4.grid(True, alpha=0.3)
+    ax4.set_ylim(0, 1)
+
+    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    plt.savefig(output_path, dpi=150)
+    plt.close(fig)
+    print(f"Higher-order Taylor analysis plot saved to: {output_path}")
+
+    # Summary statistics
+    print(f"\n--- Higher-Order Taylor Analysis ---")
+    print(f"Operating point: p_ref = {p_ref}")
+    print(f"Activity range: [{-activity_range}, {activity_range}]")
+    print(f"Trained kernel ||w||: {w_magnitude:.6f}")
+    print(f"Fixed kernel ||w||: {w_fixed_magnitude:.6f}")
+    print(f"\nMean absolute errors:")
+    print(f"  1st order: {np.nanmean(error1):.6f}")
+    print(f"  2nd order: {np.nanmean(error2):.6f}")
+    print(f"  Improvement: {np.nanmean(error1)/np.nanmean(error2):.2f}x")
+
+
+# =============================================================================
+# LSTM Plotting Functions
+# =============================================================================
+
+
+def plot_temporal_kernel_decay(
+    receptive_field: TemporalReceptiveField,
+    output_path: Path,
+    feature_aggregation: str = "norm",
+) -> None:
+    """
+    Plot sensitivity decay as a function of temporal lag from output.
+
+    Shows how ||J[s]|| decays as |s - t'| increases, revealing the effective
+    temporal receptive field of the LSTM.
+
+    Args:
+        receptive_field: TemporalReceptiveField from LSTMAnalyzer
+        output_path: Path to save the figure
+        feature_aggregation: How to aggregate across features:
+                            "norm" (L2 norm), "max", "mean"
+    """
+    W = receptive_field.window_half_width
+    window_size = 2 * W + 1
+
+    # Create relative time axis (centered at 0)
+    relative_time = np.arange(-W, W + 1)
+
+    # Aggregate across features
+    mean_jac = receptive_field.mean_sensitivity  # (window_size, D)
+    std_jac = receptive_field.std_sensitivity
+
+    if feature_aggregation == "norm":
+        # L2 norm across features at each time
+        sensitivity = np.linalg.norm(mean_jac, axis=1)
+        sensitivity_std = np.linalg.norm(std_jac, axis=1)
+        ylabel = "||J[s]||₂ (L2 norm)"
+    elif feature_aggregation == "max":
+        sensitivity = np.max(np.abs(mean_jac), axis=1)
+        sensitivity_std = np.max(std_jac, axis=1)
+        ylabel = "max|J[s,d]|"
+    else:  # mean
+        sensitivity = np.mean(np.abs(mean_jac), axis=1)
+        sensitivity_std = np.mean(std_jac, axis=1)
+        ylabel = "mean|J[s,d]|"
+
+    fig, axes = plt.subplots(2, 2, figsize=(14, 10))
+    fig.suptitle(
+        f"Temporal Kernel Decay Analysis (Class {receptive_field.class_idx})",
+        fontsize=14,
+    )
+
+    # 1. Sensitivity decay curve
+    ax1 = axes[0, 0]
+    ax1.plot(relative_time, sensitivity, "b-", lw=2, label="Mean sensitivity")
+    ax1.fill_between(
+        relative_time,
+        sensitivity - sensitivity_std,
+        sensitivity + sensitivity_std,
+        alpha=0.3,
+        color="blue",
+        label="±1 std",
+    )
+    ax1.axvline(0, color="gray", ls="--", alpha=0.5, label="Output time")
+    ax1.set_title("Sensitivity vs Temporal Lag")
+    ax1.set_xlabel("Relative time (s - t')")
+    ax1.set_ylabel(ylabel)
+    ax1.legend()
+    ax1.grid(True, alpha=0.3)
+
+    # 2. Log-scale decay (to see exponential decay)
+    ax2 = axes[0, 1]
+    ax2.semilogy(relative_time, sensitivity + 1e-10, "b-", lw=2)
+    ax2.axvline(0, color="gray", ls="--", alpha=0.5)
+    ax2.set_title("Sensitivity Decay (log scale)")
+    ax2.set_xlabel("Relative time (s - t')")
+    ax2.set_ylabel(ylabel + " (log)")
+    ax2.grid(True, alpha=0.3)
+
+    # 3. Cumulative energy (to find effective receptive field)
+    ax3 = axes[1, 0]
+    # Sort by distance from center and compute cumulative
+    distances = np.abs(relative_time)
+    sorted_indices = np.argsort(distances)
+    cumulative_energy = np.cumsum(sensitivity[sorted_indices] ** 2)
+    cumulative_energy /= cumulative_energy[-1]  # Normalize to [0, 1]
+
+    sorted_distances = distances[sorted_indices]
+    ax3.plot(sorted_distances, cumulative_energy, "g-", lw=2)
+    ax3.axhline(0.9, color="red", ls="--", alpha=0.7, label="90% energy")
+    ax3.axhline(0.95, color="orange", ls="--", alpha=0.7, label="95% energy")
+    ax3.axhline(0.99, color="purple", ls="--", alpha=0.7, label="99% energy")
+
+    # Find effective widths
+    for threshold, color in [(0.9, "red"), (0.95, "orange"), (0.99, "purple")]:
+        idx = np.searchsorted(cumulative_energy, threshold)
+        if idx < len(sorted_distances):
+            width = sorted_distances[idx]
+            ax3.axvline(width, color=color, ls=":", alpha=0.5)
+
+    ax3.set_title("Cumulative Energy vs Distance")
+    ax3.set_xlabel("|s - t'| (distance from output)")
+    ax3.set_ylabel("Fraction of total energy")
+    ax3.legend()
+    ax3.grid(True, alpha=0.3)
+
+    # 4. Forward vs backward sensitivity
+    ax4 = axes[1, 1]
+    forward_sens = sensitivity[W:]  # t' to t'+W
+    backward_sens = sensitivity[: W + 1][::-1]  # t'-W to t'
+    lags = np.arange(W + 1)
+
+    ax4.plot(lags, forward_sens, "b-", lw=2, label="Forward (future inputs)")
+    ax4.plot(lags, backward_sens, "r-", lw=2, label="Backward (past inputs)")
+    ax4.set_title("Forward vs Backward Sensitivity")
+    ax4.set_xlabel("Lag |s - t'|")
+    ax4.set_ylabel(ylabel)
+    ax4.legend()
+    ax4.grid(True, alpha=0.3)
+
+    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    plt.savefig(output_path, dpi=150)
+    plt.close(fig)
+    print(f"Temporal kernel decay plot saved to: {output_path}")
+
+    # Summary statistics
+    total_energy = np.sum(sensitivity**2)
+    center_energy = sensitivity[W] ** 2
+    print(f"\n--- Temporal Kernel Decay Summary ---")
+    print(f"Window half-width: {W}")
+    print(f"Total energy: {total_energy:.6f}")
+    print(f"Center energy fraction: {center_energy / total_energy:.4f}")
+
+    # Effective receptive field widths
+    for threshold in [0.9, 0.95, 0.99]:
+        idx = np.searchsorted(cumulative_energy, threshold)
+        if idx < len(sorted_distances):
+            print(f"  {threshold*100:.0f}% energy within lag ±{sorted_distances[idx]}")
+
+
+def plot_receptive_field_heatmap(
+    receptive_field: TemporalReceptiveField,
+    output_path: Path,
+    max_features: int = 50,
+) -> None:
+    """
+    Plot 2D heatmap of temporal Jacobian (input time vs feature dimension).
+
+    Args:
+        receptive_field: TemporalReceptiveField from LSTMAnalyzer
+        output_path: Path to save the figure
+        max_features: Maximum number of features to show (for readability)
+    """
+    W = receptive_field.window_half_width
+    mean_jac = receptive_field.mean_sensitivity  # (window_size, D)
+    D = mean_jac.shape[1]
+
+    # Subsample features if too many
+    if D > max_features:
+        feature_indices = np.linspace(0, D - 1, max_features, dtype=int)
+        mean_jac_plot = mean_jac[:, feature_indices]
+        feature_labels = [str(i) for i in feature_indices]
+    else:
+        mean_jac_plot = mean_jac
+        feature_labels = [str(i) for i in range(D)]
+
+    relative_time = np.arange(-W, W + 1)
+
+    fig, axes = plt.subplots(1, 2, figsize=(16, 6))
+    fig.suptitle(
+        f"Temporal Receptive Field Heatmap (Class {receptive_field.class_idx})",
+        fontsize=14,
+    )
+
+    # 1. Full heatmap
+    ax1 = axes[0]
+    vmax = np.max(np.abs(mean_jac_plot))
+    im1 = ax1.imshow(
+        mean_jac_plot.T,
+        cmap="RdBu_r",
+        aspect="auto",
+        vmin=-vmax,
+        vmax=vmax,
+        extent=[relative_time[0], relative_time[-1], mean_jac_plot.shape[1], 0],
+    )
+    ax1.set_title("Mean Jacobian ∂p/∂x")
+    ax1.set_xlabel("Relative time (s - t')")
+    ax1.set_ylabel("Feature dimension")
+    plt.colorbar(im1, ax=ax1, label="Sensitivity")
+
+    # 2. Absolute value heatmap
+    ax2 = axes[1]
+    im2 = ax2.imshow(
+        np.abs(mean_jac_plot).T,
+        cmap="viridis",
+        aspect="auto",
+        extent=[relative_time[0], relative_time[-1], mean_jac_plot.shape[1], 0],
+    )
+    ax2.set_title("|Mean Jacobian|")
+    ax2.set_xlabel("Relative time (s - t')")
+    ax2.set_ylabel("Feature dimension")
+    plt.colorbar(im2, ax=ax2, label="|Sensitivity|")
+
+    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    plt.savefig(output_path, dpi=150)
+    plt.close(fig)
+    print(f"Receptive field heatmap saved to: {output_path}")
+
+
+def plot_kernel_convergence(
+    convergence_data: Dict[int, Dict[int, float]],
+    output_path: Path,
+    class_names: Optional[List[str]] = None,
+) -> None:
+    """
+    Plot kernel energy convergence as window size increases.
+
+    Shows whether the LSTM has a finite effective receptive field
+    (energy plateaus) or long-range dependencies (energy keeps growing).
+
+    Args:
+        convergence_data: Dict mapping class_idx -> {window_size -> energy}
+        output_path: Path to save the figure
+        class_names: Optional names for classes
+    """
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    fig.suptitle("Kernel Energy Convergence Analysis", fontsize=14)
+
+    colors = plt.cm.tab10(np.linspace(0, 1, len(convergence_data)))
+
+    # 1. Raw energy vs window size
+    ax1 = axes[0]
+    for idx, (class_idx, conv) in enumerate(convergence_data.items()):
+        window_sizes = sorted(conv.keys())
+        energies = [conv[w] for w in window_sizes]
+
+        label = (
+            class_names[class_idx] if class_names else f"Class {class_idx}"
+        )
+        ax1.plot(window_sizes, energies, "o-", color=colors[idx], lw=2, label=label)
+
+    ax1.set_title("Jacobian Energy vs Window Size")
+    ax1.set_xlabel("Window half-width W")
+    ax1.set_ylabel("||J||_F (Frobenius norm)")
+    ax1.legend()
+    ax1.grid(True, alpha=0.3)
+
+    # 2. Normalized (relative to max) to see convergence
+    ax2 = axes[1]
+    for idx, (class_idx, conv) in enumerate(convergence_data.items()):
+        window_sizes = sorted(conv.keys())
+        energies = np.array([conv[w] for w in window_sizes])
+        max_energy = energies[-1] if len(energies) > 0 else 1.0
+        normalized = energies / max_energy if max_energy > 0 else energies
+
+        label = (
+            class_names[class_idx] if class_names else f"Class {class_idx}"
+        )
+        ax2.plot(
+            window_sizes, normalized, "o-", color=colors[idx], lw=2, label=label
+        )
+
+    ax2.axhline(0.95, color="red", ls="--", alpha=0.7, label="95% of max")
+    ax2.axhline(0.99, color="orange", ls="--", alpha=0.7, label="99% of max")
+    ax2.set_title("Normalized Energy Convergence")
+    ax2.set_xlabel("Window half-width W")
+    ax2.set_ylabel("Energy / max(Energy)")
+    ax2.legend()
+    ax2.grid(True, alpha=0.3)
+    ax2.set_ylim(0, 1.05)
+
+    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    plt.savefig(output_path, dpi=150)
+    plt.close(fig)
+    print(f"Kernel convergence plot saved to: {output_path}")
+
+    # Summary
+    print("\n--- Kernel Convergence Summary ---")
+    for class_idx, conv in convergence_data.items():
+        window_sizes = sorted(conv.keys())
+        energies = [conv[w] for w in window_sizes]
+        if len(energies) >= 2:
+            growth = (energies[-1] - energies[0]) / energies[0] if energies[0] > 0 else 0
+            print(f"Class {class_idx}: Energy growth from W={window_sizes[0]} to W={window_sizes[-1]}: {growth*100:.1f}%")
+
+
+def plot_lstm_kernel_analysis(
+    result: LSTMKernelAnalysisResult,
+    output_path: Path,
+    class_names: Optional[List[str]] = None,
+) -> None:
+    """
+    Generate combined multi-panel LSTM kernel analysis dashboard.
+
+    Args:
+        result: LSTMKernelAnalysisResult from LSTMAnalyzer.analyze()
+        output_path: Path to save the figure
+        class_names: Optional names for classes
+    """
+    n_classes = len(result.receptive_fields)
+    if n_classes == 0:
+        print("No receptive fields to plot.")
+        return
+
+    # Determine grid layout
+    n_cols = min(3, n_classes)
+    n_rows = 4  # decay, heatmap, forward/backward, convergence
+
+    fig = plt.figure(figsize=(6 * n_cols, 4 * n_rows))
+    fig.suptitle("LSTM Temporal Kernel Analysis Dashboard", fontsize=16)
+
+    gs = fig.add_gridspec(n_rows, n_cols, hspace=0.3, wspace=0.25)
+
+    class_indices = sorted(result.receptive_fields.keys())[:n_cols]
+
+    for col, class_idx in enumerate(class_indices):
+        rf = result.receptive_fields[class_idx]
+        W = rf.window_half_width
+        relative_time = np.arange(-W, W + 1)
+        sensitivity = np.linalg.norm(rf.mean_sensitivity, axis=1)
+
+        class_label = (
+            class_names[class_idx] if class_names else f"Class {class_idx}"
+        )
+
+        # Row 1: Decay curve
+        ax1 = fig.add_subplot(gs[0, col])
+        ax1.plot(relative_time, sensitivity, "b-", lw=2)
+        ax1.axvline(0, color="gray", ls="--", alpha=0.5)
+        ax1.set_title(f"{class_label}: Sensitivity Decay")
+        ax1.set_xlabel("Relative time")
+        ax1.set_ylabel("||J||₂")
+        ax1.grid(True, alpha=0.3)
+
+        # Row 2: Heatmap
+        ax2 = fig.add_subplot(gs[1, col])
+        mean_jac = rf.mean_sensitivity
+        # Subsample if needed
+        if mean_jac.shape[1] > 50:
+            indices = np.linspace(0, mean_jac.shape[1] - 1, 50, dtype=int)
+            mean_jac = mean_jac[:, indices]
+        vmax = np.max(np.abs(mean_jac))
+        ax2.imshow(
+            np.abs(mean_jac).T,
+            cmap="viridis",
+            aspect="auto",
+            extent=[relative_time[0], relative_time[-1], mean_jac.shape[1], 0],
+        )
+        ax2.set_title(f"{class_label}: |Jacobian| Heatmap")
+        ax2.set_xlabel("Relative time")
+        ax2.set_ylabel("Feature")
+
+        # Row 3: Forward vs Backward
+        ax3 = fig.add_subplot(gs[2, col])
+        forward_sens = sensitivity[W:]
+        backward_sens = sensitivity[: W + 1][::-1]
+        lags = np.arange(W + 1)
+        ax3.plot(lags, forward_sens, "b-", lw=2, label="Forward")
+        ax3.plot(lags, backward_sens, "r-", lw=2, label="Backward")
+        ax3.set_title(f"{class_label}: Directionality")
+        ax3.set_xlabel("Lag")
+        ax3.set_ylabel("||J||₂")
+        ax3.legend(fontsize=8)
+        ax3.grid(True, alpha=0.3)
+
+        # Row 4: Convergence (if available)
+        ax4 = fig.add_subplot(gs[3, col])
+        if result.convergence_data and class_idx in result.convergence_data:
+            conv = result.convergence_data[class_idx]
+            window_sizes = sorted(conv.keys())
+            energies = [conv[w] for w in window_sizes]
+            ax4.plot(window_sizes, energies, "go-", lw=2)
+            ax4.set_title(f"{class_label}: Energy Convergence")
+            ax4.set_xlabel("Window half-width")
+            ax4.set_ylabel("||J||_F")
+            ax4.grid(True, alpha=0.3)
+        else:
+            ax4.text(0.5, 0.5, "No convergence data", ha="center", va="center")
+            ax4.set_title(f"{class_label}: Convergence")
+
+    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    plt.savefig(output_path, dpi=150)
+    plt.close(fig)
+    print(f"LSTM kernel analysis dashboard saved to: {output_path}")
+
+    # Summary statistics
+    print("\n--- LSTM Kernel Analysis Summary ---")
+    print(f"Number of classes analyzed: {len(result.receptive_fields)}")
+    print(f"Reference input shape: {result.reference_input.shape}")
+    print(f"Reference output shape: {result.reference_output.shape}")
+
+    for class_idx, rf in result.receptive_fields.items():
+        class_label = class_names[class_idx] if class_names else f"Class {class_idx}"
+        total_energy = np.sum(np.linalg.norm(rf.mean_sensitivity, axis=1) ** 2)
+        center_sens = np.linalg.norm(rf.mean_sensitivity[rf.window_half_width])
+        print(f"\n{class_label}:")
+        print(f"  Window half-width: {rf.window_half_width}")
+        print(f"  Total Jacobian energy: {total_energy:.6f}")
+        print(f"  Center sensitivity: {center_sens:.6f}")
+        print(f"  Output times sampled: {len(rf.output_times)}")

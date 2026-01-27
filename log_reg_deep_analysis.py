@@ -1,24 +1,41 @@
 """
-Deep analysis of Logistic Regression and EasyToClassify kernel weights.
+Deep analysis of Logistic Regression, EasyToClassify, and LSTM kernel weights.
 
 This script provides command-line access to kernel analysis functionality
 implemented in pisces2.kernel_analysis.
 """
 
 import argparse
+import json
 from pathlib import Path
+from typing import List, Optional, Tuple
+
+import numpy as np
 
 from pisces2.kernel_analysis import (
     LogRegAnalyzer,
     ETCAnalyzer,
+    LSTMAnalyzer,
     generate_fixed_gaussian_kernel,
     plot_kernel_analysis,
     plot_etc_kernel_analysis,
     plot_cluster_mapping,
+    plot_taylor_expansion_analysis,
+    plot_higher_order_taylor,
+    plot_temporal_kernel_decay,
+    plot_receptive_field_heatmap,
+    plot_kernel_convergence,
+    plot_lstm_kernel_analysis,
 )
 
 
-def analyze_kernels(model_dir: str, n_clusters: int = 1):
+def analyze_kernels(
+    model_dir: str,
+    n_clusters: int = 1,
+    plot_taylor: bool = False,
+    p_values: list = None,
+    p_ref: float = 0.3,
+):
     """Analyze LogReg kernels and generate plots."""
     model_path = Path(model_dir)
 
@@ -53,6 +70,31 @@ def analyze_kernels(model_dir: str, n_clusters: int = 1):
             cluster_idx=cluster_idx,
         )
 
+        # Generate Taylor expansion / Hessian plots if requested
+        if plot_taylor:
+            if effective_n_clusters > 1:
+                taylor_path = model_path.parent / f"taylor_analysis_cluster_{cluster_idx}.png"
+                higher_order_path = model_path.parent / f"higher_order_taylor_cluster_{cluster_idx}.png"
+            else:
+                taylor_path = model_path.parent / "taylor_analysis.png"
+                higher_order_path = model_path.parent / "higher_order_taylor.png"
+
+            plot_taylor_expansion_analysis(
+                result=result,
+                fixed_kernel=fixed_kernel,
+                output_path=taylor_path,
+                p_values=p_values,
+                cluster_idx=cluster_idx,
+            )
+
+            plot_higher_order_taylor(
+                result=result,
+                fixed_kernel=fixed_kernel,
+                output_path=higher_order_path,
+                p_ref=p_ref,
+                cluster_idx=cluster_idx,
+            )
+
 
 def analyze_etc_kernels(model_dir: str, kernel_width: int = 71):
     """Analyze EasyToClassify kernels and generate plots."""
@@ -69,9 +111,167 @@ def analyze_etc_kernels(model_dir: str, kernel_width: int = 71):
     plot_etc_kernel_analysis(etc_params, fixed_kernel, save_path)
 
 
+def analyze_lstm_kernels(
+    model_dir: str,
+    input_shape: Tuple[int, int] = (1024, 97),
+    window_half_widths: Optional[List[int]] = None,
+    n_output_samples: int = 10,
+    class_names: Optional[List[str]] = None,
+):
+    """
+    Analyze LSTM kernels and generate temporal Jacobian plots.
+
+    Args:
+        model_dir: Path to directory containing .keras files and model_config.json
+        input_shape: Input shape (T, D) for the LSTM model
+        window_half_widths: Window sizes for receptive field analysis
+        n_output_samples: Number of output timesteps to sample for analysis
+        class_names: Optional names for classes (e.g., ["wake", "sleep"])
+    """
+    from pisces2.models.weaver_lstm import LocalGlobalLSTM, LocalGlobalLSTMConfig
+
+    model_path = Path(model_dir)
+
+    if window_half_widths is None:
+        window_half_widths = [100, 500, 1000, 2000]
+
+    # Look for model_config.json in the directory or parent
+    config_path = model_path / "model_config.json"
+    if not config_path.exists():
+        config_path = model_path.parent / "model_config.json"
+    if not config_path.exists():
+        raise FileNotFoundError(
+            f"Could not find model_config.json in {model_path} or its parent directory"
+        )
+
+    print(f"Loading model config from: {config_path}")
+    with open(config_path) as f:
+        cfg_json = json.load(f)
+    config = LocalGlobalLSTMConfig(**cfg_json)
+
+    # Set class names from config if not provided
+    if class_names is None:
+        if config.num_classes == 2:
+            class_names = ["wake", "sleep"]
+        elif config.num_classes == 3:
+            class_names = ["wake", "nrem", "rem"]
+        elif config.num_classes == 4:
+            class_names = ["wake", "nrem1", "nrem2", "rem"]
+        else:
+            class_names = [f"class_{i}" for i in range(config.num_classes)]
+
+    # Find all .keras files
+    keras_files = sorted(model_path.glob("*.keras"))
+    if not keras_files:
+        # Try looking in training_artifacts subdirectory
+        artifacts_path = model_path / "training_artifacts"
+        if artifacts_path.exists():
+            keras_files = sorted(artifacts_path.glob("*.keras"))
+
+    if not keras_files:
+        raise FileNotFoundError(f"No .keras files found in {model_path}")
+
+    print(f"Found {len(keras_files)} LSTM model files")
+
+    # Create a synthetic input for analysis (using random noise as reference)
+    # In practice, you might want to use actual data
+    np.random.seed(42)  # For reproducibility
+    T, D = input_shape
+    x_reference = np.random.randn(T, D).astype(np.float32) * 0.1
+
+    # Analyze each model
+    all_results = []
+    for i, keras_file in enumerate(keras_files):
+        print(f"\nAnalyzing model {i+1}/{len(keras_files)}: {keras_file.name}")
+
+        # Create and build model
+        model = LocalGlobalLSTM(config)
+        model.build(input_shape=(1, T, D))
+        model.load_weights(str(keras_file))
+
+        # Create analyzer
+        analyzer = LSTMAnalyzer(model=model)
+        analyzer._model_path = keras_file
+
+        # Run analysis
+        result = analyzer.analyze(
+            x_reference,
+            window_half_widths=window_half_widths,
+            n_output_samples=n_output_samples,
+        )
+        all_results.append(result)
+
+        # Generate individual model plots (only for first model to avoid too many files)
+        if i == 0:
+            # Dashboard plot
+            dashboard_path = model_path.parent / "lstm_kernel_analysis_dashboard.png"
+            plot_lstm_kernel_analysis(result, dashboard_path, class_names=class_names)
+
+            # Decay plot for each class
+            for class_idx, rf in result.receptive_fields.items():
+                decay_path = model_path.parent / f"lstm_kernel_decay_class_{class_idx}.png"
+                plot_temporal_kernel_decay(rf, decay_path)
+
+                heatmap_path = model_path.parent / f"lstm_receptive_field_class_{class_idx}.png"
+                plot_receptive_field_heatmap(rf, heatmap_path)
+
+    # Aggregate convergence data across all models
+    if len(all_results) > 1:
+        print(f"\nAggregating results across {len(all_results)} models...")
+
+        # Average convergence data
+        avg_convergence = {}
+        for class_idx in range(config.num_classes):
+            avg_convergence[class_idx] = {}
+            for W in window_half_widths:
+                energies = []
+                for result in all_results:
+                    if result.convergence_data and class_idx in result.convergence_data:
+                        conv = result.convergence_data[class_idx]
+                        if W in conv:
+                            energies.append(conv[W])
+                if energies:
+                    avg_convergence[class_idx][W] = np.mean(energies)
+
+        # Plot aggregated convergence
+        convergence_path = model_path.parent / "lstm_kernel_convergence_aggregated.png"
+        plot_kernel_convergence(avg_convergence, convergence_path, class_names=class_names)
+
+    elif len(all_results) == 1:
+        # Single model convergence
+        result = all_results[0]
+        if result.convergence_data:
+            convergence_path = model_path.parent / "lstm_kernel_convergence.png"
+            plot_kernel_convergence(result.convergence_data, convergence_path, class_names=class_names)
+
+    print(f"\nLSTM kernel analysis complete. Plots saved to: {model_path.parent}")
+
+
+def parse_p_values(p_str: str) -> list:
+    """Parse comma-separated p values."""
+    if not p_str:
+        return None
+    return [float(p.strip()) for p in p_str.split(",")]
+
+
+def parse_input_shape(shape_str: str) -> Tuple[int, int]:
+    """Parse input shape string like '1024,97' into tuple."""
+    parts = shape_str.split(",")
+    if len(parts) != 2:
+        raise ValueError(f"Input shape must be 'T,D' (e.g., '1024,97'), got: {shape_str}")
+    return (int(parts[0].strip()), int(parts[1].strip()))
+
+
+def parse_window_sizes(sizes_str: str) -> List[int]:
+    """Parse comma-separated window sizes."""
+    if not sizes_str:
+        return None
+    return [int(s.strip()) for s in sizes_str.split(",")]
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Deep analysis of Logistic Regression weights, with optional clustering."
+        description="Deep analysis of Logistic Regression, EasyToClassify, and LSTM weights."
     )
     parser.add_argument(
         "--dir",
@@ -88,11 +288,18 @@ if __name__ == "__main__":
         help="Path to EasyToClassify results directory containing .keras files",
     )
     parser.add_argument(
+        "--lstm-dir",
+        "-l",
+        type=str,
+        required=False,
+        help="Path to LSTM results directory containing .keras files and model_config.json",
+    )
+    parser.add_argument(
         "--n-clusters",
         "-n",
         type=int,
         default=1,
-        help="Number of clusters for K-means. Default=1 (no clustering).",
+        help="Number of clusters for K-means (LogReg). Default=1 (no clustering).",
     )
     parser.add_argument(
         "--kernel-width",
@@ -101,14 +308,70 @@ if __name__ == "__main__":
         default=71,
         help="Kernel width for ETC analysis. Default=71.",
     )
+    parser.add_argument(
+        "--taylor",
+        "-t",
+        action="store_true",
+        help="Generate Taylor expansion and Hessian analysis plots (LogReg).",
+    )
+    parser.add_argument(
+        "--p-values",
+        "-p",
+        type=str,
+        default="0.3,0.5,0.7",
+        help="Comma-separated operating points for Hessian visualization. Default='0.3,0.5,0.7'.",
+    )
+    parser.add_argument(
+        "--p-ref",
+        type=float,
+        default=0.3,
+        help="Reference probability for higher-order Taylor analysis. Default=0.3.",
+    )
+    # LSTM-specific arguments
+    parser.add_argument(
+        "--lstm-input-shape",
+        type=str,
+        default="1024,97",
+        help="Input shape for LSTM as 'T,D' (sequence_length,features). Default='1024,97'.",
+    )
+    parser.add_argument(
+        "--lstm-window-sizes",
+        type=str,
+        default="100,500,1000,2000",
+        help="Comma-separated window half-widths for LSTM receptive field analysis. Default='100,500,1000,2000'.",
+    )
+    parser.add_argument(
+        "--lstm-n-samples",
+        type=int,
+        default=10,
+        help="Number of output timesteps to sample for LSTM analysis. Default=10.",
+    )
 
     args = parser.parse_args()
 
-    if not args.dir and not args.etc_dir:
-        parser.error("At least one of --dir (-d) or --etc-dir (-e) is required.")
+    if not args.dir and not args.etc_dir and not args.lstm_dir:
+        parser.error("At least one of --dir (-d), --etc-dir (-e), or --lstm-dir (-l) is required.")
+
+    p_values = parse_p_values(args.p_values)
 
     if args.dir:
-        analyze_kernels(args.dir, args.n_clusters)
+        analyze_kernels(
+            args.dir,
+            args.n_clusters,
+            plot_taylor=args.taylor,
+            p_values=p_values,
+            p_ref=args.p_ref,
+        )
 
     if args.etc_dir:
         analyze_etc_kernels(args.etc_dir, args.kernel_width)
+
+    if args.lstm_dir:
+        input_shape = parse_input_shape(args.lstm_input_shape)
+        window_sizes = parse_window_sizes(args.lstm_window_sizes)
+        analyze_lstm_kernels(
+            args.lstm_dir,
+            input_shape=input_shape,
+            window_half_widths=window_sizes,
+            n_output_samples=args.lstm_n_samples,
+        )
