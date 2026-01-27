@@ -22,3 +22,5 @@ inference/psg_files/*
 combined_experiments/*
 *results/*
 build/*
+kernel-analysis/taylor_first_term.*
+!kernel-analysis/taylor_first_term.tex

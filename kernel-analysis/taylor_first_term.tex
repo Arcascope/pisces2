@@ -1,0 +1,122 @@
+\documentclass{article}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.95,0.95,0.92}
+
+\lstdefinestyle{mystyle}{
+    backgroundcolor=\color{backcolour},   
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{magenta},
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,         
+    breaklines=true,                 
+    captionpos=b,                    
+    keepspaces=true,                 
+    numbers=left,                    
+    numbersep=5pt,                  
+    showspaces=false,                
+    showstringspaces=false,
+    showtabs=false,                  
+    tabsize=2
+}
+
+\lstset{style=mystyle}
+
+\title{Taylor Expansion Analysis of Neural Network Kernels}
+\author{Pisces2 Engineering}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section{Introduction}
+This document formalizes the kernel analysis approach used in \texttt{pisces2}, specifically expanding the behavior of classifier models (starting with Logistic Regression) via Taylor series approximations. The goal is to interpret the model's sensitivity to input features $a$ (e.g., flattened time-series signals) in terms of the output probability $p(a)$.
+
+\section{Logistic Regression: First Order}
+We consider a binary logistic regression model where the probability of the positive class $p$ given input activation vector $a$ is:
+\begin{equation}
+    p(a) = \sigma(z) = \frac{1}{1 + e^{-z}}, \quad \text{where } z = w^T a + b
+\end{equation}
+Here, $w$ is the weight vector (kernel) and $b$ is the bias. In our codebase, for a binary classification task or a one-vs-rest scheme, $w$ corresponds to the difference between the logits kernels of the two classes:
+\[ w \approx \text{k}_0 - \text{k}_1. \]
+
+
+The first-order Taylor expansion of $p(a)$ around an operating point $a_0$ is:
+\begin{equation}
+    p(a) \approx p(a_0) + \nabla p(a_0)^T (a - a_0)
+\end{equation}
+
+The gradient $\nabla p(a)$ is derived using the sigmoid derivative property $\sigma'(z) = \sigma(z)(1-\sigma(z))$:
+\begin{equation}
+    \nabla p(a) = \frac{\partial p}{\partial z} \frac{\partial z}{\partial a} = p(a)(1 - p(a)) w
+\end{equation}
+
+\subsection{Connection to Code}
+In \texttt{log\_reg\_deep\_analysis.py} (approx. line 469), we compute:
+\begin{lstlisting}[language=Python]
+# p is a linspace vector from 0 to 1
+grad = p * (1 - p) * (k_0 - k_1)
+\end{lstlisting}
+This computation effectively visualizes the gradient vector $\nabla p$ across the entire probability range $p \in [0, 1]$. 
+\begin{itemize}
+    \item $(k_0 - k_1)$ represents the weight vector $w$.
+    \item The scalar factor $p(1-p)$ modulates the magnitude of the gradient, maximizing at $p=0.5$ (the decision boundary) and vanishing as $p \to 0$ or $1$.
+\end{itemize}
+
+Thus, the first linear term in our ``kernel analysis'' is the projection of the input $a$ onto this gradient:
+\begin{equation}
+    \text{Term}_1(a) = \underbrace{p(a)(1-p(a))}_{ \text{Scalar Gain}} \underbrace{(w^T a)}_{ \text{Linear Projection}}
+\end{equation}
+
+\section{Second Order Expansion (Hessian)}
+To capture curvature and interactions, we introduce the second-order Taylor term. We seek the matrix $H$ such that:
+\begin{equation}
+    p(a) \approx p(a_0) + \nabla p(a_0)^T \Delta a + \frac{1}{2} \Delta a^T H(a_0) \Delta a
+\end{equation}
+where $\Delta a = a - a_0$ and $H(a) = \nabla^2 p(a)$ is the Hessian matrix.
+
+Differentiating $\nabla p(a) = (p - p^2) w$ with respect to $a$:
+\begin{align}
+    H(a) &= \frac{\partial}{\partial a} \left( p(1-p) w \right) \\
+    &= w \left( \frac{\partial}{\partial a} (p - p^2) \right)^T \\
+    &= w \left( (1 - 2p) \nabla p \right)^T \\
+    &= w (1 - 2p) (p(1-p) w)^T \\
+    &= p(1-p)(1-2p) (w w^T)
+\end{align}
+
+Here, the Hessian $H$ for a single-layer logistic regression is a rank-1 matrix (the outer product of the weights $w w^T$) modulated by a scalar coefficient.
+
+\subsection{Implementation Plan}
+For our future \texttt{src/pisces2/kernel\_analysis.py} module, when \texttt{taylor\_order=2}, we want to compute this quadratic form. 
+
+The expansion up to second order is:
+\begin{equation}
+    p(a) \approx p(0) + \underbrace{p(1-p) w^T a}_{ \text{Order 1}} + \frac{1}{2} \underbrace{C_2(p) (a^T W a)}_{ \text{Order 2}}
+\end{equation}
+Where:
+\begin{itemize}
+    \item $W = w w^T$ is the outer product of the kernel. 
+    \item $C_2(p) = p(1-p)(1-2p)$ is the second-order coefficient.
+\end{itemize}
+
+Note that $C_2(p)$ is zero at $p=0.5$, positive for $p < 0.5$, and negative for $p > 0.5$. This implies the ``curvature'' flips sign as we cross the decision boundary.
+
+\section{Future Directions}
+This formalism provides a basis for creating \texttt{src/pisces2/kernel\_analysis.py}. We will create classes to:
+\begin{enumerate}
+    \item Extract $w$ and $b$ from trained models.
+    \item Compute $H$ (or approximations thereof) for more complex architectures like LSTM-Dense stacks or Attention mechanisms. In those cases, $H$ will not necessarily be rank-1.
+    \item Visualize the ``Sensitivity Map'' ($\nabla p$) and ``Curvature Map'' (eigenvectors of $H$) relative to input features.
+\end{enumerate}
+
+\end{document}

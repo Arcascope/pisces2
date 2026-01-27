@@ -10,10 +10,6 @@ import argparse
 
 from pisces2.model_io import ModelIOBundle
 
-COLE_KRIPKE_KERNEL = np.array(
-    [0.00404, 0.00598, 0.00326, 0.00441, 0.01408, 0.00508, 0.00350, 0.0, 0.0]
-)
-
 
 def gaussian(x, amplitude, mean, std):
     """Gaussian function."""
@@ -96,7 +92,9 @@ def extract_etc_kernel_from_keras(model_path, kernel_width=71):
                     log_sigma = f["layers/trainable_gaussian_smoother/vars/0"][()]
                     log_A = f["layers/trainable_gaussian_smoother/vars/1"][()]
                 except KeyError:
-                    print(f"Could not find trainable_gaussian_smoother keys in {model_path.name}")
+                    print(
+                        f"Could not find trainable_gaussian_smoother keys in {model_path.name}"
+                    )
                     Path(tmp_path).unlink()
                     return None
 
@@ -181,9 +179,21 @@ def analyze_etc_kernels(model_dir: str, kernel_width: int = 71):
     # 2. Sigma distribution
     ax2 = axes[0, 1]
     sigma_0 = kernel_width / 6.0
-    ax2.hist(sigmas, bins=max(10, len(sigmas) // 2), alpha=0.7, color="blue", edgecolor="black")
+    ax2.hist(
+        sigmas,
+        bins=max(10, len(sigmas) // 2),
+        alpha=0.7,
+        color="blue",
+        edgecolor="black",
+    )
     ax2.axvline(sigma_0, color="red", ls="--", lw=2, label=f"Initial σ₀={sigma_0:.2f}")
-    ax2.axvline(np.mean(sigmas), color="blue", ls="-", lw=2, label=f"Mean σ={np.mean(sigmas):.2f}")
+    ax2.axvline(
+        np.mean(sigmas),
+        color="blue",
+        ls="-",
+        lw=2,
+        label=f"Mean σ={np.mean(sigmas):.2f}",
+    )
     ax2.set_title("Learned Sigma Distribution")
     ax2.set_xlabel("σ (sigma)")
     ax2.set_ylabel("Count")
@@ -194,9 +204,23 @@ def analyze_etc_kernels(model_dir: str, kernel_width: int = 71):
     ax3 = axes[1, 0]
     initial_kernel_unnorm = np.exp(-0.5 * (t / sigma_0) ** 2)
     initial_A = 1.0 / np.sum(initial_kernel_unnorm)
-    ax3.hist(amplitudes, bins=max(10, len(amplitudes) // 2), alpha=0.7, color="blue", edgecolor="black")
-    ax3.axvline(initial_A, color="red", ls="--", lw=2, label=f"Initial A={initial_A:.4f}")
-    ax3.axvline(np.mean(amplitudes), color="blue", ls="-", lw=2, label=f"Mean A={np.mean(amplitudes):.4f}")
+    ax3.hist(
+        amplitudes,
+        bins=max(10, len(amplitudes) // 2),
+        alpha=0.7,
+        color="blue",
+        edgecolor="black",
+    )
+    ax3.axvline(
+        initial_A, color="red", ls="--", lw=2, label=f"Initial A={initial_A:.4f}"
+    )
+    ax3.axvline(
+        np.mean(amplitudes),
+        color="blue",
+        ls="-",
+        lw=2,
+        label=f"Mean A={np.mean(amplitudes):.4f}",
+    )
     ax3.set_title("Learned Amplitude Distribution")
     ax3.set_xlabel("A (amplitude)")
     ax3.set_ylabel("Count")
@@ -227,9 +251,13 @@ def analyze_etc_kernels(model_dir: str, kernel_width: int = 71):
     print("\n--- ETC Kernel Analysis Summary ---")
     print(f"Number of models: {len(trained_kernels)}")
     print(f"Initial σ₀: {sigma_0:.4f}")
-    print(f"Learned σ: mean={np.mean(sigmas):.4f}, std={np.std(sigmas):.4f}, range=[{np.min(sigmas):.4f}, {np.max(sigmas):.4f}]")
+    print(
+        f"Learned σ: mean={np.mean(sigmas):.4f}, std={np.std(sigmas):.4f}, range=[{np.min(sigmas):.4f}, {np.max(sigmas):.4f}]"
+    )
     print(f"Initial A: {initial_A:.6f}")
-    print(f"Learned A: mean={np.mean(amplitudes):.6f}, std={np.std(amplitudes):.6f}, range=[{np.min(amplitudes):.6f}, {np.max(amplitudes):.6f}]")
+    print(
+        f"Learned A: mean={np.mean(amplitudes):.6f}, std={np.std(amplitudes):.6f}, range=[{np.min(amplitudes):.6f}, {np.max(amplitudes):.6f}]"
+    )
 
 
 def analyze_kernels(model_dir: str, n_clusters: int = 1, cache_dir: str | None = None):
@@ -397,7 +425,6 @@ def analyze_kernels(model_dir: str, n_clusters: int = 1, cache_dir: str | None =
 
     # --- Generate Fixed Kernel for Comparison ---
     t, fixed_k = generate_fixed_kernel(n_points)
-    c_k_t = np.linspace(t[0], t[-1], len(COLE_KRIPKE_KERNEL))
     fixed_label = "Fixed (Target)"
 
     # ================= PLOTTING LOOP =================
@@ -427,7 +454,6 @@ def analyze_kernels(model_dir: str, n_clusters: int = 1, cache_dir: str | None =
             mean_ch1 = np.mean(k_ch1_cluster, axis=0)
             ax1.plot(t, mean_ch1, marker="^", lw=2, ls="-", label="Mean Ch1")
         ax1.plot(t, fixed_k, color="red", lw=2, ls="--", label=fixed_label)
-        ax1.plot(c_k_t, COLE_KRIPKE_KERNEL, color="green")
         ax1.set_title("Mean Kernel Weights (Time Domain)")
         ax1.set_xlabel("Time/Index (centered)"), ax1.set_ylabel("Weight Magnitude")
         ax1.legend(), ax1.grid(True, alpha=0.3)
@@ -436,32 +462,15 @@ def analyze_kernels(model_dir: str, n_clusters: int = 1, cache_dir: str | None =
         ax2 = fig.add_subplot(gs[0, 1])
         mc0_1 = mean_ch0.reshape(-1, 1)
         mc1_1 = mean_ch1.reshape(-1, 1)
-        # mean_channels = np.concatenate([mc0_1, mc1_1], axis=1)
-
-        # kernel_shape = mean_ch0.shape[0]
-
-        # if combined_io is not None:
-        #     print("USING ACTUAL DATA")
-        #     a = np.lib.stride_tricks.sliding_window_view(
-        #         combined_io.X, window_shape=kernel_shape, axis=1
-        #     ).reshape(-1, kernel_shape)
-        #     mean_a = np.dot(a, mean_channels)
-        #     print(f"a: {a.shape}")
-        #     print(f"mean a: {mean_a.shape}")
         p = np.linspace(0, 1, 500)
-        # grad = np.mean(p * (1 - p)) * (mc0_1 - mc1_1)
-        print(f"p shape: {p.shape}")
+
+        # This is the gradient of p(a) = softmax(a @ m + b)
+        # where m = [mc0_1, mc1_1] is the (n, 2)
         grad = p * (1 - p) * (mc0_1 - mc1_1)
         print(f"grad shape: {grad.shape}")
 
         for i in range(grad.shape[0]):
             ax2.plot(t, grad[:, i], color="blue")
-            ax2.plot(
-                c_k_t,
-                (p * (1 - p) * COLE_KRIPKE_KERNEL.reshape(-1, 1))[:, i],
-                color="green",
-                alpha=0.5,
-            )
             ax2.plot(
                 t,
                 (p * (1 - p) * fixed_k.reshape(-1, 1))[:, i],
@@ -469,35 +478,6 @@ def analyze_kernels(model_dir: str, n_clusters: int = 1, cache_dir: str | None =
                 # linestyle="--",
                 alpha=0.5,
             )
-        # std_ch0 = np.std(k_ch0_cluster, axis=0)
-        # ax2.fill_between(
-        #     t,
-        #     grad - std_ch0,
-        #     grad + std_ch0,
-        #     color="blue",
-        #     alpha=0.1,
-        #     label="Ch0 +/- 1 Std",
-        # )
-        # if len(k_ch1_cluster) > 0:
-        #     std_ch1 = np.std(k_ch1_cluster, axis=0)
-        #     mean_ch1 = 1.0 / (1.0 + np.prod(np.exp(mean_ch0 - mean_ch1)))
-        #     ax2.plot(t, mean_ch1, color="orange", label="Mean Ch1")
-        #     ax2.fill_between(
-        #         t,
-        #         mean_ch1 - std_ch1,
-        #         mean_ch1 + std_ch1,
-        #         color="orange",
-        #         alpha=0.1,
-        #         label="Ch1 +/- 1 Std",
-        #     )
-        # ax2.plot(
-        #     t,
-        #     p * (1 - p) * fixed_k,
-        #     color="red",
-        #     linestyle="--",
-        #     alpha=0.5,
-        #     label="Fixed",
-        # )
         ax2.set_title(
             "Activity-Gradient of Softmax Kernel (Index-wise)"
         ), ax2.set_xlabel("Time/Index (centered)")
