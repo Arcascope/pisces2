@@ -117,6 +117,8 @@ def analyze_lstm_kernels(
     window_half_widths: Optional[List[int]] = None,
     n_output_samples: int = 10,
     class_names: Optional[List[str]] = None,
+    max_models: Optional[int] = None,
+    skip_individual_plots: bool = False,
 ):
     """
     Analyze LSTM kernels and generate temporal Jacobian plots.
@@ -127,8 +129,17 @@ def analyze_lstm_kernels(
         window_half_widths: Window sizes for receptive field analysis
         n_output_samples: Number of output timesteps to sample for analysis
         class_names: Optional names for classes (e.g., ["wake", "sleep"])
+        max_models: Maximum number of models to analyze (None = all)
+        skip_individual_plots: If True, only generate aggregated plots
     """
     from pisces2.models.weaver_lstm import LocalGlobalLSTM, LocalGlobalLSTMConfig
+
+    try:
+        from tqdm import tqdm
+        has_tqdm = True
+    except ImportError:
+        has_tqdm = False
+        print("Note: Install tqdm for progress bars (pip install tqdm)")
 
     model_path = Path(model_dir)
 
@@ -171,26 +182,39 @@ def analyze_lstm_kernels(
     if not keras_files:
         raise FileNotFoundError(f"No .keras files found in {model_path}")
 
-    print(f"Found {len(keras_files)} LSTM model files")
+    total_models = len(keras_files)
+    if max_models is not None:
+        keras_files = keras_files[:max_models]
+
+    print(f"Found {total_models} LSTM model files, analyzing {len(keras_files)}")
 
     # Create a synthetic input for analysis (using random noise as reference)
-    # In practice, you might want to use actual data
     np.random.seed(42)  # For reproducibility
     T, D = input_shape
     x_reference = np.random.randn(T, D).astype(np.float32) * 0.1
 
-    # Analyze each model
-    all_results = []
-    for i, keras_file in enumerate(keras_files):
-        print(f"\nAnalyzing model {i+1}/{len(keras_files)}: {keras_file.name}")
+    # Pre-build model once to avoid repeated warnings
+    print("Building model architecture...")
+    model_template = LocalGlobalLSTM(config)
+    model_template.build(input_shape=(1, T, D))
+    # Run once to initialize
+    _ = model_template(x_reference[np.newaxis, ...], training=False)
 
-        # Create and build model
+    # Analyze each model with progress bar
+    all_results = []
+    iterator = tqdm(keras_files, desc="Analyzing models") if has_tqdm else keras_files
+
+    for i, keras_file in enumerate(iterator):
+        if not has_tqdm:
+            print(f"\rAnalyzing model {i+1}/{len(keras_files)}: {keras_file.name}", end="", flush=True)
+
+        # Create fresh model and load weights
         model = LocalGlobalLSTM(config)
         model.build(input_shape=(1, T, D))
         model.load_weights(str(keras_file))
 
-        # Create analyzer
-        analyzer = LSTMAnalyzer(model=model)
+        # Create analyzer with verbose=False for cleaner output
+        analyzer = LSTMAnalyzer(model=model, verbose=False)
         analyzer._model_path = keras_file
 
         # Run analysis
@@ -198,11 +222,16 @@ def analyze_lstm_kernels(
             x_reference,
             window_half_widths=window_half_widths,
             n_output_samples=n_output_samples,
+            compute_convergence=True,
         )
         all_results.append(result)
 
-        # Generate individual model plots (only for first model to avoid too many files)
-        if i == 0:
+        # Generate individual model plots only for first model (unless skipped)
+        if i == 0 and not skip_individual_plots:
+            if not has_tqdm:
+                print()  # Newline after progress
+            print("\nGenerating plots for first model...")
+
             # Dashboard plot
             dashboard_path = model_path.parent / "lstm_kernel_analysis_dashboard.png"
             plot_lstm_kernel_analysis(result, dashboard_path, class_names=class_names)
@@ -215,14 +244,19 @@ def analyze_lstm_kernels(
                 heatmap_path = model_path.parent / f"lstm_receptive_field_class_{class_idx}.png"
                 plot_receptive_field_heatmap(rf, heatmap_path)
 
+    if not has_tqdm:
+        print()  # Final newline
+
     # Aggregate convergence data across all models
     if len(all_results) > 1:
         print(f"\nAggregating results across {len(all_results)} models...")
 
         # Average convergence data
         avg_convergence = {}
+        std_convergence = {}
         for class_idx in range(config.num_classes):
             avg_convergence[class_idx] = {}
+            std_convergence[class_idx] = {}
             for W in window_half_widths:
                 energies = []
                 for result in all_results:
@@ -232,6 +266,17 @@ def analyze_lstm_kernels(
                             energies.append(conv[W])
                 if energies:
                     avg_convergence[class_idx][W] = np.mean(energies)
+                    std_convergence[class_idx][W] = np.std(energies)
+
+        # Print summary statistics
+        print("\n--- Aggregated LSTM Kernel Analysis ---")
+        for class_idx, class_name in enumerate(class_names):
+            print(f"\n{class_name}:")
+            for W in window_half_widths:
+                if W in avg_convergence[class_idx]:
+                    mean_e = avg_convergence[class_idx][W]
+                    std_e = std_convergence[class_idx][W]
+                    print(f"  W={W}: energy = {mean_e:.6f} ± {std_e:.6f}")
 
         # Plot aggregated convergence
         convergence_path = model_path.parent / "lstm_kernel_convergence_aggregated.png"
@@ -346,6 +391,17 @@ if __name__ == "__main__":
         default=10,
         help="Number of output timesteps to sample for LSTM analysis. Default=10.",
     )
+    parser.add_argument(
+        "--lstm-max-models",
+        type=int,
+        default=None,
+        help="Maximum number of LSTM models to analyze (default: all). Use to limit analysis time.",
+    )
+    parser.add_argument(
+        "--lstm-skip-plots",
+        action="store_true",
+        help="Skip individual model plots, only generate aggregated results.",
+    )
 
     args = parser.parse_args()
 
@@ -374,4 +430,6 @@ if __name__ == "__main__":
             input_shape=input_shape,
             window_half_widths=window_sizes,
             n_output_samples=args.lstm_n_samples,
+            max_models=args.lstm_max_models,
+            skip_individual_plots=args.lstm_skip_plots,
         )
