@@ -22,7 +22,7 @@ import pisces2.data_sets as pds
 import pisces2.processing as pproc
 from pisces2.constants import get_class_names
 from pisces2.models.cv_model import CVModel
-from pisces2.utils import _create_archive, _extract_archive
+from pisces2.utils import create_archive, extract_archive
 from pisces2.models.conv_models import TwoPathSleepModel, TwoPathModelConfig
 
 from pisces2 import constants
@@ -419,7 +419,7 @@ class TimePCAClassifier(CVModel):
             self.coeff_classifier.save(weights_dir / "coeff_classifier.zip")
 
             # Create zip archive
-            _create_archive(tmpdir, filepath)
+            create_archive(tmpdir, filepath)
 
     @classmethod
     def load(cls, filepath: str | Path) -> "TimePCAClassifier":
@@ -434,7 +434,7 @@ class TimePCAClassifier(CVModel):
         filepath = Path(filepath)
         with tempfile.TemporaryDirectory() as tmpdir:
             tmpdir = Path(tmpdir)
-            _extract_archive(filepath, tmpdir)
+            extract_archive(filepath, tmpdir)
 
             # Load metadata
             metadata = json.loads((tmpdir / "metadata.json").read_text())

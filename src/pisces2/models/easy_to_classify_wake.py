@@ -12,7 +12,7 @@ from pisces2.configuration.model_configuration import ModelConfig
 from pisces2.constants import get_class_names
 from pisces2.masked_metrics import MaskedMetrics
 from pisces2.models.cv_model import CVModel
-from pisces2.utils import _create_archive, _extract_archive
+from pisces2.utils import create_archive, extract_archive
 
 
 @dataclass
@@ -227,7 +227,7 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
             keras.saving.save_model(self, weights_dir / "model.keras")
 
             # Create zip archive
-            _create_archive(tmpdir, filepath)
+            create_archive(tmpdir, filepath)
 
     @classmethod
     def load(cls, filepath: str | Path) -> "EasyToClassifyWakeClassifier":
@@ -242,7 +242,7 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         filepath = Path(filepath)
         with tempfile.TemporaryDirectory() as tmpdir:
             tmpdir = Path(tmpdir)
-            _extract_archive(filepath, tmpdir)
+            extract_archive(filepath, tmpdir)
 
             # Load Keras model directly (it handles custom objects via registry)
             model = keras.saving.load_model(tmpdir / "weights" / "model.keras")
