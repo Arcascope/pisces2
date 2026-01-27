@@ -14,7 +14,8 @@ import senpy
 
 from pisces2.constants import get_class_names, WAKE_TO_SLEEP_PENALTY
 from pisces2.masked_metrics import MaskedMetrics
-from pisces2.models.cv_model import CVModel, _create_archive, _extract_archive
+from pisces2.models.cv_model import CVModel
+from pisces2.utils import _create_archive, _extract_archive
 
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
@@ -567,10 +568,10 @@ class TwoPathSleepModel(keras.Model, CVModel):
         print(f"Converted model to TFLite and saved to {tflite_path}")
 
     def save(self, filepath: str | Path) -> None:
-        """Save model config and weights to .pisces archive.
+        """Save model config and weights to .zip archive.
 
         Args:
-            filepath: Path to save the model archive (should end in .pisces)
+            filepath: Path to save the model archive (should end in .zip)
         """
         filepath = Path(filepath)
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -597,10 +598,10 @@ class TwoPathSleepModel(keras.Model, CVModel):
 
     @classmethod
     def load(cls, filepath: str | Path) -> "TwoPathSleepModel":
-        """Load model from .pisces archive.
+        """Load model from .zip archive.
 
         Args:
-            filepath: Path to the .pisces archive
+            filepath: Path to the .zip archive
 
         Returns:
             New TwoPathSleepModel instance with restored weights
