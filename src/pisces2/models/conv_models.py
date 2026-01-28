@@ -354,11 +354,11 @@ class TwoPathSleepModel(CVKerasWrapper):
         # Internal Keras model (built lazily)
         self.model: keras.Model | None = None
 
-    def _get_regularizer(self) -> keras.regularizers.Regularizer | None:
+    def _get_regularizer(self, regularizer_name: str) -> keras.regularizers.Regularizer | None:
         """Return a regularizer for Conv1D layers."""
-        if self.regularizer == "l1":
+        if regularizer_name == "l1":
             return keras.regularizers.L1(self.layer_regularization)
-        elif self.regularizer == "l1l2":
+        elif regularizer_name == "l1l2":
             return keras.regularizers.L1L2(l1=self.layer_regularization, l2=1e-4)
         return None
 
@@ -371,7 +371,7 @@ class TwoPathSleepModel(CVKerasWrapper):
         Returns:
             A Keras Functional API model
         """
-        regularizer = self._get_regularizer()
+        regularizer = self._get_regularizer(self.regularizer_name)
         inputs = keras.Input(shape=input_shape, name="input")
 
         # Build branches based on configuration

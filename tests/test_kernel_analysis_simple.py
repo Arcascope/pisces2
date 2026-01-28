@@ -92,7 +92,7 @@ def test_lstm_analyzer_jacobian():
 
     # Build model with dummy input
     dummy_input = np.random.randn(1, 100, 1).astype(np.float32)
-    _ = model(dummy_input, training=False)
+    _ = model.infer(dummy_input)
 
     # Create analyzer
     analyzer = LSTMAnalyzer(model=model)
@@ -152,7 +152,7 @@ def test_lstm_taylor_accuracy():
 
     # Build model
     dummy_input = np.random.randn(1, 100, 1).astype(np.float32)
-    _ = model(dummy_input, training=False)
+    _ = model.infer(dummy_input)
 
     analyzer = LSTMAnalyzer(model=model)
 
@@ -225,7 +225,7 @@ def test_lstm_receptive_field():
     model = LocalGlobalLSTM(config=config)
 
     dummy_input = np.random.randn(1, 100, 1).astype(np.float32)
-    _ = model(dummy_input, training=False)
+    _ = model.infer(dummy_input)
 
     analyzer = LSTMAnalyzer(model=model)
 
@@ -273,7 +273,7 @@ def test_lstm_convergence():
     model = LocalGlobalLSTM(config=config)
 
     dummy_input = np.random.randn(1, 100, 1).astype(np.float32)
-    _ = model(dummy_input, training=False)
+    _ = model.infer(dummy_input)
 
     analyzer = LSTMAnalyzer(model=model)
 
@@ -322,7 +322,7 @@ def test_lstm_gauss_newton():
     model = LocalGlobalLSTM(config=config)
 
     dummy_input = np.random.randn(1, 50, 1).astype(np.float32)
-    _ = model(dummy_input, training=False)
+    _ = model.infer(dummy_input)
 
     analyzer = LSTMAnalyzer(model=model)
 
