@@ -1,11 +1,10 @@
 from abc import abstractmethod
 from pathlib import Path
-from typing import List, TYPE_CHECKING, Tuple
+from typing import List, TYPE_CHECKING, Tuple, ClassVar, Type
 import numpy as np
-import keras
 
 if TYPE_CHECKING:
-    from pisces2.models.cv_model import CVModel
+    from pisces2.configuration.model_configuration import ModelConfig
 
 
 class CVModel:
@@ -17,14 +16,22 @@ class CVModel:
     - Train with custom callbacks and metrics
 
     The wrapper pattern separates the CVModel (training logic, config)
-    from the internal Keras model (architecture, weights). This enables:
+    from the internal model (architecture, weights). This enables:
     - Proper model.summary() with shape information
     - Clean serialization without custom metric deserialization issues
     - Easy extraction of the internal model for deployment
+
+    Subclasses must define:
+    - config_class: ClassVar pointing to the config dataclass
+    - backend: ClassVar string identifying the backend ("keras", "ydf", "hybrid")
+    - is_trained: property indicating if the model has been trained
+    - save_weights_to_directory(): save model weights to a directory
+    - load_weights_from_directory(): load model weights from a directory
     """
 
-    # The internal Keras Functional model
-    model: keras.Model | None = None
+    # Subclasses must define these class attributes
+    config_class: ClassVar[Type["ModelConfig"]]
+    backend: ClassVar[str] = "keras"
 
     def __init__(self, config):
         self.config = config
@@ -33,17 +40,17 @@ class CVModel:
         raise NotImplementedError("Models should determine this at the model level.")
 
     @abstractmethod
-    def _build_model(self, input_shape: Tuple[int, ...]) -> keras.Model:
-        """Build and return the internal Keras Functional model.
+    def _build_model(self, input_shape: Tuple[int, ...]):
+        """Build and return the internal model.
 
         Args:
             input_shape: Shape of input data (without batch dimension)
 
         Returns:
-            A Keras Functional API model
+            The built model (Keras model or other)
         """
         raise NotImplementedError(
-            "Models should implement _build_model to create their Keras Functional model."
+            "Models should implement _build_model to create their internal model."
         )
 
     def train_with_callbacks(
@@ -56,7 +63,7 @@ class CVModel:
         weight_decay: float,
         epochs: int,
         batch_size: int,
-        callbacks: List[keras.callbacks.Callback],
+        callbacks: List,
         checkpoint_path: Path | None = None,
         train_verbose: int = 1,
         fit_seed: int | None = None,
@@ -65,32 +72,47 @@ class CVModel:
             "Models should define their own training loop that compiles appropriate metrics."
         )
 
-    def infer(self, input_x: np.ndarray) -> np.ndarray:
-        """Run inference on input data.
+    @property
+    @abstractmethod
+    def is_trained(self) -> bool:
+        """Check if the model has been trained.
 
-        Default implementation delegates to self.model if available.
-        Subclasses may override for custom inference logic.
+        Returns:
+            True if the model has been trained, False otherwise
         """
-        if self.model is not None:
-            return self.model(input_x, training=False)
+        raise NotImplementedError("Subclasses must implement is_trained property.")
+
+    @abstractmethod
+    def save_weights_to_directory(self, weights_dir: Path) -> None:
+        """Save model weights to a directory.
+
+        Args:
+            weights_dir: Directory to save weights to
+        """
         raise NotImplementedError(
-            "Models should define their own method for turning inputs into outputs, "
-            "or set self.model to a Keras model."
+            "Subclasses must implement save_weights_to_directory."
         )
 
-    def __call__(self, input_x: np.ndarray, training: bool = False) -> np.ndarray:
-        """Convenience method that delegates to internal model."""
-        if self.model is not None:
-            return self.model(input_x, training=training)
-        raise NotImplementedError("Model not built. Call _build_model first.")
+    @abstractmethod
+    def load_weights_from_directory(self, weights_dir: Path) -> None:
+        """Load model weights from a directory.
+
+        Args:
+            weights_dir: Directory containing saved weights
+        """
+        raise NotImplementedError(
+            "Subclasses must implement load_weights_from_directory."
+        )
 
     def savez(self, filepath: str | Path) -> None:
         """Save model config and weights to .pisces archive.
 
         Args:
-            filepath: Path to save the model archive (should end in .pisces )
+            filepath: Path to save the model archive (should end in .pisces)
         """
-        raise NotImplementedError("Models should implement their own save method.")
+        from pisces2.saving import PiscesArchive
+
+        PiscesArchive(self).save(Path(filepath))
 
     @classmethod
     def loadz(cls, filepath: str | Path) -> "CVModel":
@@ -102,4 +124,6 @@ class CVModel:
         Returns:
             New instance of the model with restored weights
         """
-        raise NotImplementedError("Models should implement their own load classmethod.")
+        from pisces2.saving import PiscesArchive
+
+        return PiscesArchive.load(Path(filepath), cls)

@@ -1,7 +1,6 @@
 from dataclasses import asdict, dataclass
 import json
-import tempfile
-from typing import List, Tuple
+from typing import ClassVar, List, Tuple
 from pathlib import Path
 import keras
 from keras import layers
@@ -11,8 +10,7 @@ from sklearn.pipeline import Pipeline
 
 from pisces2.constants import get_class_names
 from pisces2.masked_metrics import MaskedFocalLoss, MaskedClassAccuracy
-from pisces2.models.cv_model import CVModel
-from pisces2.utils import create_archive, extract_archive
+from pisces2.models.cv_keras_wrapper import CVKerasWrapper
 
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
@@ -300,12 +298,15 @@ class MaxReduceLayer(layers.Layer):
         return super().get_config()
 
 
-class TwoPathSleepModel(CVModel):
+class TwoPathSleepModel(CVKerasWrapper):
     """Wrapper for TwoPathSleepModel.
 
     This class holds a Keras Functional model in .model attribute.
     The wrapper handles training, saving/loading, and inference.
     """
+
+    config_class: ClassVar = TwoPathModelConfig
+    backend: ClassVar[str] = "keras"
 
     def __init__(
         self,
@@ -588,61 +589,3 @@ class TwoPathSleepModel(CVModel):
             f.write(tflite_model)
         print(f"Converted model to TFLite and saved to {tflite_path}")
 
-    def savez(self, filepath: str | Path) -> None:
-        """Save model config and weights to .pisces archive.
-
-        Args:
-            filepath: Path to save the model archive (should end in .pisces)
-        """
-        filepath = Path(filepath)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-
-            # Save metadata
-            metadata = {
-                "version": "2.0",
-                "model_class": self.__class__.__name__,
-                "config_class": self.config.__class__.__name__,
-                "config": self.config.to_dict(),
-                "backend": "keras",
-                "is_trained": self.model is not None,
-            }
-            (tmpdir / "metadata.json").write_text(json.dumps(metadata, indent=2))
-
-            # Save Keras model using native format
-            weights_dir = tmpdir / "weights"
-            weights_dir.mkdir()
-            if self.model is not None:
-                keras.saving.save_model(self.model, weights_dir / "model.keras")
-
-            # Create zip archive
-            create_archive(tmpdir, filepath)
-
-    @classmethod
-    def loadz(cls, filepath: str | Path) -> "TwoPathSleepModel":
-        """Load model from .pisces archive.
-
-        Args:
-            filepath: Path to the .pisces archive
-
-        Returns:
-            New TwoPathSleepModel instance with restored weights
-        """
-        filepath = Path(filepath)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-            extract_archive(filepath, tmpdir)
-
-            # Load metadata
-            metadata = json.loads((tmpdir / "metadata.json").read_text())
-            config = TwoPathModelConfig.from_dict(metadata["config"])
-
-            # Create wrapper instance
-            wrapper = cls(config=config)
-
-            # Load internal Keras model if it was trained
-            model_path = tmpdir / "weights" / "model.keras"
-            if model_path.exists():
-                wrapper.model = keras.saving.load_model(model_path)
-
-            return wrapper

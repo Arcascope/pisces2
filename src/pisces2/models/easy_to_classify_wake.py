@@ -1,16 +1,14 @@
 from dataclasses import asdict, dataclass
 import json
-import tempfile
 from pathlib import Path
-from typing import List, Tuple
+from typing import ClassVar, List, Tuple
 import keras
 import numpy as np
 from keras import layers
 
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
-from pisces2.models.cv_model import CVModel
-from pisces2.utils import create_archive, extract_archive
+from pisces2.models.cv_keras_wrapper import CVKerasWrapper
 
 
 @dataclass
@@ -222,7 +220,7 @@ class ProbabilityOutputLayer(layers.Layer):
         return config
 
 
-class EasyToClassifyWakeClassifier(CVModel):
+class EasyToClassifyWakeClassifier(CVKerasWrapper):
     """Wrapper for EasyToClassifyWake model.
 
     For spectrogram inputs. Sums along the frequency axis and then applies
@@ -231,6 +229,9 @@ class EasyToClassifyWakeClassifier(CVModel):
     This is a non-trainable model that builds its internal Keras model
     immediately upon construction.
     """
+
+    config_class: ClassVar = EasyToClassifyWakeConfig
+    backend: ClassVar[str] = "keras"
 
     def __init__(
         self,
@@ -335,61 +336,3 @@ class EasyToClassifyWakeClassifier(CVModel):
             self.model = self._build_model(input_shape)
         return self.model(input_x, training=False)
 
-    def savez(self, filepath: str | Path) -> None:
-        """Save model config and weights to .pisces archive.
-
-        Args:
-            filepath: Path to save the model archive (should end in .pisces)
-        """
-        filepath = Path(filepath)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-
-            # Save metadata
-            metadata = {
-                "version": "2.0",
-                "model_class": self.__class__.__name__,
-                "config_class": self.config.__class__.__name__,
-                "config": self.config.to_dict(),
-                "backend": "keras",
-                "is_trained": self.model is not None,
-            }
-            (tmpdir / "metadata.json").write_text(json.dumps(metadata, indent=2))
-
-            # Save Keras model using native format
-            weights_dir = tmpdir / "weights"
-            weights_dir.mkdir()
-            if self.model is not None:
-                keras.saving.save_model(self.model, weights_dir / "model.keras")
-
-            # Create zip archive
-            create_archive(tmpdir, filepath)
-
-    @classmethod
-    def loadz(cls, filepath: str | Path) -> "EasyToClassifyWakeClassifier":
-        """Load model from .pisces archive.
-
-        Args:
-            filepath: Path to the .pisces archive
-
-        Returns:
-            New EasyToClassifyWakeClassifier instance with restored weights
-        """
-        filepath = Path(filepath)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-            extract_archive(filepath, tmpdir)
-
-            # Load metadata
-            metadata = json.loads((tmpdir / "metadata.json").read_text())
-            config = EasyToClassifyWakeConfig.from_dict(metadata["config"])
-
-            # Create wrapper instance
-            wrapper = cls(config=config)
-
-            # Load internal Keras model if it was saved
-            model_path = tmpdir / "weights" / "model.keras"
-            if model_path.exists():
-                wrapper.model = keras.saving.load_model(model_path)
-
-            return wrapper
