@@ -60,7 +60,9 @@ def analyze_kernels(
     # Generate analysis plots for each cluster
     for cluster_idx in range(effective_n_clusters):
         if effective_n_clusters > 1:
-            save_path = model_path.parent / f"deep_kernel_analysis_cluster_{cluster_idx}.png"
+            save_path = (
+                model_path.parent / f"deep_kernel_analysis_cluster_{cluster_idx}.png"
+            )
         else:
             save_path = model_path.parent / "deep_kernel_analysis_dual.png"
 
@@ -74,8 +76,12 @@ def analyze_kernels(
         # Generate Taylor expansion / Hessian plots if requested
         if plot_taylor:
             if effective_n_clusters > 1:
-                taylor_path = model_path.parent / f"taylor_analysis_cluster_{cluster_idx}.png"
-                higher_order_path = model_path.parent / f"higher_order_taylor_cluster_{cluster_idx}.png"
+                taylor_path = (
+                    model_path.parent / f"taylor_analysis_cluster_{cluster_idx}.png"
+                )
+                higher_order_path = (
+                    model_path.parent / f"higher_order_taylor_cluster_{cluster_idx}.png"
+                )
             else:
                 taylor_path = model_path.parent / "taylor_analysis.png"
                 higher_order_path = model_path.parent / "higher_order_taylor.png"
@@ -102,7 +108,9 @@ def analyze_etc_kernels(model_dir: str, kernel_width: int = 71):
     model_path = Path(model_dir)
 
     # Load ETC params from all models
-    etc_params = ETCAnalyzer.analyze_model_directory(model_path, kernel_width=kernel_width)
+    etc_params = ETCAnalyzer.analyze_model_directory(
+        model_path, kernel_width=kernel_width
+    )
 
     # Generate fixed kernel for comparison
     fixed_kernel = generate_fixed_gaussian_kernel(kernel_width)
@@ -137,6 +145,7 @@ def analyze_lstm_kernels(
 
     try:
         from tqdm import tqdm
+
         has_tqdm = True
     except ImportError:
         has_tqdm = False
@@ -171,7 +180,7 @@ def analyze_lstm_kernels(
 
     if not keras_files:
         raise FileNotFoundError(f"No {glob_pattern} files found in {model_path}")
-    
+
     # we need to get a config for code below. This is saved in the .zip files if we're in that mode.
     if not has_config:
         model = LocalGlobalLSTM.loadz(keras_files[0])
@@ -194,7 +203,6 @@ def analyze_lstm_kernels(
         else:
             class_names = [f"class_{i}" for i in range(config.num_classes)]
 
-
     # Create a synthetic input for analysis (using random noise as reference)
     np.random.seed(42)  # For reproducibility
     T, D = input_shape
@@ -203,9 +211,8 @@ def analyze_lstm_kernels(
     # Pre-build model once to avoid repeated warnings
     print("Building model architecture, this will generate a warning...")
     model_template = LocalGlobalLSTM(config)
-    model_template.build(input_shape=(1, T, D))
     # Run once to initialize
-    _ = model_template(x_reference[np.newaxis, ...], training=False)
+    _ = model_template.infer(x_reference[np.newaxis, ...])
 
     # Analyze each model with progress bar
     all_results = []
@@ -215,14 +222,18 @@ def analyze_lstm_kernels(
 
     for i, keras_file in enumerate(iterator):
         if not has_tqdm:
-            print(f"\rAnalyzing model {i+1}/{len(keras_files)}: {keras_file.name}", end="", flush=True)
+            print(
+                f"\rAnalyzing model {i+1}/{len(keras_files)}: {keras_file.name}",
+                end="",
+                flush=True,
+            )
 
         # Create fresh model and load weights
         model: LocalGlobalLSTM
         if has_config:
             model = LocalGlobalLSTM(config)
-            model.build(input_shape=(1, T, D))
-            model.load_weights(str(keras_file))
+            model.model = model._build_model(input_shape=(T, D))
+            model.model.load_weights(str(keras_file))
         else:
             model = LocalGlobalLSTM.loadz(keras_file)
 
@@ -248,15 +259,23 @@ def analyze_lstm_kernels(
             keras_id = keras_file.name
 
             # Dashboard plot
-            dashboard_path = analysis_plot_dir / f"{keras_id}_lstm_kernel_analysis_dashboard.png"
+            dashboard_path = (
+                analysis_plot_dir / f"{keras_id}_lstm_kernel_analysis_dashboard.png"
+            )
             plot_lstm_kernel_analysis(result, dashboard_path, class_names=class_names)
 
             # Decay plot for each class
             for class_idx, rf in result.receptive_fields.items():
-                decay_path = analysis_plot_dir / f"{keras_id}_lstm_kernel_decay_class_{class_idx}.png"
+                decay_path = (
+                    analysis_plot_dir
+                    / f"{keras_id}_lstm_kernel_decay_class_{class_idx}.png"
+                )
                 plot_temporal_kernel_decay(rf, decay_path)
 
-                heatmap_path = analysis_plot_dir / f"{keras_id}_lstm_receptive_field_class_{class_idx}.png"
+                heatmap_path = (
+                    analysis_plot_dir
+                    / f"{keras_id}_lstm_receptive_field_class_{class_idx}.png"
+                )
                 plot_receptive_field_heatmap(rf, heatmap_path)
 
     if not has_tqdm:
@@ -295,14 +314,18 @@ def analyze_lstm_kernels(
 
         # Plot aggregated convergence
         convergence_path = analysis_plot_dir / "lstm_kernel_convergence_aggregated.png"
-        plot_kernel_convergence(avg_convergence, convergence_path, class_names=class_names)
+        plot_kernel_convergence(
+            avg_convergence, convergence_path, class_names=class_names
+        )
 
     elif len(all_results) == 1:
         # Single model convergence
         result = all_results[0]
         if result.convergence_data:
             convergence_path = analysis_plot_dir / "lstm_kernel_convergence.png"
-            plot_kernel_convergence(result.convergence_data, convergence_path, class_names=class_names)
+            plot_kernel_convergence(
+                result.convergence_data, convergence_path, class_names=class_names
+            )
 
     print(f"\nLSTM kernel analysis complete. Plots saved to: {analysis_plot_dir}")
 
@@ -318,7 +341,9 @@ def parse_input_shape(shape_str: str) -> Tuple[int, int]:
     """Parse input shape string like '1024,97' into tuple."""
     parts = shape_str.split(",")
     if len(parts) != 2:
-        raise ValueError(f"Input shape must be 'T,D' (e.g., '1024,97'), got: {shape_str}")
+        raise ValueError(
+            f"Input shape must be 'T,D' (e.g., '1024,97'), got: {shape_str}"
+        )
     return (int(parts[0].strip()), int(parts[1].strip()))
 
 
@@ -421,7 +446,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     if not args.dir and not args.etc_dir and not args.lstm_dir:
-        parser.error("At least one of --dir (-d), --etc-dir (-e), or --lstm-dir (-l) is required.")
+        parser.error(
+            "At least one of --dir (-d), --etc-dir (-e), or --lstm-dir (-l) is required."
+        )
 
     p_values = parse_p_values(args.p_values)
 
