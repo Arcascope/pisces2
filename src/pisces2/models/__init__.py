@@ -34,15 +34,15 @@ def load_model(filepath: str | Path) -> CVModel:
 
     # Dispatch to the correct class's load method
     if model_class_name == "TwoPathSleepModel":
-        return TwoPathSleepModel.load(filepath)
+        return TwoPathSleepModel.loadz(filepath)
     elif model_class_name == "LocalGlobalLSTM":
-        return LocalGlobalLSTM.load(filepath)
+        return LocalGlobalLSTM.loadz(filepath)
     elif model_class_name == "EasyToClassifyWakeClassifier":
-        return EasyToClassifyWakeClassifier.load(filepath)
+        return EasyToClassifyWakeClassifier.loadz(filepath)
     elif model_class_name == "RandomForest":
-        return RandomForest.load(filepath)
+        return RandomForest.loadz(filepath)
     elif model_class_name == "TimePCAClassifier":
-        return TimePCAClassifier.load(filepath)
+        return TimePCAClassifier.loadz(filepath)
     else:
         raise ValueError(f"Unknown model class: {model_class_name}")
 

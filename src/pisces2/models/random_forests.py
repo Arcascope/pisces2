@@ -171,7 +171,7 @@ class RandomForest(CVModel):
         y_1d = np.where(y_1d < 0, 0, y_1d)
         return {self.input_name: x_2d, self.label_name: y_1d, self.mask_name: mask}
 
-    def save(self, filepath: str | Path) -> None:
+    def savez(self, filepath: str | Path) -> None:
         """Save model config and weights to .zip archive.
 
         Args:
@@ -202,7 +202,7 @@ class RandomForest(CVModel):
             create_archive(tmpdir, filepath)
 
     @classmethod
-    def load(cls, filepath: str | Path) -> "RandomForest":
+    def loadz(cls, filepath: str | Path) -> "RandomForest":
         """Load model from .zip archive.
 
         Args:

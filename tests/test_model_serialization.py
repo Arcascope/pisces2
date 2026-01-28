@@ -31,7 +31,7 @@ class TestTwoPathSerialization(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             filepath = Path(tmpdir) / "model.zip"
-            model.save(filepath)
+            model.savez(filepath)
 
             # Verify archive exists and is explorable
             self.assertTrue(filepath.exists())
@@ -45,7 +45,7 @@ class TestTwoPathSerialization(unittest.TestCase):
                 self.assertEqual(metadata["backend"], "keras")
 
             # Load and verify config matches
-            loaded = TwoPathSleepModel.load(filepath)
+            loaded = TwoPathSleepModel.loadz(filepath)
             self.assertEqual(loaded.config.to_dict(), config.to_dict())
 
     def test_save_load_trained(self):
@@ -59,9 +59,9 @@ class TestTwoPathSerialization(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             filepath = Path(tmpdir) / "model.zip"
-            model.save(filepath)
+            model.savez(filepath)
 
-            loaded = TwoPathSleepModel.load(filepath)
+            loaded = TwoPathSleepModel.loadz(filepath)
             loaded_output = loaded(x)
 
             # Outputs should match
@@ -76,7 +76,7 @@ class TestTwoPathSerialization(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             filepath = Path(tmpdir) / "model.zip"
-            model.save(filepath)
+            model.savez(filepath)
 
             loaded = load_model(filepath)
             self.assertIsInstance(loaded, TwoPathSleepModel)
@@ -90,9 +90,9 @@ class TestLocalGlobalLSTMSerialization(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             filepath = Path(tmpdir) / "model.zip"
-            model.save(filepath)
+            model.savez(filepath)
 
-            loaded = LocalGlobalLSTM.load(filepath)
+            loaded = LocalGlobalLSTM.loadz(filepath)
             self.assertEqual(loaded.config.to_dict(), config.to_dict())
 
     def test_save_load_trained(self):
@@ -106,9 +106,9 @@ class TestLocalGlobalLSTMSerialization(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             filepath = Path(tmpdir) / "model.zip"
-            model.save(filepath)
+            model.savez(filepath)
 
-            loaded = LocalGlobalLSTM.load(filepath)
+            loaded = LocalGlobalLSTM.loadz(filepath)
             loaded_output = loaded(x)
 
             np.testing.assert_allclose(
@@ -122,7 +122,7 @@ class TestLocalGlobalLSTMSerialization(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             filepath = Path(tmpdir) / "model.zip"
-            model.save(filepath)
+            model.savez(filepath)
 
             loaded = load_model(filepath)
             self.assertIsInstance(loaded, LocalGlobalLSTM)
@@ -136,7 +136,7 @@ class TestRandomForestSerialization(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             filepath = Path(tmpdir) / "model.zip"
-            model.save(filepath)
+            model.savez(filepath)
 
             # Verify metadata
             with zipfile.ZipFile(filepath, "r") as zf:
@@ -145,7 +145,7 @@ class TestRandomForestSerialization(unittest.TestCase):
                 self.assertEqual(metadata["backend"], "ydf")
                 self.assertFalse(metadata["is_trained"])
 
-            loaded = RandomForest.load(filepath)
+            loaded = RandomForest.loadz(filepath)
             self.assertEqual(loaded.config.to_dict(), config.to_dict())
             self.assertIsNone(loaded.forest)
 
@@ -175,14 +175,14 @@ class TestRandomForestSerialization(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             filepath = Path(tmpdir) / "model.zip"
-            model.save(filepath)
+            model.savez(filepath)
 
             # Verify metadata indicates trained
             with zipfile.ZipFile(filepath, "r") as zf:
                 metadata = json.loads(zf.read("metadata.json"))
                 self.assertTrue(metadata["is_trained"])
 
-            loaded = RandomForest.load(filepath)
+            loaded = RandomForest.loadz(filepath)
             self.assertIsNotNone(loaded.forest)
 
             # Verify inference works and produces same results
@@ -197,7 +197,7 @@ class TestRandomForestSerialization(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             filepath = Path(tmpdir) / "model.zip"
-            model.save(filepath)
+            model.savez(filepath)
 
             loaded = load_model(filepath)
             self.assertIsInstance(loaded, RandomForest)
@@ -211,7 +211,7 @@ class TestTimePCAClassifierSerialization(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             filepath = Path(tmpdir) / "model.zip"
-            model.save(filepath)
+            model.savez(filepath)
 
             # Verify metadata
             with zipfile.ZipFile(filepath, "r") as zf:
@@ -220,7 +220,7 @@ class TestTimePCAClassifierSerialization(unittest.TestCase):
                 self.assertEqual(metadata["backend"], "hybrid")
                 self.assertFalse(metadata["is_trained"])
 
-            loaded = TimePCAClassifier.load(filepath)
+            loaded = TimePCAClassifier.loadz(filepath)
             self.assertEqual(loaded.config.to_dict(), config.to_dict())
 
     def test_generic_load_dispatches(self):
@@ -230,7 +230,7 @@ class TestTimePCAClassifierSerialization(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             filepath = Path(tmpdir) / "model.zip"
-            model.save(filepath)
+            model.savez(filepath)
 
             loaded = load_model(filepath)
             self.assertIsInstance(loaded, TimePCAClassifier)
@@ -244,7 +244,7 @@ class TestArchiveFormat(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             filepath = Path(tmpdir) / "model.zip"
-            model.save(filepath)
+            model.savez(filepath)
 
             # Should be a valid zip file
             self.assertTrue(zipfile.is_zipfile(filepath))
@@ -264,7 +264,7 @@ class TestArchiveFormat(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             filepath = Path(tmpdir) / "model.zip"
-            model.save(filepath)
+            model.savez(filepath)
 
             with zipfile.ZipFile(filepath, "r") as zf:
                 metadata = json.loads(zf.read("metadata.json"))

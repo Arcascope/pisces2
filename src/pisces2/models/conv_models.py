@@ -547,7 +547,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
             f.write(tflite_model)
         print(f"Converted model to TFLite and saved to {tflite_path}")
 
-    def save(self, filepath: str | Path) -> None:
+    def savez(self, filepath: str | Path) -> None:
         """Save model config and weights to .zip archive.
 
         Args:
@@ -577,7 +577,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
             create_archive(tmpdir, filepath)
 
     @classmethod
-    def load(cls, filepath: str | Path) -> "TwoPathSleepModel":
+    def loadz(cls, filepath: str | Path) -> "TwoPathSleepModel":
         """Load model from .zip archive.
 
         Args:

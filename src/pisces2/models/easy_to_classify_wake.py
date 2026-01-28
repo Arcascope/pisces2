@@ -200,7 +200,7 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         outputs = self.call(inputs)
         return keras.Model(inputs=inputs, outputs=outputs)
 
-    def save(self, filepath: str | Path) -> None:
+    def savez(self, filepath: str | Path) -> None:
         """Save model config and weights to .zip archive.
 
         Args:
@@ -230,7 +230,7 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
             create_archive(tmpdir, filepath)
 
     @classmethod
-    def load(cls, filepath: str | Path) -> "EasyToClassifyWakeClassifier":
+    def loadz(cls, filepath: str | Path) -> "EasyToClassifyWakeClassifier":
         """Load model from .zip archive.
 
         Args:

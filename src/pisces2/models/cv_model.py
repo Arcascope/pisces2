@@ -54,7 +54,7 @@ class CVModel:
             "Models should define their own method for turning inputs into outputs."
         )
 
-    def save(self, filepath: str | Path) -> None:
+    def savez(self, filepath: str | Path) -> None:
         """Save model config and weights to .zip archive.
 
         Args:
@@ -63,7 +63,7 @@ class CVModel:
         raise NotImplementedError("Models should implement their own save method.")
 
     @classmethod
-    def load(cls, filepath: str | Path) -> "CVModel":
+    def loadz(cls, filepath: str | Path) -> "CVModel":
         """Load model from .zip archive.
 
         Args:

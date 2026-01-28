@@ -366,7 +366,7 @@ class TimePCAClassifier(CVModel):
     def returns_logits(self) -> bool:
         return self.config.returns_logits
 
-    def save(self, filepath: str | Path) -> None:
+    def savez(self, filepath: str | Path) -> None:
         """Save model config and weights to .zip archive.
 
         Args:
@@ -416,13 +416,13 @@ class TimePCAClassifier(CVModel):
                     pickle.dump(fitted_state, f)
 
             # Save embedded classifier using nested .zip
-            self.coeff_classifier.save(weights_dir / "coeff_classifier.zip")
+            self.coeff_classifier.savez(weights_dir / "coeff_classifier.zip")
 
             # Create zip archive
             create_archive(tmpdir, filepath)
 
     @classmethod
-    def load(cls, filepath: str | Path) -> "TimePCAClassifier":
+    def loadz(cls, filepath: str | Path) -> "TimePCAClassifier":
         """Load model from .zip archive.
 
         Args:
@@ -474,7 +474,7 @@ class TimePCAClassifier(CVModel):
                     mcm.regime_solvers_.append(solver)
 
             # Load embedded classifier
-            model.coeff_classifier = TwoPathSleepModel.load(
+            model.coeff_classifier = TwoPathSleepModel.loadz(
                 weights_dir / "coeff_classifier.zip"
             )
 
