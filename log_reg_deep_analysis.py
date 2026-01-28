@@ -7,6 +7,7 @@ implemented in pisces2.kernel_analysis.
 
 import argparse
 import json
+import os
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -148,17 +149,39 @@ def analyze_lstm_kernels(
 
     # Look for model_config.json in the directory or parent
     config_path = model_path / "model_config.json"
-    if not config_path.exists():
+    has_config = config_path.exists()
+    if not has_config:
         config_path = model_path.parent / "model_config.json"
-    if not config_path.exists():
-        raise FileNotFoundError(
-            f"Could not find model_config.json in {model_path} or its parent directory"
-        )
+    has_config = config_path.exists()
 
-    print(f"Loading model config from: {config_path}")
-    with open(config_path) as f:
-        cfg_json = json.load(f)
-    config = LocalGlobalLSTMConfig(**cfg_json)
+    if has_config:
+        print(f"Loading model config from: {config_path}")
+        with open(config_path) as f:
+            cfg_json = json.load(f)
+        config = LocalGlobalLSTMConfig(**cfg_json)
+
+    # Find all .keras files, or .zip files which are saved Pisces2 models
+    glob_pattern = "*.keras" if has_config else "*.pisces"
+    keras_files = sorted(model_path.glob(glob_pattern))
+    if not keras_files:
+        # Try looking in training_artifacts subdirectory
+        artifacts_path = model_path / "training_artifacts"
+        if artifacts_path.exists():
+            keras_files = sorted(artifacts_path.glob(glob_pattern))
+
+    if not keras_files:
+        raise FileNotFoundError(f"No {glob_pattern} files found in {model_path}")
+    
+    # we need to get a config for code below. This is saved in the .zip files if we're in that mode.
+    if not has_config:
+        model = LocalGlobalLSTM.loadz(keras_files[0])
+        config = model.config
+
+    total_models = len(keras_files)
+    if max_models is not None:
+        keras_files = keras_files[:max_models]
+
+    print(f"Found {total_models} LSTM model files, analyzing {len(keras_files)}")
 
     # Set class names from config if not provided
     if class_names is None:
@@ -171,22 +194,6 @@ def analyze_lstm_kernels(
         else:
             class_names = [f"class_{i}" for i in range(config.num_classes)]
 
-    # Find all .keras files
-    keras_files = sorted(model_path.glob("*.keras"))
-    if not keras_files:
-        # Try looking in training_artifacts subdirectory
-        artifacts_path = model_path / "training_artifacts"
-        if artifacts_path.exists():
-            keras_files = sorted(artifacts_path.glob("*.keras"))
-
-    if not keras_files:
-        raise FileNotFoundError(f"No .keras files found in {model_path}")
-
-    total_models = len(keras_files)
-    if max_models is not None:
-        keras_files = keras_files[:max_models]
-
-    print(f"Found {total_models} LSTM model files, analyzing {len(keras_files)}")
 
     # Create a synthetic input for analysis (using random noise as reference)
     np.random.seed(42)  # For reproducibility
@@ -194,7 +201,7 @@ def analyze_lstm_kernels(
     x_reference = np.random.randn(T, D).astype(np.float32) * 0.1
 
     # Pre-build model once to avoid repeated warnings
-    print("Building model architecture...")
+    print("Building model architecture, this will generate a warning...")
     model_template = LocalGlobalLSTM(config)
     model_template.build(input_shape=(1, T, D))
     # Run once to initialize
@@ -203,15 +210,21 @@ def analyze_lstm_kernels(
     # Analyze each model with progress bar
     all_results = []
     iterator = tqdm(keras_files, desc="Analyzing models") if has_tqdm else keras_files
+    analysis_plot_dir = model_path.parent / "analysis_plots"
+    os.makedirs(analysis_plot_dir, exist_ok=True)
 
     for i, keras_file in enumerate(iterator):
         if not has_tqdm:
             print(f"\rAnalyzing model {i+1}/{len(keras_files)}: {keras_file.name}", end="", flush=True)
 
         # Create fresh model and load weights
-        model = LocalGlobalLSTM(config)
-        model.build(input_shape=(1, T, D))
-        model.load_weights(str(keras_file))
+        model: LocalGlobalLSTM
+        if has_config:
+            model = LocalGlobalLSTM(config)
+            model.build(input_shape=(1, T, D))
+            model.load_weights(str(keras_file))
+        else:
+            model = LocalGlobalLSTM.loadz(keras_file)
 
         # Create analyzer with verbose=False for cleaner output
         analyzer = LSTMAnalyzer(model=model, verbose=False)
@@ -232,16 +245,18 @@ def analyze_lstm_kernels(
                 print()  # Newline after progress
             print("\nGenerating plots for first model...")
 
+            keras_id = keras_file.name
+
             # Dashboard plot
-            dashboard_path = model_path.parent / "lstm_kernel_analysis_dashboard.png"
+            dashboard_path = analysis_plot_dir / f"{keras_id}_lstm_kernel_analysis_dashboard.png"
             plot_lstm_kernel_analysis(result, dashboard_path, class_names=class_names)
 
             # Decay plot for each class
             for class_idx, rf in result.receptive_fields.items():
-                decay_path = model_path.parent / f"lstm_kernel_decay_class_{class_idx}.png"
+                decay_path = analysis_plot_dir / f"{keras_id}_lstm_kernel_decay_class_{class_idx}.png"
                 plot_temporal_kernel_decay(rf, decay_path)
 
-                heatmap_path = model_path.parent / f"lstm_receptive_field_class_{class_idx}.png"
+                heatmap_path = analysis_plot_dir / f"{keras_id}_lstm_receptive_field_class_{class_idx}.png"
                 plot_receptive_field_heatmap(rf, heatmap_path)
 
     if not has_tqdm:
@@ -279,17 +294,17 @@ def analyze_lstm_kernels(
                     print(f"  W={W}: energy = {mean_e:.6f} ± {std_e:.6f}")
 
         # Plot aggregated convergence
-        convergence_path = model_path.parent / "lstm_kernel_convergence_aggregated.png"
+        convergence_path = analysis_plot_dir / "lstm_kernel_convergence_aggregated.png"
         plot_kernel_convergence(avg_convergence, convergence_path, class_names=class_names)
 
     elif len(all_results) == 1:
         # Single model convergence
         result = all_results[0]
         if result.convergence_data:
-            convergence_path = model_path.parent / "lstm_kernel_convergence.png"
+            convergence_path = analysis_plot_dir / "lstm_kernel_convergence.png"
             plot_kernel_convergence(result.convergence_data, convergence_path, class_names=class_names)
 
-    print(f"\nLSTM kernel analysis complete. Plots saved to: {model_path.parent}")
+    print(f"\nLSTM kernel analysis complete. Plots saved to: {analysis_plot_dir}")
 
 
 def parse_p_values(p_str: str) -> list:
