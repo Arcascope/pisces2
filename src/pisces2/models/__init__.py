@@ -16,12 +16,12 @@ from pisces2.models.gp_kl import TimePCAClassifier, TimePCAClassifierConfig
 
 
 def load_model(filepath: str | Path) -> CVModel:
-    """Load any CVModel from .zip archive.
+    """Load any CVModel from .pisces archive.
 
     This is the recommended way to load models when you don't know the type.
 
     Args:
-        filepath: Path to the .zip archive
+        filepath: Path to the .pisces archive
 
     Returns:
         The loaded model instance

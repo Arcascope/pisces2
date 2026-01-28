@@ -2,7 +2,7 @@ from dataclasses import asdict, dataclass
 import json
 import tempfile
 from pathlib import Path
-from typing import List
+from typing import List, Tuple
 import numpy as np
 import keras
 from keras import layers
@@ -10,7 +10,7 @@ import tensorflow as tf
 
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
-from pisces2.masked_metrics import MaskedMetrics
+from pisces2.masked_metrics import MaskedFocalLoss, MaskedClassAccuracy
 from pisces2.utils import create_archive, extract_archive
 from pisces2.models.cv_model import CVModel
 
@@ -63,16 +63,21 @@ class LocalGlobalLSTMConfig(ModelConfig):
         return LocalGlobalLSTM(config=self)
 
 
-@keras.saving.register_keras_serializable()
-class LocalGlobalLSTM(keras.Model, CVModel):
+class LocalGlobalLSTM(CVModel):
+    """Wrapper for LocalGlobalLSTM model.
+
+    This class holds a Keras Functional model in .model attribute.
+    The wrapper handles training, saving/loading, and inference.
+    """
+
     def __init__(
         self,
         config: LocalGlobalLSTMConfig,
     ):
-        super().__init__()
+        super().__init__(config)
         self.config = config
 
-        # Store initialization parameters for serialization
+        # Store initialization parameters
         self.feature_channels = config.feature_channels or 1
         self.local_hidden_dim = config.local_hidden_dim
         self.global_hidden_dim = config.global_hidden_dim
@@ -89,88 +94,69 @@ class LocalGlobalLSTM(keras.Model, CVModel):
                 f"{type(self)} requires `x_length` ({x_length}) to be an integer multiple of `y_length` ({y_length}) but got x_length = {x_length / y_length:0.2f} y_length"
             )
 
+        # Internal Keras model (built lazily)
+        self.model: keras.Model | None = None
+
+    def _build_model(self, input_shape: Tuple[int, ...]) -> keras.Model:
+        """Build the internal Keras Functional model.
+
+        Args:
+            input_shape: Shape of input data (without batch dimension)
+
+        Returns:
+            A Keras Functional API model
+        """
+        inputs = keras.Input(shape=input_shape, name="input")
+
+        # Reshape if needed: (time_steps, features) or (time_steps, features, channels)
+        if len(input_shape) == 2:
+            x = inputs
+        else:
+            # Flatten channels into features
+            x = layers.Reshape(
+                (input_shape[0], input_shape[1] * self.feature_channels)
+            )(inputs)
+
         # Local LSTM - bidirectional
-        self.local_lstm = layers.Bidirectional(
-            layers.LSTM(config.local_hidden_dim, return_sequences=True)
-        )
+        x = layers.Bidirectional(
+            layers.LSTM(self.local_hidden_dim, return_sequences=True),
+            name="local_lstm",
+        )(x)
 
         # Local FC layers
-        self.local_dense1 = layers.Dense(config.local_hidden_dim, activation="relu")
-        self.local_dropout = layers.Dropout(config.dropout)
-        self.local_dense2 = layers.Dense(config.local_hidden_dim)
+        x = layers.Dense(self.local_hidden_dim, activation="relu", name="local_dense1")(
+            x
+        )
+        x = layers.Dropout(self.dropout_rate, name="local_dropout")(x)
+        x = layers.Dense(self.local_hidden_dim, name="local_dense2")(x)
 
         # Global LSTM - bidirectional
-        self.global_lstm = layers.Bidirectional(
-            layers.LSTM(config.global_hidden_dim, return_sequences=True)
-        )
+        x = layers.Bidirectional(
+            layers.LSTM(self.global_hidden_dim, return_sequences=True),
+            name="global_lstm",
+        )(x)
 
         # Final classification layer
-        self.fc = layers.Dense(config.num_classes)
-        self.softmax = layers.Softmax(axis=-1)
-
-    def infer(self, input_x: np.ndarray) -> np.ndarray:
-        return self.call(input_x)
-
-    def returns_logits(self) -> bool:
-        return self.config.returns_logits
-
-    def call(self, x, lengths=None, training=None):
-        batch_size = keras.ops.shape(x)[0]
-        time_steps = keras.ops.shape(x)[1]
-        feature_dim = keras.ops.shape(x)[2]
-
-        # Reshape: (batch, time_steps, channels, features) -> (batch*time_steps, channels, features)
-        x_reshaped = keras.ops.reshape(
-            x, (batch_size, time_steps, feature_dim * self.feature_channels)
-        )
-
-        # Local LSTM
-        local_lstm_out = self.local_lstm(x_reshaped)
-
-        # Flatten and apply FC layers
-        # local_lstm_out = keras.ops.reshape(local_lstm_out, (batch_size * time_steps, -1))
-        local_lstm_out = self.local_dense1(local_lstm_out)
-        local_lstm_out = self.local_dropout(local_lstm_out, training=training)
-        local_lstm_out = self.local_dense2(local_lstm_out)
-
-        # Reshape to (batch, time_steps, local_hidden_dim)
-        # local_lstm_out = keras.ops.reshape(
-        #     local_lstm_out,
-        #     (batch_size, time_steps, feature_dim * self.local_hidden_dim),
-        # )
-
-        # Create mask from lengths if provided
-        mask = None
-        if lengths is not None:
-            mask = keras.ops.arange(time_steps)[None, :] < lengths[:, None]
-
-        # Global LSTM with masking
-        global_lstm_out = self.global_lstm(local_lstm_out, mask=mask)
-
-        # Final classification
-        output = self.fc(global_lstm_out)
+        x = layers.Dense(self.num_classes, name="classifier")(x)
 
         # Match input to output ratio
         if self.time_downsample_rate > 1:
-            output = keras.layers.MaxPool1D(
-                pool_size=self.time_downsample_rate, strides=self.time_downsample_rate
-            )(output)
+            x = layers.MaxPool1D(
+                pool_size=self.time_downsample_rate,
+                strides=self.time_downsample_rate,
+                name="time_downsample",
+            )(x)
 
-        return output
+        return keras.Model(inputs=inputs, outputs=x, name="LocalGlobalLSTM")
 
-    def masked_metrics_compile(self, initial_lr=0.001, weight_decay=0.0):
-        self.compile(
-            optimizer=keras.optimizers.Adam(
-                learning_rate=initial_lr, weight_decay=weight_decay
-            ),
-            loss=MaskedMetrics.masked_focal_loss,
-            metrics=[
-                *[
-                    MaskedMetrics.get_class_accuracy(i, class_name=name)
-                    for i, name in enumerate(self._get_sleep_class_names())
-                ],
-            ],
-        )
+    def infer(self, input_x: np.ndarray) -> np.ndarray:
+        """Run inference on input data."""
+        if self.model is None:
+            self.model = self._build_model(input_shape=input_x.shape[1:])
+        return self.model(input_x, training=False)
+
+    def returns_logits(self) -> bool:
+        return self.config.returns_logits
 
     def _get_sleep_class_names(self):
         if self.num_classes == 2:
@@ -181,6 +167,22 @@ class LocalGlobalLSTM(keras.Model, CVModel):
             return ["wake", "nrem1", "nrem2", "rem"]
         else:
             raise ValueError(f"Unsupported number of classes: {self.num_classes}")
+
+    def _compile_model(self, initial_lr: float = 0.001, weight_decay: float = 0.0):
+        """Compile the internal model with serializable loss and metrics."""
+        class_names = self._get_sleep_class_names()
+        self.model.compile(
+            optimizer=keras.optimizers.Adam(
+                learning_rate=initial_lr, weight_decay=weight_decay
+            ),
+            loss=MaskedFocalLoss(num_classes=self.num_classes),
+            metrics=[
+                MaskedClassAccuracy(
+                    class_idx=i, class_name=name, num_classes=self.num_classes
+                )
+                for i, name in enumerate(class_names)
+            ],
+        )
 
     def train_with_callbacks(
         self,
@@ -208,6 +210,7 @@ class LocalGlobalLSTM(keras.Model, CVModel):
             batch_size: Batch size
             callbacks: List of Keras callbacks
             train_verbose: Verbosity level for training
+            fit_seed: Optional seed for reproducibility
 
         Returns:
             Training history from model.fit()
@@ -216,17 +219,28 @@ class LocalGlobalLSTM(keras.Model, CVModel):
             print(f"Setting fit seed to {fit_seed} for reproducibility")
             tf.config.experimental.enable_op_determinism()
             keras.utils.set_random_seed(fit_seed)
-        self.masked_metrics_compile(initial_lr=initial_lr, weight_decay=weight_decay)
+
+        # Build model if not already built
+        if self.model is None:
+            input_shape = train_x.shape[1:]  # Remove batch dimension
+            self.model = self._build_model(input_shape)
+
+        # Compile with serializable metrics
+        self._compile_model(initial_lr=initial_lr, weight_decay=weight_decay)
+
         validation_arg = (
             (val_x, val_y) if not (val_x is None or val_y is None) else None
         )
+
+        callbacks_list = list(callbacks)  # Make a copy to avoid modifying input
         if checkpoint_path is not None:
-            callbacks.append(
+            callbacks_list.append(
                 keras.callbacks.ModelCheckpoint(
                     filepath=checkpoint_path, save_best_only=True, monitor="val_loss"
                 )
             )
-        history = self.fit(
+
+        history = self.model.fit(
             train_x,
             train_y,
             epochs=epochs,
@@ -234,19 +248,20 @@ class LocalGlobalLSTM(keras.Model, CVModel):
             batch_size=batch_size,
             validation_split=0.0,
             verbose=train_verbose,
-            callbacks=callbacks,
+            callbacks=callbacks_list,
         )
 
         if checkpoint_path is not None:
-            self.load_weights(filepath=checkpoint_path)
+            self.model.load_weights(filepath=checkpoint_path)
 
         return history
 
     def save_to_tflite(self, tflite_path: str | Path) -> None:
         """Convert and save the model to TFLite format."""
-        import tensorflow as tf
+        if self.model is None:
+            raise ValueError("Model not built. Train or load a model first.")
 
-        converter = tf.lite.TFLiteConverter.from_keras_model(self)
+        converter = tf.lite.TFLiteConverter.from_keras_model(self.model)
         converter.optimizations = [tf.lite.Optimize.DEFAULT]
         converter.target_spec.supported_types = [tf.float32]
         tflite_model = converter.convert()
@@ -257,10 +272,10 @@ class LocalGlobalLSTM(keras.Model, CVModel):
         print(f"Converted model to TFLite and saved to {tflite_path}")
 
     def savez(self, filepath: str | Path) -> None:
-        """Save model config and weights to .zip archive.
+        """Save model config and weights to .pisces archive.
 
         Args:
-            filepath: Path to save the model archive (should end in .zip)
+            filepath: Path to save the model archive (should end in .pisces)
         """
         filepath = Path(filepath)
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -268,29 +283,30 @@ class LocalGlobalLSTM(keras.Model, CVModel):
 
             # Save metadata
             metadata = {
-                "version": "1.0",
+                "version": "2.0",
                 "model_class": self.__class__.__name__,
                 "config_class": self.config.__class__.__name__,
                 "config": self.config.to_dict(),
                 "backend": "keras",
-                "is_trained": self.built,
+                "is_trained": self.model is not None,
             }
             (tmpdir / "metadata.json").write_text(json.dumps(metadata, indent=2))
 
             # Save Keras model using native format
             weights_dir = tmpdir / "weights"
             weights_dir.mkdir()
-            keras.saving.save_model(self, weights_dir / "model.keras")
+            if self.model is not None:
+                keras.saving.save_model(self.model, weights_dir / "model.keras")
 
             # Create zip archive
             create_archive(tmpdir, filepath)
 
     @classmethod
     def loadz(cls, filepath: str | Path) -> "LocalGlobalLSTM":
-        """Load model from .zip archive.
+        """Load model from .pisces archive.
 
         Args:
-            filepath: Path to the .zip archive
+            filepath: Path to the .pisces archive
 
         Returns:
             New LocalGlobalLSTM instance with restored weights
@@ -300,16 +316,16 @@ class LocalGlobalLSTM(keras.Model, CVModel):
             tmpdir = Path(tmpdir)
             extract_archive(filepath, tmpdir)
 
-            # Load Keras model directly (it handles custom objects via registry)
-            model = keras.saving.load_model(tmpdir / "weights" / "model.keras")
-            return model
+            # Load metadata
+            metadata = json.loads((tmpdir / "metadata.json").read_text())
+            config = LocalGlobalLSTMConfig.from_dict(metadata["config"])
 
-    def get_config(self):
-        base_config = super(LocalGlobalLSTM, self).get_config()
-        base_config.update({"config": self.config.to_dict()})
-        return base_config
+            # Create wrapper instance
+            wrapper = cls(config=config)
 
-    @classmethod
-    def from_config(cls, config):
-        model_config = LocalGlobalLSTMConfig.from_dict(config.pop("config"))
-        return cls(config=model_config)
+            # Load internal Keras model if it was trained
+            model_path = tmpdir / "weights" / "model.keras"
+            if model_path.exists():
+                wrapper.model = keras.saving.load_model(model_path)
+
+            return wrapper

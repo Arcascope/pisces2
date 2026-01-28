@@ -367,10 +367,10 @@ class TimePCAClassifier(CVModel):
         return self.config.returns_logits
 
     def savez(self, filepath: str | Path) -> None:
-        """Save model config and weights to .zip archive.
+        """Save model config and weights to .pisces archive.
 
         Args:
-            filepath: Path to save the model archive (should end in .zip)
+            filepath: Path to save the model archive (should end in .pisces)
         """
         filepath = Path(filepath)
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -415,18 +415,18 @@ class TimePCAClassifier(CVModel):
                 with open(weights_dir / "mixing_model.pkl", "wb") as f:
                     pickle.dump(fitted_state, f)
 
-            # Save embedded classifier using nested .zip
-            self.coeff_classifier.savez(weights_dir / "coeff_classifier.zip")
+            # Save embedded classifier using nested .pisces
+            self.coeff_classifier.savez(weights_dir / "coeff_classifier.pisces")
 
             # Create zip archive
             create_archive(tmpdir, filepath)
 
     @classmethod
     def loadz(cls, filepath: str | Path) -> "TimePCAClassifier":
-        """Load model from .zip archive.
+        """Load model from .pisces archive.
 
         Args:
-            filepath: Path to the .zip archive
+            filepath: Path to the .pisces archive
 
         Returns:
             New TimePCAClassifier instance with restored weights
@@ -475,7 +475,7 @@ class TimePCAClassifier(CVModel):
 
             # Load embedded classifier
             model.coeff_classifier = TwoPathSleepModel.loadz(
-                weights_dir / "coeff_classifier.zip"
+                weights_dir / "coeff_classifier.pisces"
             )
 
             return model

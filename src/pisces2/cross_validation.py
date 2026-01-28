@@ -261,7 +261,9 @@ def leave_one_out_with_scorer(
             )
             if checkpoint_path is not None:
                 checkpoint_extn = checkpoint_path.name.split(".")[-1]
-                final_name = checkpoint_path.name.replace(f".{checkpoint_extn}", ".zip")
+                final_name = checkpoint_path.name.replace(
+                    f".{checkpoint_extn}", ".pisces"
+                )
                 model.savez(checkpoint_path.parent / final_name)
             train_end = time()
 

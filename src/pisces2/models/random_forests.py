@@ -172,10 +172,10 @@ class RandomForest(CVModel):
         return {self.input_name: x_2d, self.label_name: y_1d, self.mask_name: mask}
 
     def savez(self, filepath: str | Path) -> None:
-        """Save model config and weights to .zip archive.
+        """Save model config and weights to .pisces archive.
 
         Args:
-            filepath: Path to save the model archive (should end in .zip)
+            filepath: Path to save the model archive (should end in .pisces)
         """
         filepath = Path(filepath)
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -203,10 +203,10 @@ class RandomForest(CVModel):
 
     @classmethod
     def loadz(cls, filepath: str | Path) -> "RandomForest":
-        """Load model from .zip archive.
+        """Load model from .pisces archive.
 
         Args:
-            filepath: Path to the .zip archive
+            filepath: Path to the .pisces archive
 
         Returns:
             New RandomForest instance with restored weights
