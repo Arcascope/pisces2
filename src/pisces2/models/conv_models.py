@@ -1,7 +1,6 @@
 from dataclasses import asdict, dataclass
 import json
-import tempfile
-from typing import List, Optional
+from typing import ClassVar, List, Tuple
 from pathlib import Path
 import keras
 from keras import layers
@@ -9,12 +8,9 @@ import numpy as np
 import tensorflow as tf
 from sklearn.pipeline import Pipeline
 
-import senpy
-
-from pisces2.constants import get_class_names, WAKE_TO_SLEEP_PENALTY
-from pisces2.masked_metrics import MaskedMetrics
-from pisces2.models.cv_model import CVModel
-from pisces2.utils import create_archive, extract_archive
+from pisces2.constants import get_class_names
+from pisces2.masked_metrics import MaskedFocalLoss, MaskedClassAccuracy
+from pisces2.models.cv_keras_wrapper import CVKerasWrapper
 
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
@@ -95,7 +91,7 @@ class LogRegConfig(TwoPathModelConfig):
     n_dilated_layers = 0
 
 
-@keras.saving.register_keras_serializable()
+@keras.saving.register_keras_serializable(package="pisces2")
 class ConvBlock(layers.Layer):
     def __init__(
         self,
@@ -107,11 +103,18 @@ class ConvBlock(layers.Layer):
         regularizer: keras.regularizers.Regularizer | None = None,
         use_batchnorm: bool = True,
         activation: str | None = "leaky_relu",
-        name: str = None,
+        name: str | None = None,
     ):
         super(ConvBlock, self).__init__(name=name)
         self.uses_channels_in = channels_in
         self.uses_channels_out = channels_out
+        self.use_batchnorm = use_batchnorm
+        self.activation_name = activation
+
+        # Store original values before modification for serialization
+        self._orig_kernel_size = kernel_size
+        self._orig_dilation_rate = dilation_rate
+
         # Conv1D is equivalent to Conv2D with 2nd dimension = 1.
         if not self.uses_channels_in:
             kernel_size = (kernel_size, 1)
@@ -168,8 +171,10 @@ class ConvBlock(layers.Layer):
                 "channels_in": self.uses_channels_in,
                 "channels_out": self.uses_channels_out,
                 "filters": self.conv.filters,
-                "kernel_size": self.conv.kernel_size[0],
-                "dilation_rate": self.conv.dilation_rate[0],
+                "kernel_size": self._orig_kernel_size,
+                "dilation_rate": self._orig_dilation_rate,
+                "use_batchnorm": self.use_batchnorm,
+                "activation": self.activation_name,
                 "regularizer": keras.utils.serialize_keras_object(
                     self.conv.kernel_regularizer
                 ),
@@ -177,8 +182,21 @@ class ConvBlock(layers.Layer):
         )
         return config
 
+    @classmethod
+    def from_config(cls, config):
+        # Extract only the parameters our __init__ accepts
+        regularizer = config.pop("regularizer", None)
+        if regularizer is not None:
+            regularizer = keras.utils.deserialize_keras_object(regularizer)
 
-@keras.saving.register_keras_serializable()
+        # Remove extra Keras-added kwargs that we don't handle
+        config.pop("trainable", None)
+        config.pop("dtype", None)
+
+        return cls(regularizer=regularizer, **config)
+
+
+@keras.saving.register_keras_serializable(package="pisces2")
 class StackedNormedConvBlocks(layers.Layer):
     MAX_FILTERS = 512
     MAX_DILATION = 8
@@ -194,7 +212,7 @@ class StackedNormedConvBlocks(layers.Layer):
         base_dilation: int = 1,
         dilation_multiplier: int = 1,
         regularizer: keras.regularizers.Regularizer | None = None,
-        name: str = None,
+        name: str | None = None,
     ):
         super(StackedNormedConvBlocks, self).__init__(name=name)
         self.n_layers = n_layers
@@ -255,15 +273,46 @@ class StackedNormedConvBlocks(layers.Layer):
         )
         return config
 
+    @classmethod
+    def from_config(cls, config):
+        # Extract only the parameters our __init__ accepts
+        regularizer = config.pop("regularizer", None)
+        if regularizer is not None:
+            regularizer = keras.utils.deserialize_keras_object(regularizer)
 
-@keras.saving.register_keras_serializable()
-class TwoPathSleepModel(keras.Model, CVModel):
+        # Remove extra Keras-added kwargs that we don't handle
+        config.pop("trainable", None)
+        config.pop("dtype", None)
+
+        return cls(regularizer=regularizer, **config)
+
+
+@keras.saving.register_keras_serializable(package="pisces2")
+class MaxReduceLayer(layers.Layer):
+    """Reduces the last dimension by taking the maximum value."""
+
+    def call(self, inputs):
+        return keras.ops.max(inputs, axis=-1)
+
+    def get_config(self):
+        return super().get_config()
+
+
+class TwoPathSleepModel(CVKerasWrapper):
+    """Wrapper for TwoPathSleepModel.
+
+    This class holds a Keras Functional model in .model attribute.
+    The wrapper handles training, saving/loading, and inference.
+    """
+
+    config_class: ClassVar = TwoPathModelConfig
+    backend: ClassVar[str] = "keras"
+
     def __init__(
         self,
         config: TwoPathModelConfig,
-        **kwargs,
     ):
-        super(TwoPathSleepModel, self).__init__(**kwargs)
+        super().__init__(config)
         self.config: TwoPathModelConfig = config
         self.num_classes = config.num_classes
         self.base_filters = config.base_filters
@@ -288,143 +337,130 @@ class TwoPathSleepModel(keras.Model, CVModel):
 
         self.softmax_output = not config.returns_logits
 
-        self._regularizer = self._get_regularizer()
+        # Configuration flags for branch structure
+        self.has_main_branch = config.n_main_layers > 0
+        self.has_wide_branch = config.n_dilated_layers > 0
+        self.has_branches = self.has_main_branch or self.has_wide_branch
+        self.has_both_branches = self.has_main_branch and self.has_wide_branch
 
-        # Main branch - existing architecture
-        self.main_branch = (
-            StackedNormedConvBlocks(
-                n_layers=config.n_main_layers,
+        # Internal Keras model (built lazily)
+        self.model: keras.Model | None = None
+
+    def _get_regularizer(self) -> keras.regularizers.Regularizer | None:
+        """Return a regularizer for Conv1D layers."""
+        if self.regularizer == "l1":
+            return keras.regularizers.L1(self.layer_regularization)
+        elif self.regularizer == "l1l2":
+            return keras.regularizers.L1L2(l1=self.layer_regularization, l2=1e-4)
+        return None
+
+    def _build_model(self, input_shape: Tuple[int, ...]) -> keras.Model:
+        """Build the internal Keras Functional model.
+
+        Args:
+            input_shape: Shape of input data (without batch dimension)
+
+        Returns:
+            A Keras Functional API model
+        """
+        regularizer = self._get_regularizer()
+        inputs = keras.Input(shape=input_shape, name="input")
+
+        # Build branches based on configuration
+        if self.has_both_branches:
+            # Both main and wide branches
+            main_branch = StackedNormedConvBlocks(
+                n_layers=self.config.n_main_layers,
                 base_filters=self.base_filters,
                 filters_multiplier=self.filters_multiplier,
                 kernel_size=self.kernel_width,
-                regularizer=self._regularizer,
+                regularizer=regularizer,
                 name="main_branch",
-                channels_in=bool(config.channels),
+                channels_in=bool(self.channels),
                 channels_out=True,
             )
-            if config.n_main_layers > 0
-            else None
-        )
-
-        # Wide/dilated branch for long-term temporal context
-        self.wide_branch = (
-            StackedNormedConvBlocks(
-                n_layers=config.n_dilated_layers,
+            wide_branch = StackedNormedConvBlocks(
+                n_layers=self.config.n_dilated_layers,
                 base_filters=self.base_filters,
                 filters_multiplier=self.filters_multiplier,
                 kernel_size=self.kernel_width,
                 base_dilation=self.base_dilation,
                 dilation_multiplier=self.dilation_multiplier,
-                regularizer=self._regularizer,
+                regularizer=regularizer,
                 name="wide_branch",
-                channels_in=bool(config.channels),
+                channels_in=bool(self.channels),
                 channels_out=True,
             )
-            if config.n_dilated_layers > 0
-            else None
-        )
+            main_out = main_branch(inputs)
+            wide_out = wide_branch(inputs)
+            x = layers.Concatenate(name="concat_branches")([main_out, wide_out])
+            x = MaxReduceLayer(name="max_reduce")(x)
 
-        self.has_branches = (self.main_branch is not None) or (
-            self.wide_branch is not None
-        )
-        self.has_both_branches = (self.main_branch is not None) and (
-            self.wide_branch is not None
-        )
+        elif self.has_main_branch:
+            # Only main branch
+            main_branch = StackedNormedConvBlocks(
+                n_layers=self.config.n_main_layers,
+                base_filters=self.base_filters,
+                filters_multiplier=self.filters_multiplier,
+                kernel_size=self.kernel_width,
+                regularizer=regularizer,
+                name="main_branch",
+                channels_in=bool(self.channels),
+                channels_out=True,
+            )
+            x = main_branch(inputs)
+            x = MaxReduceLayer(name="max_reduce")(x)
 
-        self.final_block = ConvBlock(
+        elif self.has_wide_branch:
+            # Only wide branch
+            wide_branch = StackedNormedConvBlocks(
+                n_layers=self.config.n_dilated_layers,
+                base_filters=self.base_filters,
+                filters_multiplier=self.filters_multiplier,
+                kernel_size=self.kernel_width,
+                base_dilation=self.base_dilation,
+                dilation_multiplier=self.dilation_multiplier,
+                regularizer=regularizer,
+                name="wide_branch",
+                channels_in=bool(self.channels),
+                channels_out=True,
+            )
+            x = wide_branch(inputs)
+            x = MaxReduceLayer(name="max_reduce")(x)
+
+        else:
+            # No branches, just pass through
+            x = inputs
+
+        # Final convolution block
+        final_block = ConvBlock(
             filters=self.num_classes,
             kernel_size=5 if self.has_branches else self.kernel_width,
-            regularizer=self._regularizer,
+            regularizer=regularizer,
             name="final_block",
             channels_in=False,
             channels_out=False,
             use_batchnorm=False,
             activation=None,
         )
-        self.max_pool = (
-            layers.MaxPool1D(
+        x = final_block(x)
+
+        # Time downsampling
+        if self.time_downsample_rate > 1:
+            x = layers.MaxPool1D(
                 pool_size=self.time_downsample_rate,
                 strides=self.time_downsample_rate,
                 name="final_maxpool",
-            )
-            if self.time_downsample_rate > 1
-            else layers.Identity()
-        )
-        self.output_layer = (
-            layers.Softmax(name="softmax") if self.softmax_output else layers.Identity()
-        )
+            )(x)
 
-        if not self.has_branches:
-            self.call = self._call_with_final_only
-        else:
-            if self.has_both_branches:
-                self.call = self._call_with_2_branches
-            elif self.main_branch is not None:
-                self.call = self._call_with_main_only
-            else:
-                self.call = self._call_with_wide_only
+        # Output activation
+        if self.softmax_output:
+            x = layers.Softmax(name="softmax")(x)
+
+        return keras.Model(inputs=inputs, outputs=x, name="TwoPathSleepModel")
 
     def returns_logits(self) -> bool:
         return not self.softmax_output
-
-    @property
-    def has_wide_branch(self):
-        return self.wide_branch is not None
-
-    @property
-    def has_main_branch(self):
-        return self.main_branch is not None
-
-    def _get_regularizer(self) -> keras.regularizers.Regularizer | None:
-        """Return a regularizer for Conv1D layers."""
-        return (
-            self._l1reg()
-            if self.regularizer == "l1"
-            else (self._l1l2reg() if self.regularizer == "l1l2" else None)
-        )
-
-    def _call_with_2_branches(self, inputs, training=False):
-        main_out = self.main_branch(inputs, training=training)
-        wide_out = self.wide_branch(inputs, training=training)
-        combined = layers.Concatenate()([main_out, wide_out])
-        combined = keras.ops.max(combined, axis=-1)
-        final_out = self.final_block(combined, training=training)
-        final_out = self.max_pool(final_out)
-        output = self.output_layer(final_out)
-        return output
-
-    def _call_with_main_only(self, inputs, training=False):
-        main_out = self.main_branch(inputs, training=training)
-        main_out = keras.ops.max(main_out, axis=-1)
-        final_out = self.final_block(main_out, training=training)
-        final_out = self.max_pool(final_out)
-        output = self.output_layer(final_out)
-        return output
-
-    def _call_with_wide_only(self, inputs, training=False):
-        wide_out = self.wide_branch(inputs, training=training)
-        wide_out = keras.ops.max(wide_out, axis=-1)
-        final_out = self.final_block(wide_out, training=training)
-        final_out = self.max_pool(final_out)
-        output = self.output_layer(final_out)
-        return output
-
-    def _call_with_final_only(self, inputs, training=False):
-        final_out = self.final_block(inputs, training=training)
-        final_out = self.max_pool(final_out)
-        output = self.output_layer(final_out)
-        return output
-
-    def call(self, inputs, training=False):
-        raise ValueError("Not initialized?! `.call` is overwritten on init.")
-
-    def _l1reg(self):
-        """Return a L1 regularizer for Conv1D layers."""
-        return keras.regularizers.L1(self.layer_regularization)
-
-    def _l1l2reg(self):
-        """Return a L1L2 regularizer for Conv1D layers."""
-        return keras.regularizers.L1L2(l1=self.layer_regularization, l2=1e-4)
 
     def get_preprocessing_pipeline(self) -> Pipeline:
         """Return preprocessing pipeline for this model.
@@ -445,7 +481,26 @@ class TwoPathSleepModel(keras.Model, CVModel):
         )
 
     def infer(self, input_x: np.ndarray) -> np.ndarray:
-        return self.call(input_x, training=False)
+        """Run inference on input data."""
+        if self.model is None:
+            self.model = self._build_model(input_shape=input_x.shape[1:])
+        return self.model(input_x, training=False)
+
+    def _compile_model(self, initial_lr: float = 0.001, weight_decay: float = 1e-5):
+        """Compile the internal model with serializable loss and metrics."""
+        class_names = get_class_names(self.num_classes)
+        self.model.compile(
+            optimizer=keras.optimizers.AdamW(
+                learning_rate=initial_lr, weight_decay=weight_decay
+            ),
+            loss=MaskedFocalLoss(num_classes=self.num_classes),
+            metrics=[
+                MaskedClassAccuracy(
+                    class_idx=i, class_name=name, num_classes=self.num_classes
+                )
+                for i, name in enumerate(class_names)
+            ],
+        )
 
     def train_with_callbacks(
         self,
@@ -473,6 +528,7 @@ class TwoPathSleepModel(keras.Model, CVModel):
             batch_size: Batch size
             callbacks: List of Keras callbacks
             train_verbose: Verbosity level for training
+            fit_seed: Optional seed for reproducibility
 
         Returns:
             Training history from model.fit()
@@ -482,62 +538,48 @@ class TwoPathSleepModel(keras.Model, CVModel):
             tf.config.experimental.enable_op_determinism()
             keras.utils.set_random_seed(fit_seed)
 
-        # Compile model with masked metrics
-        self.compile(
-            optimizer=keras.optimizers.AdamW(
-                learning_rate=initial_lr, weight_decay=weight_decay
-            ),
-            loss=MaskedMetrics.masked_focal_loss,
-            metrics=[
-                MaskedMetrics.get_class_accuracy(
-                    i, class_name=get_class_names(self.num_classes)[i]
-                )
-                for i in range(self.num_classes)
-            ],
-        )
+        # Build model if not already built
+        if self.model is None:
+            input_shape = train_x.shape[1:]  # Remove batch dimension
+            self.model = self._build_model(input_shape)
+
+        # Compile with serializable metrics
+        self._compile_model(initial_lr=initial_lr, weight_decay=weight_decay)
 
         # Train the model
         validation_arg = (
             (val_x, val_y) if not (val_x is None or val_y is None) else None
         )
+
+        callbacks_list = list(callbacks)  # Make a copy to avoid modifying input
         if checkpoint_path is not None:
-            callbacks.append(
+            callbacks_list.append(
                 keras.callbacks.ModelCheckpoint(
                     filepath=checkpoint_path, save_best_only=True, monitor="val_loss"
                 )
             )
-        history = self.fit(
+
+        history = self.model.fit(
             train_x,
             train_y,
             epochs=epochs,
             batch_size=batch_size,
             validation_data=validation_arg,
             verbose=train_verbose,
-            callbacks=callbacks,
+            callbacks=callbacks_list,
         )
 
         if checkpoint_path is not None:
-            self.load_weights(checkpoint_path)
+            self.model.load_weights(checkpoint_path)
 
         return history
 
-    def masked_metrics_compile(self, initial_lr=0.001, weight_decay=1e-5):
-        self.compile(
-            optimizer=keras.optimizers.AdamW(
-                learning_rate=initial_lr, weight_decay=weight_decay
-            ),
-            loss=MaskedMetrics.masked_focal_loss,
-            metrics=[
-                MaskedMetrics.get_class_accuracy(0, class_name="wake"),
-                MaskedMetrics.get_class_accuracy(1, class_name="sleep"),
-            ],
-        )
-
     def save_to_tflite(self, tflite_path: str | Path) -> None:
         """Convert and save the model to TFLite format."""
-        import tensorflow as tf
+        if self.model is None:
+            raise ValueError("Model not built. Train or load a model first.")
 
-        converter = tf.lite.TFLiteConverter.from_keras_model(self)
+        converter = tf.lite.TFLiteConverter.from_keras_model(self.model)
         converter.optimizations = [tf.lite.Optimize.DEFAULT]
         converter.target_spec.supported_types = [tf.float32]
         tflite_model = converter.convert()
@@ -547,60 +589,3 @@ class TwoPathSleepModel(keras.Model, CVModel):
             f.write(tflite_model)
         print(f"Converted model to TFLite and saved to {tflite_path}")
 
-    def save(self, filepath: str | Path) -> None:
-        """Save model config and weights to .zip archive.
-
-        Args:
-            filepath: Path to save the model archive (should end in .zip)
-        """
-        filepath = Path(filepath)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-
-            # Save metadata
-            metadata = {
-                "version": "1.0",
-                "model_class": self.__class__.__name__,
-                "config_class": self.config.__class__.__name__,
-                "config": self.config.to_dict(),
-                "backend": "keras",
-                "is_trained": self.built,
-            }
-            (tmpdir / "metadata.json").write_text(json.dumps(metadata, indent=2))
-
-            # Save Keras model using native format
-            weights_dir = tmpdir / "weights"
-            weights_dir.mkdir()
-            keras.saving.save_model(self, weights_dir / "model.keras")
-
-            # Create zip archive
-            create_archive(tmpdir, filepath)
-
-    @classmethod
-    def load(cls, filepath: str | Path) -> "TwoPathSleepModel":
-        """Load model from .zip archive.
-
-        Args:
-            filepath: Path to the .zip archive
-
-        Returns:
-            New TwoPathSleepModel instance with restored weights
-        """
-        filepath = Path(filepath)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-            extract_archive(filepath, tmpdir)
-
-            # Load Keras model directly (it handles custom objects via registry)
-            model = keras.saving.load_model(tmpdir / "weights" / "model.keras")
-            return model
-
-    def get_config(self):
-        base_config = super(TwoPathSleepModel, self).get_config()
-        base_config.update({"config": self.config.to_dict()})
-        return base_config
-
-    @classmethod
-    def from_config(cls, config):
-        model_config = TwoPathModelConfig.from_dict(config.pop("config"))
-        return cls(config=model_config)
