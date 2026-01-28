@@ -46,7 +46,6 @@ from pisces2.data_sets.data_processing import (
     psg_to_sleep_wake,
     align_trim,
     mask_data,
-    align_labels,
     calculate_binary_activity,
     rescale_spectrogram,
 )
@@ -84,7 +83,6 @@ __all__ = [
     "psg_to_sleep_wake",
     "align_trim",
     "mask_data",
-    "align_labels",
     # Utilities
     "calculate_binary_activity",
     "rescale_spectrogram",

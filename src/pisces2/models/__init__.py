@@ -1,10 +1,12 @@
 from dataclasses import asdict
 import json
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Dict, Type
 import zipfile
+
 from pisces2.configuration.model_configuration import ModelConfig
 from pisces2.models.cv_model import CVModel
+from pisces2.models.cv_keras_wrapper import CVKerasWrapper
 from pisces2.models.conv_models import TwoPathModelConfig, TwoPathSleepModel
 from pisces2.models.easy_to_classify_wake import (
     EasyToClassifyWakeClassifier,
@@ -13,38 +15,43 @@ from pisces2.models.easy_to_classify_wake import (
 from pisces2.models.random_forests import RandomForest, RandomForestConfig
 from pisces2.models.weaver_lstm import LocalGlobalLSTM, LocalGlobalLSTMConfig
 from pisces2.models.gp_kl import TimePCAClassifier, TimePCAClassifierConfig
+from pisces2.saving import PiscesArchive
+
+
+# Registry of model classes by name
+MODEL_REGISTRY: Dict[str, Type[CVModel]] = {
+    "TwoPathSleepModel": TwoPathSleepModel,
+    "LocalGlobalLSTM": LocalGlobalLSTM,
+    "EasyToClassifyWakeClassifier": EasyToClassifyWakeClassifier,
+    "RandomForest": RandomForest,
+    "TimePCAClassifier": TimePCAClassifier,
+}
 
 
 def load_model(filepath: str | Path) -> CVModel:
-    """Load any CVModel from .zip archive.
+    """Load any CVModel from .pisces archive.
 
     This is the recommended way to load models when you don't know the type.
 
     Args:
-        filepath: Path to the .zip archive
+        filepath: Path to the .pisces archive
 
     Returns:
         The loaded model instance
     """
     filepath = Path(filepath)
+
+    # Peek at metadata.json for model_class
     with zipfile.ZipFile(filepath, "r") as zf:
         metadata = json.loads(zf.read("metadata.json"))
 
     model_class_name = metadata["model_class"]
 
-    # Dispatch to the correct class's load method
-    if model_class_name == "TwoPathSleepModel":
-        return TwoPathSleepModel.load(filepath)
-    elif model_class_name == "LocalGlobalLSTM":
-        return LocalGlobalLSTM.load(filepath)
-    elif model_class_name == "EasyToClassifyWakeClassifier":
-        return EasyToClassifyWakeClassifier.load(filepath)
-    elif model_class_name == "RandomForest":
-        return RandomForest.load(filepath)
-    elif model_class_name == "TimePCAClassifier":
-        return TimePCAClassifier.load(filepath)
-    else:
+    if model_class_name not in MODEL_REGISTRY:
         raise ValueError(f"Unknown model class: {model_class_name}")
+
+    model_class = MODEL_REGISTRY[model_class_name]
+    return PiscesArchive.load(filepath, model_class)
 
 
 def get_model_factory_from_config(config: ModelConfig) -> Callable[[], CVModel]:

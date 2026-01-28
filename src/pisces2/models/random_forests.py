@@ -1,14 +1,12 @@
 from dataclasses import asdict, dataclass
 import json
-import tempfile
 from pathlib import Path
 from time import time
-from typing import Dict
+from typing import ClassVar, Dict
 import numpy as np
 import ydf
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
-from pisces2.utils import create_archive, extract_archive
 from pisces2.models.cv_model import CVModel
 from pisces2.utils import pad_or_truncate
 
@@ -60,14 +58,41 @@ class RandomForestConfig(ModelConfig):
 
 
 class RandomForest(CVModel):
+    config_class: ClassVar = RandomForestConfig
+    backend: ClassVar[str] = "ydf"
+
     def __init__(self, config: RandomForestConfig):
         super().__init__(config=config)
         self.config: RandomForestConfig
 
-        self.forest = None
+        self.forest: ydf.GenericModel | None = None
 
     def returns_logits(self):
         return False
+
+    @property
+    def is_trained(self) -> bool:
+        """Check if the random forest has been trained."""
+        return self.forest is not None
+
+    def save_weights_to_directory(self, weights_dir: Path) -> None:
+        """Save YDF model to the weights directory.
+
+        Args:
+            weights_dir: Directory to save weights to
+        """
+        if self.forest is not None:
+            self.forest.save(str(weights_dir / "model"))
+
+    def load_weights_from_directory(self, weights_dir: Path) -> None:
+        """Load YDF model from the weights directory.
+
+        Args:
+            weights_dir: Directory containing saved weights
+        """
+        model_path = weights_dir / "model"
+        if model_path.exists():
+            self.forest = ydf.load_model(str(model_path))
 
     @property
     def label_name(self) -> str:
@@ -171,57 +196,3 @@ class RandomForest(CVModel):
         y_1d = np.where(y_1d < 0, 0, y_1d)
         return {self.input_name: x_2d, self.label_name: y_1d, self.mask_name: mask}
 
-    def save(self, filepath: str | Path) -> None:
-        """Save model config and weights to .zip archive.
-
-        Args:
-            filepath: Path to save the model archive (should end in .zip)
-        """
-        filepath = Path(filepath)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-
-            # Save metadata
-            metadata = {
-                "version": "1.0",
-                "model_class": "RandomForest",
-                "config_class": "RandomForestConfig",
-                "config": self.config.to_dict(),
-                "backend": "ydf",
-                "is_trained": self.forest is not None,
-            }
-            (tmpdir / "metadata.json").write_text(json.dumps(metadata, indent=2))
-
-            weights_dir = tmpdir / "weights"
-            weights_dir.mkdir()
-
-            if self.forest is not None:
-                self.forest.save(str(weights_dir / "model"))  # YDF saves as directory
-
-            # Create zip archive
-            create_archive(tmpdir, filepath)
-
-    @classmethod
-    def load(cls, filepath: str | Path) -> "RandomForest":
-        """Load model from .zip archive.
-
-        Args:
-            filepath: Path to the .zip archive
-
-        Returns:
-            New RandomForest instance with restored weights
-        """
-        filepath = Path(filepath)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-            extract_archive(filepath, tmpdir)
-
-            # Load metadata
-            metadata = json.loads((tmpdir / "metadata.json").read_text())
-            config = RandomForestConfig.from_dict(metadata["config"])
-            model = cls(config=config)
-
-            if metadata.get("is_trained", False):
-                model.forest = ydf.load_model(str(tmpdir / "weights" / "model"))
-
-            return model

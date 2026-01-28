@@ -157,9 +157,9 @@ def test_full_evaluation_pipeline():
             y_length=time_steps,
         )
         model = TwoPathSleepModel(config=model_cfg)
-        # Build the model by calling it once
+        # Build the model
         dummy_input = tf.random.normal((1, time_steps, n_features))
-        _ = model(dummy_input)
+        _ = model.infer(dummy_input)
 
         # Create dummy data
         n_train = 5
@@ -301,7 +301,6 @@ if __name__ == "__main__":
     print("Running CrossValidationScorer tests...\n")
 
     test_scorer_initialization()
-    test_batch_logger_creation()
     test_threshold_finding()
     test_evaluate_single_subject()
     test_full_evaluation_pipeline()

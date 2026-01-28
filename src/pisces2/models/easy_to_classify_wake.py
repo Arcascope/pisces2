@@ -1,17 +1,13 @@
 from dataclasses import asdict, dataclass
 import json
-import tempfile
 from pathlib import Path
-from typing import List
+from typing import ClassVar, List, Tuple
 import keras
 import numpy as np
 
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
-from pisces2.constants import get_class_names
-from pisces2.masked_metrics import MaskedMetrics
-from pisces2.models.cv_model import CVModel
-from pisces2.utils import create_archive, extract_archive
+from pisces2.models.cv_keras_wrapper import CVKerasWrapper
 
 
 @keras.saving.register_keras_serializable()
@@ -142,18 +138,175 @@ class EasyToClassifyWakeConfig(ModelConfig):
         return EasyToClassifyWakeClassifier(config=self)
 
 
-@keras.saving.register_keras_serializable()
-class EasyToClassifyWakeClassifier(keras.Model, CVModel):
-    """For spectrogram inputs.
-    Sums along the frequency axis and then applies a Gaussian smoother across `kernel_width` time axis inputs.
+@keras.saving.register_keras_serializable(package="pisces2")
+class GaussianSmoothingLayer(layers.Layer):
+    """A fixed Gaussian smoothing layer for 1D signals.
+
+    This layer applies a Gaussian kernel convolution to smooth the input signal.
+    The kernel is fixed (non-trainable) and computed from the kernel_width parameter.
     """
+
+    def __init__(self, kernel_width: int = 31, **kwargs):
+        super().__init__(**kwargs)
+        self.kernel_width = kernel_width
+        self._kernel = None
+
+    def build(self, input_shape):
+        # Generate Gaussian kernel
+        sigma = self.kernel_width / 6  # Approx 99.7% data within ±3σ
+        x = np.linspace(-3 * sigma, 3 * sigma, self.kernel_width)
+        gaussian_kernel = np.exp(-0.5 * (x / sigma) ** 2)
+        gaussian_kernel /= np.sum(gaussian_kernel)  # Normalize
+
+        # Reshape to fit Conv1D weight shape (kernel_size, input_channels, output_channels)
+        gaussian_kernel = gaussian_kernel.reshape((self.kernel_width, 1, 1))
+
+        self._kernel = self.add_weight(
+            name="gaussian_kernel",
+            shape=(self.kernel_width, 1, 1),
+            initializer=keras.initializers.Constant(gaussian_kernel),
+            trainable=False,
+        )
+        super().build(input_shape)
+
+    def call(self, inputs):
+        # Apply 1D convolution with the Gaussian kernel
+        # inputs shape: (batch, time, 1)
+        import tensorflow as tf
+
+        return tf.nn.conv1d(inputs, self._kernel, stride=1, padding="SAME")
+
+    def get_config(self):
+        config = super().get_config()
+        config.update({"kernel_width": self.kernel_width})
+        return config
+
+
+@keras.saving.register_keras_serializable(package="pisces2")
+class FrequencySumLayer(layers.Layer):
+    """Sums input along the frequency axis and handles channel reduction."""
+
+    def call(self, inputs):
+        # if inputs has channels dimension (4D), take max along it
+        if len(inputs.shape) == 4:
+            inputs = keras.ops.max(inputs, axis=-1)  # Shape: (B, T, F)
+        # Sum along frequency axis
+        return keras.ops.sum(inputs, axis=-1, keepdims=True)  # Shape: (B, T, 1)
+
+    def get_config(self):
+        return super().get_config()
+
+
+@keras.saving.register_keras_serializable(package="pisces2")
+class CenteringLayer(layers.Layer):
+    """Subtracts a time-averaged version of the signal and applies ReLU."""
+
+    def __init__(
+        self, kernel_width: int = 31, mean_cutoff_scalar: float = 1.0, **kwargs
+    ):
+        super().__init__(**kwargs)
+        self.kernel_width = kernel_width
+        self.mean_cutoff_scalar = mean_cutoff_scalar
+
+    def call(self, inputs):
+        # Compute time-averaged signal using average pooling
+        time_avg = keras.layers.AveragePooling1D(
+            pool_size=self.kernel_width, strides=1, padding="same"
+        )(inputs)
+        # Subtract and apply ReLU
+        centered = inputs - self.mean_cutoff_scalar * time_avg
+        return keras.activations.relu(centered)
+
+    def get_config(self):
+        config = super().get_config()
+        config.update(
+            {
+                "kernel_width": self.kernel_width,
+                "mean_cutoff_scalar": self.mean_cutoff_scalar,
+            }
+        )
+        return config
+
+
+@keras.saving.register_keras_serializable(package="pisces2")
+class ScaleLayer(layers.Layer):
+    """Multiplies input by a fixed scale factor."""
+
+    def __init__(self, scale_factor: float = 1.0, **kwargs):
+        super().__init__(**kwargs)
+        self.scale_factor = scale_factor
+
+    def call(self, inputs):
+        return inputs * self.scale_factor
+
+    def get_config(self):
+        config = super().get_config()
+        config.update({"scale_factor": self.scale_factor})
+        return config
+
+
+@keras.saving.register_keras_serializable(package="pisces2")
+class ProbabilityOutputLayer(layers.Layer):
+    """Converts smoothed frequency sum to class logits."""
+
+    def __init__(self, num_classes: int = 2, **kwargs):
+        super().__init__(**kwargs)
+        self.num_classes = num_classes
+
+    def call(self, inputs):
+        # inputs shape: (B, T, 1) - the smoothed frequency sum
+        # Squeeze last dimension
+        smooth_freq_sum = keras.ops.squeeze(inputs, axis=-1)  # Shape: (B, T)
+
+        # Normalize to [0, 1]
+        max_val = keras.ops.max(smooth_freq_sum, axis=-1, keepdims=True)
+        smooth_freq_sum = smooth_freq_sum / (max_val + 1e-6)
+
+        # Create probability vector
+        proba_remainder = 1.0 - smooth_freq_sum
+        if self.num_classes == 2:
+            output = keras.ops.stack([smooth_freq_sum, proba_remainder], axis=-1)
+        else:
+            # Distribute remainder equally among other classes
+            other_class_proba = proba_remainder / (self.num_classes - 1)
+            # Expand and tile for other classes
+            other_class_proba = keras.ops.expand_dims(other_class_proba, axis=-1)
+            other_classes = keras.ops.tile(
+                other_class_proba, [1, 1, self.num_classes - 1]
+            )
+            smooth_freq_sum_expanded = keras.ops.expand_dims(smooth_freq_sum, axis=-1)
+            output = keras.ops.concatenate(
+                [smooth_freq_sum_expanded, other_classes], axis=-1
+            )
+
+        # Convert to logits
+        output = keras.ops.log((output / (1 - output + 1e-6)) + 1e-6)
+        return output
+
+    def get_config(self):
+        config = super().get_config()
+        config.update({"num_classes": self.num_classes})
+        return config
+
+
+class EasyToClassifyWakeClassifier(CVKerasWrapper):
+    """Wrapper for EasyToClassifyWake model.
+
+    For spectrogram inputs. Sums along the frequency axis and then applies
+    a Gaussian smoother across `kernel_width` time axis inputs.
+
+    This is a non-trainable model that builds its internal Keras model
+    immediately upon construction.
+    """
+
+    config_class: ClassVar = EasyToClassifyWakeConfig
+    backend: ClassVar[str] = "keras"
 
     def __init__(
         self,
         config: EasyToClassifyWakeConfig,
-        **kwargs,
     ):
-        super().__init__(**kwargs)
+        super().__init__(config)
         self.config = config
         self.x_length = config.x_length
         self.y_length = config.y_length
@@ -175,6 +328,54 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         self.mean_cutoff_scalar = config.mean_cutoff_scalar
         self.num_classes = config.num_classes
         self._trainable = config.trainable
+
+        # Internal Keras model (will be built lazily on first use)
+        self.model: keras.Model | None = None
+
+    def _build_model(self, input_shape: Tuple[int, ...]) -> keras.Model:
+        """Build the internal Keras Functional model.
+
+        Args:
+            input_shape: Shape of input data (without batch dimension)
+
+        Returns:
+            A Keras Functional API model
+        """
+        inputs = keras.Input(shape=input_shape, name="input")
+
+        # Sum along frequency axis (handles both 3D and 4D inputs)
+        x = FrequencySumLayer(name="freq_sum")(inputs)
+
+        # Apply Gaussian smoothing
+        x = GaussianSmoothingLayer(
+            kernel_width=self.kernel_width, name="gaussian_smooth"
+        )(x)
+
+        # Centering and ReLU
+        x = CenteringLayer(
+            kernel_width=self.kernel_width,
+            mean_cutoff_scalar=self.mean_cutoff_scalar,
+            name="centering",
+        )(x)
+
+        # Downsample time resolution
+        if self.time_downsample_rate > 1:
+            # Multiply by pool size to preserve energy
+            x = layers.AveragePooling1D(
+                pool_size=self.time_downsample_rate,
+                strides=self.time_downsample_rate,
+                name="time_downsample",
+            )(x)
+            x = ScaleLayer(scale_factor=float(self.time_downsample_rate), name="scale")(
+                x
+            )
+
+        # Convert to class logits
+        outputs = ProbabilityOutputLayer(num_classes=self.num_classes, name="output")(x)
+
+        return keras.Model(
+            inputs=inputs, outputs=outputs, name="EasyToClassifyWakeClassifier"
+        )
 
     def returns_logits(self) -> bool:
         return True
@@ -246,109 +447,10 @@ class EasyToClassifyWakeClassifier(keras.Model, CVModel):
         return history
 
     def infer(self, input_x: np.ndarray) -> np.ndarray:
-        return self.call(input_x)
+        """Run inference on input data."""
+        # Build model on first use if needed
+        if self.model is None:
+            input_shape = input_x.shape[1:]
+            self.model = self._build_model(input_shape)
+        return self.model(input_x, training=False)
 
-    def call(self, inputs, training=False):
-        smooth_freq_sum = self._smooth_frequency_sum(inputs)
-        # reduce time resolution by factor of 2
-        n_pool = self.time_downsample_rate
-        smooth_freq_sum = n_pool * keras.layers.AveragePooling1D(
-            pool_size=n_pool, strides=n_pool
-        )(smooth_freq_sum)
-        smooth_freq_sum = keras.ops.squeeze(smooth_freq_sum, axis=-1)  # Shape: (B, T)
-        smooth_freq_sum /= keras.ops.max(smooth_freq_sum) + 1e-6  # Normalize to [0, 1]
-
-        # Create probability vector
-        proba_remainder = 1.0 - smooth_freq_sum
-        if self.num_classes == 2:
-            output = keras.ops.stack([smooth_freq_sum, proba_remainder], axis=-1)
-        else:
-            # Distribute remainder equally among other classes
-            other_class_proba = proba_remainder / (self.num_classes - 1)
-            other_classes = keras.ops.repeat(
-                other_class_proba, repeats=self.num_classes - 1, axis=-1
-            )
-            output = keras.ops.stack([smooth_freq_sum, other_classes], axis=-1)
-
-        # Return logits
-        output = keras.ops.log((output / (1 - output + 1e-6)) + 1e-6)
-        return output
-
-    def _smooth_frequency_sum(self, inputs):
-        # if inputs has channels dimension, take max along it
-        if len(inputs.shape) == 4:
-            inputs = keras.ops.max(inputs, axis=-1)  # Shape: (B, T, F)
-        # Sum along frequency axis
-        freq_sum = keras.ops.sum(inputs, axis=-1, keepdims=True)  # Shape: (B, T, 1)
-        # Apply Gaussian smoothing
-        freq_sum = self.smoother(freq_sum)
-        # Subtract time-averaged signal to center
-        time_avg = keras.layers.AveragePooling1D(
-            pool_size=self.kernel_width, strides=1, padding="same"
-        )(freq_sum)
-        freq_sum -= self.mean_cutoff_scalar * time_avg  # Centering
-        freq_sum = keras.activations.relu(freq_sum)  # ReLU activation
-        return freq_sum
-
-    def make_keras_functional_model(self, input_shape):
-        inputs = keras.Input(shape=input_shape)
-        outputs = self.call(inputs)
-        return keras.Model(inputs=inputs, outputs=outputs)
-
-    def save(self, filepath: str | Path) -> None:
-        """Save model config and weights to .zip archive.
-
-        Args:
-            filepath: Path to save the model archive (should end in .zip)
-        """
-        filepath = Path(filepath)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-
-            # Save metadata
-            metadata = {
-                "version": "1.0",
-                "model_class": self.__class__.__name__,
-                "config_class": self.config.__class__.__name__,
-                "config": self.config.to_dict(),
-                "backend": "keras",
-                "is_trained": self.built,
-            }
-            (tmpdir / "metadata.json").write_text(json.dumps(metadata, indent=2))
-
-            # Save Keras model using native format
-            weights_dir = tmpdir / "weights"
-            weights_dir.mkdir()
-            keras.saving.save_model(self, weights_dir / "model.keras")
-
-            # Create zip archive
-            create_archive(tmpdir, filepath)
-
-    @classmethod
-    def load(cls, filepath: str | Path) -> "EasyToClassifyWakeClassifier":
-        """Load model from .zip archive.
-
-        Args:
-            filepath: Path to the .zip archive
-
-        Returns:
-            New EasyToClassifyWakeClassifier instance with restored weights
-        """
-        filepath = Path(filepath)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-            extract_archive(filepath, tmpdir)
-
-            # Load Keras model directly (it handles custom objects via registry)
-            model = keras.saving.load_model(tmpdir / "weights" / "model.keras")
-            return model
-
-    def get_config(self):
-        base_config = super(EasyToClassifyWakeClassifier, self).get_config()
-        base_config.update({"config": self.config.to_dict()})
-        return base_config
-
-    @classmethod
-    def from_config(cls, config):
-        model_config = EasyToClassifyWakeConfig.from_dict(config.pop("config"))
-        return cls(config=model_config)

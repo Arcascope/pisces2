@@ -2,27 +2,17 @@
 
 import json
 import pickle
-import tempfile
-from dataclasses import dataclass, asdict, field
+from dataclasses import dataclass, asdict
 from pathlib import Path
-from typing import List, Optional
-from typing import List, Tuple
+from typing import ClassVar, List, Tuple
 import tensorflow as tf
 import numpy as np
-import matplotlib.pyplot as plt
-from pathlib import Path
-import pandas as pd
 from sklearn.cluster import KMeans
 import keras
 from scipy.ndimage import gaussian_filter1d
 
-from pisces2 import utils
 from pisces2.configuration.model_configuration import ModelConfig
-import pisces2.data_sets as pds
-import pisces2.processing as pproc
-from pisces2.constants import get_class_names
 from pisces2.models.cv_model import CVModel
-from pisces2.utils import create_archive, extract_archive
 from pisces2.models.conv_models import TwoPathSleepModel, TwoPathModelConfig
 
 from pisces2 import constants
@@ -257,14 +247,12 @@ class LogSpaceRegimeSwitchingSimulator:
 class TimePCAClassifier(CVModel):
     """Uses the KL expansion as an embedding for classification."""
 
+    config_class: ClassVar = TimePCAClassifierConfig
+    backend: ClassVar[str] = "hybrid"
+
     def __init__(
         self,
         config: TimePCAClassifierConfig,
-        #  num_classes: int,
-        #  num_modes: int,
-        #  x_length: int,
-        #  y_length: int,
-        #  smoothing: float | None = None
     ):
         super().__init__(config=config)
         self.num_classes = config.num_classes
@@ -366,119 +354,83 @@ class TimePCAClassifier(CVModel):
     def returns_logits(self) -> bool:
         return self.config.returns_logits
 
-    def save(self, filepath: str | Path) -> None:
-        """Save model config and weights to .zip archive.
+    @property
+    def is_trained(self) -> bool:
+        """Check if the model has been trained (kmeans_ is set after fit)."""
+        return self.mixing_coefficient_model.kmeans_ is not None
+
+    def save_weights_to_directory(self, weights_dir: Path) -> None:
+        """Save model weights to the weights directory.
 
         Args:
-            filepath: Path to save the model archive (should end in .zip)
+            weights_dir: Directory to save weights to
         """
-        filepath = Path(filepath)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-
-            # Determine if trained (kmeans_ is set after fit)
-            is_trained = self.mixing_coefficient_model.kmeans_ is not None
-
-            # Save metadata
-            metadata = {
-                "version": "1.0",
-                "model_class": "TimePCAClassifier",
-                "config_class": "TimePCAClassifierConfig",
-                "config": self.config.to_dict(),
-                "backend": "hybrid",
-                "is_trained": is_trained,
+        if self.is_trained:
+            # Pickle the mixing coefficient model's fitted state
+            mcm = self.mixing_coefficient_model
+            fitted_state = {
+                "n_t": mcm.n_t,
+                "n_f": mcm.n_f,
+                "kmeans_": mcm.kmeans_,  # sklearn KMeans is picklable
+                "smoothing_sigma": mcm.smoothing_sigma,
+                "n_modes": mcm.n_modes,
+                "regime_solvers": [
+                    {
+                        "mean_vector": solver.mean_vector.numpy(),
+                        "eigenvalues": solver.eigenvalues.numpy(),
+                        "eigenvectors": solver.eigenvectors.numpy(),
+                        "k": solver.k,
+                    }
+                    for solver in mcm.regime_solvers_
+                ],
             }
-            (tmpdir / "metadata.json").write_text(json.dumps(metadata, indent=2))
+            with open(weights_dir / "mixing_model.pkl", "wb") as f:
+                pickle.dump(fitted_state, f)
 
-            weights_dir = tmpdir / "weights"
-            weights_dir.mkdir()
+        # Save embedded classifier using nested .pisces
+        self.coeff_classifier.savez(weights_dir / "coeff_classifier.pisces")
 
-            if is_trained:
-                # Pickle the mixing coefficient model's fitted state
-                mcm = self.mixing_coefficient_model
-                fitted_state = {
-                    "n_t": mcm.n_t,
-                    "n_f": mcm.n_f,
-                    "kmeans_": mcm.kmeans_,  # sklearn KMeans is picklable
-                    "smoothing_sigma": mcm.smoothing_sigma,
-                    "n_modes": mcm.n_modes,
-                    "regime_solvers": [
-                        {
-                            "mean_vector": solver.mean_vector.numpy(),
-                            "eigenvalues": solver.eigenvalues.numpy(),
-                            "eigenvectors": solver.eigenvectors.numpy(),
-                            "k": solver.k,
-                        }
-                        for solver in mcm.regime_solvers_
-                    ],
-                }
-                with open(weights_dir / "mixing_model.pkl", "wb") as f:
-                    pickle.dump(fitted_state, f)
-
-            # Save embedded classifier using nested .zip
-            self.coeff_classifier.save(weights_dir / "coeff_classifier.zip")
-
-            # Create zip archive
-            create_archive(tmpdir, filepath)
-
-    @classmethod
-    def load(cls, filepath: str | Path) -> "TimePCAClassifier":
-        """Load model from .zip archive.
+    def load_weights_from_directory(self, weights_dir: Path) -> None:
+        """Load model weights from the weights directory.
 
         Args:
-            filepath: Path to the .zip archive
-
-        Returns:
-            New TimePCAClassifier instance with restored weights
+            weights_dir: Directory containing saved weights
         """
-        filepath = Path(filepath)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-            extract_archive(filepath, tmpdir)
+        mixing_model_path = weights_dir / "mixing_model.pkl"
+        if mixing_model_path.exists():
+            # Restore mixing coefficient model state
+            with open(mixing_model_path, "rb") as f:
+                fitted_state = pickle.load(f)
 
-            # Load metadata
-            metadata = json.loads((tmpdir / "metadata.json").read_text())
-            config = TimePCAClassifierConfig.from_dict(metadata["config"])
-            model = cls(config=config)
+            mcm = self.mixing_coefficient_model
+            mcm.n_t = fitted_state["n_t"]
+            mcm.n_f = fitted_state["n_f"]
+            mcm.kmeans_ = fitted_state["kmeans_"]
+            mcm.smoothing_sigma = fitted_state["smoothing_sigma"]
+            mcm.n_modes = fitted_state["n_modes"]
 
-            weights_dir = tmpdir / "weights"
+            # Reconstruct regime solvers
+            mcm.regime_solvers_ = []
+            for solver_state in fitted_state["regime_solvers"]:
+                # Create a minimal solver object with the saved state
+                solver = _ReconstructedKLSolver(
+                    mean_vector=tf.constant(
+                        solver_state["mean_vector"], dtype=tf.float64
+                    ),
+                    eigenvalues=tf.constant(
+                        solver_state["eigenvalues"], dtype=tf.float64
+                    ),
+                    eigenvectors=tf.constant(
+                        solver_state["eigenvectors"], dtype=tf.float64
+                    ),
+                    k=solver_state["k"],
+                )
+                mcm.regime_solvers_.append(solver)
 
-            if metadata.get("is_trained", False):
-                # Restore mixing coefficient model state
-                with open(weights_dir / "mixing_model.pkl", "rb") as f:
-                    fitted_state = pickle.load(f)
-
-                mcm = model.mixing_coefficient_model
-                mcm.n_t = fitted_state["n_t"]
-                mcm.n_f = fitted_state["n_f"]
-                mcm.kmeans_ = fitted_state["kmeans_"]
-                mcm.smoothing_sigma = fitted_state["smoothing_sigma"]
-                mcm.n_modes = fitted_state["n_modes"]
-
-                # Reconstruct regime solvers
-                mcm.regime_solvers_ = []
-                for solver_state in fitted_state["regime_solvers"]:
-                    # Create a minimal solver object with the saved state
-                    solver = _ReconstructedKLSolver(
-                        mean_vector=tf.constant(
-                            solver_state["mean_vector"], dtype=tf.float64
-                        ),
-                        eigenvalues=tf.constant(
-                            solver_state["eigenvalues"], dtype=tf.float64
-                        ),
-                        eigenvectors=tf.constant(
-                            solver_state["eigenvectors"], dtype=tf.float64
-                        ),
-                        k=solver_state["k"],
-                    )
-                    mcm.regime_solvers_.append(solver)
-
-            # Load embedded classifier
-            model.coeff_classifier = TwoPathSleepModel.load(
-                weights_dir / "coeff_classifier.zip"
-            )
-
-            return model
+        # Load embedded classifier
+        coeff_classifier_path = weights_dir / "coeff_classifier.pisces"
+        if coeff_classifier_path.exists():
+            self.coeff_classifier = TwoPathSleepModel.loadz(coeff_classifier_path)
 
 
 class _ReconstructedKLSolver:
