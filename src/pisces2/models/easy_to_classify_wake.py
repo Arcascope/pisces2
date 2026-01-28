@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from typing import ClassVar, List, Tuple
 import keras
+import tensorflow as tf
 import numpy as np
 
 from pisces2 import constants
@@ -139,7 +140,7 @@ class EasyToClassifyWakeConfig(ModelConfig):
 
 
 @keras.saving.register_keras_serializable(package="pisces2")
-class GaussianSmoothingLayer(layers.Layer):
+class GaussianSmoothingLayer(keras.layers.Layer):
     """A fixed Gaussian smoothing layer for 1D signals.
 
     This layer applies a Gaussian kernel convolution to smooth the input signal.
@@ -172,7 +173,6 @@ class GaussianSmoothingLayer(layers.Layer):
     def call(self, inputs):
         # Apply 1D convolution with the Gaussian kernel
         # inputs shape: (batch, time, 1)
-        import tensorflow as tf
 
         return tf.nn.conv1d(inputs, self._kernel, stride=1, padding="SAME")
 
@@ -183,7 +183,7 @@ class GaussianSmoothingLayer(layers.Layer):
 
 
 @keras.saving.register_keras_serializable(package="pisces2")
-class FrequencySumLayer(layers.Layer):
+class FrequencySumLayer(keras.layers.Layer):
     """Sums input along the frequency axis and handles channel reduction."""
 
     def call(self, inputs):
@@ -198,7 +198,7 @@ class FrequencySumLayer(layers.Layer):
 
 
 @keras.saving.register_keras_serializable(package="pisces2")
-class CenteringLayer(layers.Layer):
+class CenteringLayer(keras.layers.Layer):
     """Subtracts a time-averaged version of the signal and applies ReLU."""
 
     def __init__(
@@ -229,7 +229,7 @@ class CenteringLayer(layers.Layer):
 
 
 @keras.saving.register_keras_serializable(package="pisces2")
-class ScaleLayer(layers.Layer):
+class ScaleLayer(keras.layers.Layer):
     """Multiplies input by a fixed scale factor."""
 
     def __init__(self, scale_factor: float = 1.0, **kwargs):
@@ -246,7 +246,7 @@ class ScaleLayer(layers.Layer):
 
 
 @keras.saving.register_keras_serializable(package="pisces2")
-class ProbabilityOutputLayer(layers.Layer):
+class ProbabilityOutputLayer(keras.layers.Layer):
     """Converts smoothed frequency sum to class logits."""
 
     def __init__(self, num_classes: int = 2, **kwargs):
@@ -361,7 +361,7 @@ class EasyToClassifyWakeClassifier(CVKerasWrapper):
         # Downsample time resolution
         if self.time_downsample_rate > 1:
             # Multiply by pool size to preserve energy
-            x = layers.AveragePooling1D(
+            x = keras.layers.AveragePooling1D(
                 pool_size=self.time_downsample_rate,
                 strides=self.time_downsample_rate,
                 name="time_downsample",
