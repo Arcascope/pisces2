@@ -171,27 +171,27 @@ def analyze_lstm_kernels(
         config = LocalGlobalLSTMConfig(**cfg_json)
 
     # Find all .keras files, or .zip files which are saved Pisces2 models
-    glob_pattern = "*.keras" if has_config else "*.pisces"
-    keras_files = sorted(model_path.glob(glob_pattern))
-    if not keras_files:
+    glob_pattern = "*.pisces"
+    pisces_files = sorted(model_path.glob(glob_pattern))
+    if not pisces_files:
         # Try looking in training_artifacts subdirectory
         artifacts_path = model_path / "training_artifacts"
         if artifacts_path.exists():
-            keras_files = sorted(artifacts_path.glob(glob_pattern))
+            pisces_files = sorted(artifacts_path.glob(glob_pattern))
 
-    if not keras_files:
+    if not pisces_files:
         raise FileNotFoundError(f"No {glob_pattern} files found in {model_path}")
 
     # we need to get a config for code below. This is saved in the .zip files if we're in that mode.
     if not has_config:
-        model = LocalGlobalLSTM.loadz(keras_files[0])
+        model = LocalGlobalLSTM.loadz(pisces_files[0])
         config = model.config
 
-    total_models = len(keras_files)
+    total_models = len(pisces_files)
     if max_models is not None:
-        keras_files = keras_files[:max_models]
+        pisces_files = pisces_files[:max_models]
 
-    print(f"Found {total_models} LSTM model files, analyzing {len(keras_files)}")
+    print(f"Found {total_models} LSTM model files, analyzing {len(pisces_files)}")
 
     # Set class names from config if not provided
     if class_names is None:
@@ -217,14 +217,14 @@ def analyze_lstm_kernels(
 
     # Analyze each model with progress bar
     all_results = []
-    iterator = tqdm(keras_files, desc="Analyzing models") if has_tqdm else keras_files
+    iterator = tqdm(pisces_files, desc="Analyzing models") if has_tqdm else pisces_files
     analysis_plot_dir = model_path.parent / "analysis_plots"
     os.makedirs(analysis_plot_dir, exist_ok=True)
 
     for i, keras_file in enumerate(iterator):
         if not has_tqdm:
             print(
-                f"\rAnalyzing model {i+1}/{len(keras_files)}: {keras_file.name}",
+                f"\rAnalyzing model {i+1}/{len(pisces_files)}: {keras_file.name}",
                 end="",
                 flush=True,
             )

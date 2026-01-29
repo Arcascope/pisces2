@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Union, List, Dict
 
 import matplotlib.pyplot as plt
+from pisces2.models.weaver_lstm import LocalGlobalLSTM
 from scipy import stats
 
 from pisces2.utils import extract_archive
@@ -653,34 +654,12 @@ class LSTMAnalyzer(KernelAnalyzer):
                    load_weights() before analysis.
             verbose: Whether to show progress bars and status messages.
         """
-        self.model = model
+        self.model: 'LocalGlobalLSTM' = model
         self._model_path: Optional[Path] = None
         self.verbose = verbose
 
     def load_weights(self, path: Union[str, Path]) -> bool:
-        """
-        Load a LocalGlobalLSTM model from a saved archive.
-
-        Args:
-            path: Path to the .zip model archive
-
-        Returns:
-            True if successful, False otherwise
-        """
-        try:
-            # Import here to avoid circular imports
-            from pisces2.models.weaver_lstm import LocalGlobalLSTM
-
-            path = Path(path)
-            if not path.exists():
-                return False
-
-            self.model = LocalGlobalLSTM.load(path)
-            self._model_path = path
-            return True
-        except Exception as e:
-            print(f"Error loading LSTM model from {path}: {e}")
-            return False
+        pass
 
     def _compute_jacobian_tf(
         self,
@@ -1096,7 +1075,7 @@ class LSTMAnalyzer(KernelAnalyzer):
             raise ValueError("Model not loaded. Call load_weights() first.")
 
         if window_half_widths is None:
-            window_half_widths = [100, 500, 1000, 2000]
+            window_half_widths = DEFAULT_WINDOW_HALF_SIZES
 
         if x.ndim == 2:
             x = x[np.newaxis, ...]
@@ -1974,7 +1953,7 @@ def plot_temporal_kernel_decay(
 def plot_receptive_field_heatmap(
     receptive_field: TemporalReceptiveField,
     output_path: Path,
-    max_features: int = 50,
+    max_features: int = 250,
 ) -> None:
     """
     Plot 2D heatmap of temporal Jacobian (input time vs feature dimension).
@@ -2168,10 +2147,10 @@ def plot_lstm_kernel_analysis(
         # Row 2: Heatmap
         ax2 = fig.add_subplot(gs[1, col])
         mean_jac = rf.mean_sensitivity
-        # Subsample if needed
-        if mean_jac.shape[1] > 50:
-            indices = np.linspace(0, mean_jac.shape[1] - 1, 50, dtype=int)
-            mean_jac = mean_jac[:, indices]
+        # # Subsample if needed
+        # if mean_jac.shape[1] > 50:
+        #     indices = np.linspace(0, mean_jac.shape[1] - 1, 50, dtype=int)
+        #     mean_jac = mean_jac[:, indices]
         vmax = np.max(np.abs(mean_jac))
         ax2.imshow(
             np.abs(mean_jac).T,
