@@ -17,6 +17,7 @@ from pisces2.kernel_analysis import (
     LogRegAnalyzer,
     ETCAnalyzer,
     LSTMAnalyzer,
+    DEFAULT_WINDOW_HALF_SIZES,
     generate_fixed_gaussian_kernel,
     plot_kernel_analysis,
     plot_etc_kernel_analysis,
@@ -154,7 +155,7 @@ def analyze_lstm_kernels(
     model_path = Path(model_dir)
 
     if window_half_widths is None:
-        window_half_widths = [100, 500, 1000, 2000]
+        window_half_widths = DEFAULT_WINDOW_HALF_SIZES
 
     # Look for model_config.json in the directory or parent
     config_path = model_path / "model_config.json"
@@ -250,13 +251,14 @@ def analyze_lstm_kernels(
         )
         all_results.append(result)
 
-        # Generate individual model plots only for first model (unless skipped)
-        if i == 0 and not skip_individual_plots:
-            if not has_tqdm:
+        # Generate individual model plots for each model (unless skipped)
+        if not skip_individual_plots:
+            if not has_tqdm and i == 0:
                 print()  # Newline after progress
-            print("\nGenerating plots for first model...")
+            if i == 0:
+                print("\nGenerating individual plots for each model...")
 
-            keras_id = keras_file.name
+            keras_id = keras_file.stem  # Use stem to remove extension
 
             # Dashboard plot
             dashboard_path = (
@@ -281,9 +283,59 @@ def analyze_lstm_kernels(
     if not has_tqdm:
         print()  # Final newline
 
-    # Aggregate convergence data across all models
+    # Aggregate results across all models
     if len(all_results) > 1:
         print(f"\nAggregating results across {len(all_results)} models...")
+
+        # Aggregate receptive fields for each class
+        aggregated_receptive_fields = {}
+        for class_idx in range(config.num_classes):
+            # Collect all receptive fields for this class
+            all_mean_sensitivities = []
+            all_std_sensitivities = []
+
+            for result in all_results:
+                if class_idx in result.receptive_fields:
+                    rf = result.receptive_fields[class_idx]
+                    all_mean_sensitivities.append(rf.mean_sensitivity)
+                    all_std_sensitivities.append(rf.std_sensitivity)
+
+            if all_mean_sensitivities:
+                # Average the mean sensitivities across all models
+                avg_mean_sensitivity = np.mean(all_mean_sensitivities, axis=0)
+                avg_std_sensitivity = np.mean(all_std_sensitivities, axis=0)
+
+                # Use the receptive field from the first model as a template
+                rf_template = all_results[0].receptive_fields[class_idx]
+
+                # Create an aggregated receptive field
+                from pisces2.kernel_analysis import TemporalReceptiveField
+                aggregated_rf = TemporalReceptiveField(
+                    output_times=rf_template.output_times,
+                    class_idx=class_idx,
+                    window_half_width=rf_template.window_half_width,
+                    jacobians=np.array(all_mean_sensitivities),  # Stack all models
+                    mean_sensitivity=avg_mean_sensitivity,
+                    std_sensitivity=avg_std_sensitivity,
+                )
+                aggregated_receptive_fields[class_idx] = aggregated_rf
+
+        # Plot aggregated receptive fields
+        print("\nGenerating aggregated receptive field plots...")
+        for class_idx, rf in aggregated_receptive_fields.items():
+            # Aggregated heatmap
+            agg_heatmap_path = (
+                analysis_plot_dir
+                / f"aggregated_lstm_receptive_field_class_{class_idx}.png"
+            )
+            plot_receptive_field_heatmap(rf, agg_heatmap_path)
+
+            # Aggregated decay plot
+            agg_decay_path = (
+                analysis_plot_dir
+                / f"aggregated_lstm_kernel_decay_class_{class_idx}.png"
+            )
+            plot_temporal_kernel_decay(rf, agg_decay_path)
 
         # Average convergence data
         avg_convergence = {}
@@ -313,7 +365,7 @@ def analyze_lstm_kernels(
                     print(f"  W={W}: energy = {mean_e:.6f} ± {std_e:.6f}")
 
         # Plot aggregated convergence
-        convergence_path = analysis_plot_dir / "lstm_kernel_convergence_aggregated.png"
+        convergence_path = analysis_plot_dir / "aggregated_lstm_kernel_convergence.png"
         plot_kernel_convergence(
             avg_convergence, convergence_path, class_names=class_names
         )
@@ -419,11 +471,13 @@ if __name__ == "__main__":
         default="1024,97",
         help="Input shape for LSTM as 'T,D' (sequence_length,features). Default='1024,97'.",
     )
+    # Generate default string from constant
+    default_window_sizes_str = ",".join(map(str, DEFAULT_WINDOW_HALF_SIZES))
     parser.add_argument(
         "--lstm-window-sizes",
         type=str,
-        default="100,500,1000,2000",
-        help="Comma-separated window half-widths for LSTM receptive field analysis. Default='100,500,1000,2000'.",
+        default=default_window_sizes_str,
+        help=f"Comma-separated window half-widths for LSTM receptive field analysis. Default is --lstm-window-sizes='{default_window_sizes_str}'.",
     )
     parser.add_argument(
         "--lstm-n-samples",
