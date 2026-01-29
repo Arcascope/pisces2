@@ -722,9 +722,11 @@ class LSTMAnalyzer(KernelAnalyzer):
         class_idx: int,
     ) -> np.ndarray:
         """
-        Compute Jacobians for multiple output timesteps in one forward pass.
+        Compute Jacobians for multiple output timesteps using individual gradient calls.
 
-        Uses tf.jacobian for efficient batched computation on GPU.
+        Note: We use individual tape.gradient calls instead of tape.jacobian because
+        tape.jacobian has a bug with recurrent models where it only returns correct
+        gradients for the first timestep and zeros for all others.
 
         Args:
             x: Input tensor of shape (1, T, D)
@@ -737,25 +739,22 @@ class LSTMAnalyzer(KernelAnalyzer):
         import tensorflow as tf
 
         x_tf = tf.constant(x, dtype=tf.float32)
-
-        with tf.GradientTape(persistent=True) as tape:
-            tape.watch(x_tf)
-            logits = self.model(x_tf, training=False)
-            probs = tf.nn.softmax(logits, axis=-1)
-            # Select probabilities at all requested output times
-            # probs shape: (1, T_out, C), we want (n_times,)
-            selected_probs = tf.gather(probs[0, :, class_idx], output_times)
-
-        # Compute gradients for all output times at once
         jacobians = []
-        for i, t in enumerate(output_times):
-            grad = tape.gradient(selected_probs[i], x_tf)
+
+        # Compute gradient for each output timestep individually
+        for t in output_times:
+            with tf.GradientTape() as tape:
+                tape.watch(x_tf)
+                logits = self.model(x_tf, training=False)
+                probs = tf.nn.softmax(logits, axis=-1)
+                # Select the specific output probability
+                target_prob = probs[0, t, class_idx]
+
+            grad = tape.gradient(target_prob, x_tf)
             if grad is not None:
                 jacobians.append(grad.numpy()[0])
             else:
                 jacobians.append(np.zeros((x.shape[1], x.shape[2])))
-
-        del tape  # Release persistent tape
 
         return np.array(jacobians)  # (n_output_times, T_in, D)
 
@@ -859,7 +858,6 @@ class LSTMAnalyzer(KernelAnalyzer):
         window_half_width: int,
         n_output_samples: int = 10,
         output_times: Optional[np.ndarray] = None,
-        use_vectorized: bool = True,
     ) -> TemporalReceptiveField:
         """
         Compute the temporal receptive field by sampling multiple output timesteps.
@@ -870,7 +868,6 @@ class LSTMAnalyzer(KernelAnalyzer):
             window_half_width: Half-width W of temporal windows
             n_output_samples: Number of output timesteps to sample
             output_times: Optional specific output times to use (overrides n_output_samples)
-            use_vectorized: If True, use vectorized Jacobian computation (faster on GPU)
 
         Returns:
             TemporalReceptiveField with aggregated statistics
@@ -902,73 +899,36 @@ class LSTMAnalyzer(KernelAnalyzer):
         D = x.shape[2]
         downsample_rate = getattr(self.model, "time_downsample_rate", 1)
 
-        if use_vectorized:
-            # Compute full Jacobian in one pass (efficient on GPU)
-            if self.verbose:
-                print(f"    Computing vectorized Jacobian for class {class_idx}...")
-            full_jacobian = self._compute_full_jacobian_vectorized(x, class_idx)
-            # full_jacobian shape: (T_out, T_in, D)
+        # Compute Jacobians using individual gradient calls (more reliable than tape.jacobian)
+        if self.verbose:
+            print(f"    Computing Jacobians for class {class_idx}...")
+        full_jacobians = self._compute_jacobians_batch(x, output_times, class_idx)
+        # full_jacobians shape: (n_output_times, T_in, D)
 
-            # Extract windows around each output time
-            jacobians = []
-            for t_out in output_times:
-                # Map output time to input time
-                input_center = t_out * downsample_rate + downsample_rate // 2
+        jacobians = []
+        for i, t_out in enumerate(output_times):
+            input_center = t_out * downsample_rate + downsample_rate // 2
 
-                # Compute window bounds in input space
-                window_start = max(0, input_center - window_half_width)
-                window_end = min(T_in, input_center + window_half_width + 1)
+            window_start = max(0, input_center - window_half_width)
+            window_end = min(T_in, input_center + window_half_width + 1)
 
-                # Extract windowed Jacobian from full
-                windowed_jac = full_jacobian[t_out, window_start:window_end, :]
+            windowed_jac = full_jacobians[i, window_start:window_end, :]
 
-                # Align to center (pad if near edges)
-                aligned_jac = np.zeros((window_size, D))
-                actual_size = windowed_jac.shape[0]
+            aligned_jac = np.zeros((window_size, D))
+            actual_size = windowed_jac.shape[0]
 
-                rel_start = window_start - (input_center - window_half_width)
-                rel_end = rel_start + actual_size
+            rel_start = window_start - (input_center - window_half_width)
+            rel_end = rel_start + actual_size
 
-                src_start = max(0, -rel_start)
-                src_end = actual_size - max(0, rel_end - window_size)
-                dst_start = max(0, rel_start)
-                dst_end = min(window_size, rel_end)
+            src_start = max(0, -rel_start)
+            src_end = actual_size - max(0, rel_end - window_size)
+            dst_start = max(0, rel_start)
+            dst_end = min(window_size, rel_end)
 
-                if src_end > src_start and dst_end > dst_start:
-                    aligned_jac[dst_start:dst_end, :] = windowed_jac[src_start:src_end, :]
+            if src_end > src_start and dst_end > dst_start:
+                aligned_jac[dst_start:dst_end, :] = windowed_jac[src_start:src_end, :]
 
-                jacobians.append(aligned_jac)
-        else:
-            # Batched computation (one gradient per output time, but using persistent tape)
-            if self.verbose:
-                print(f"    Computing batched Jacobians for class {class_idx}...")
-            full_jacobians = self._compute_jacobians_batch(x, output_times, class_idx)
-            # full_jacobians shape: (n_output_times, T_in, D)
-
-            jacobians = []
-            for i, t_out in enumerate(output_times):
-                input_center = t_out * downsample_rate + downsample_rate // 2
-
-                window_start = max(0, input_center - window_half_width)
-                window_end = min(T_in, input_center + window_half_width + 1)
-
-                windowed_jac = full_jacobians[i, window_start:window_end, :]
-
-                aligned_jac = np.zeros((window_size, D))
-                actual_size = windowed_jac.shape[0]
-
-                rel_start = window_start - (input_center - window_half_width)
-                rel_end = rel_start + actual_size
-
-                src_start = max(0, -rel_start)
-                src_end = actual_size - max(0, rel_end - window_size)
-                dst_start = max(0, rel_start)
-                dst_end = min(window_size, rel_end)
-
-                if src_end > src_start and dst_end > dst_start:
-                    aligned_jac[dst_start:dst_end, :] = windowed_jac[src_start:src_end, :]
-
-                jacobians.append(aligned_jac)
+            jacobians.append(aligned_jac)
 
         jacobians = np.array(jacobians)  # (n_output_times, window_size, D)
 
@@ -1032,7 +992,7 @@ class LSTMAnalyzer(KernelAnalyzer):
         over the temporal dimension. This provides a feature-level sensitivity measure.
 
         Note: This is an approximation since LSTM sensitivity varies by timestep.
-        For detailed analysis, use compute_receptive_field() instead.
+        For detailed analysis,  compute_receptive_field() instead.
 
         Args:
             p: Operating probability (used for weighting, similar to LogReg)
@@ -1151,8 +1111,7 @@ class LSTMAnalyzer(KernelAnalyzer):
             if self.verbose:
                 print(f"  Analyzing class {c}/{num_classes-1}...")
             rf = self.compute_receptive_field(
-                x, c, max_window, n_output_samples=n_output_samples,
-                use_vectorized=True  # Use fast vectorized computation
+                x, c, max_window, n_output_samples=n_output_samples
             )
             receptive_fields[c] = rf
 
