@@ -287,6 +287,61 @@ class TestEasyToClassifyWakeSerialization(unittest.TestCase):
             loaded = load_model(filepath)
             self.assertIsInstance(loaded, EasyToClassifyWakeClassifier)
 
+    def test_compiled_model_save_load(self):
+        """Test saving and loading a compiled LocalGlobalLSTM with custom metrics."""
+        config = LocalGlobalLSTMConfig(num_classes=2, x_length=128, y_length=64)
+        model = LocalGlobalLSTM(config=config)
+
+        # Create dummy training data
+        x = np.random.randn(4, 128, 1).astype(np.float32)
+        y = np.random.randint(0, 2, (4, 64)).astype(np.int32)
+
+        # Train model (which builds and compiles it)
+        model.train_with_callbacks(
+            train_x=x,
+            train_y=y,
+            val_x=None,
+            val_y=None,
+            initial_lr=0.001,
+            weight_decay=0.0,
+            epochs=1,
+            batch_size=2,
+            callbacks=[],
+        )
+
+        original_output = model.infer(x)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            filepath = Path(tmpdir) / "model.pisces"
+            model.savez(filepath)
+
+            # This should NOT fail (the original bug was deserialization failure)
+            loaded = LocalGlobalLSTM.loadz(filepath)
+            loaded_output = loaded.infer(x)
+
+            # Outputs should match
+            np.testing.assert_allclose(
+                original_output.numpy(), loaded_output.numpy(), rtol=1e-5
+            )
+
+    def test_model_summary_works(self):
+        """Test that model.model.summary() works with shape information."""
+        config = LocalGlobalLSTMConfig(num_classes=2, x_length=128, y_length=64)
+        model = LocalGlobalLSTM(config=config)
+
+        # Build model with input shape
+        input_shape = (128, 1)
+        model.model = model._build_model(input_shape)
+
+        # Capture summary output
+        summary_output = io.StringIO()
+        model.model.summary(print_fn=lambda x: summary_output.write(x + "\n"))
+        summary_str = summary_output.getvalue()
+
+        # Verify summary contains layer information
+        self.assertIn("LocalGlobalLSTM", summary_str)
+        self.assertIn("input", summary_str.lower())
+
 
 class TestRandomForestSerialization(unittest.TestCase):
     def test_save_load_untrained(self):
