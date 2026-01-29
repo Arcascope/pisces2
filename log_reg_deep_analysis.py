@@ -157,19 +157,6 @@ def analyze_lstm_kernels(
     if window_half_widths is None:
         window_half_widths = DEFAULT_WINDOW_HALF_SIZES
 
-    # Look for model_config.json in the directory or parent
-    config_path = model_path / "model_config.json"
-    has_config = config_path.exists()
-    if not has_config:
-        config_path = model_path.parent / "model_config.json"
-    has_config = config_path.exists()
-
-    if has_config:
-        print(f"Loading model config from: {config_path}")
-        with open(config_path) as f:
-            cfg_json = json.load(f)
-        config = LocalGlobalLSTMConfig(**cfg_json)
-
     # Find all .keras files, or .zip files which are saved Pisces2 models
     glob_pattern = "*.pisces"
     pisces_files = sorted(model_path.glob(glob_pattern))
@@ -182,10 +169,9 @@ def analyze_lstm_kernels(
     if not pisces_files:
         raise FileNotFoundError(f"No {glob_pattern} files found in {model_path}")
 
-    # we need to get a config for code below. This is saved in the .zip files if we're in that mode.
-    if not has_config:
-        model = LocalGlobalLSTM.loadz(pisces_files[0])
-        config = model.config
+    # we need to get a config for code below.
+    model = LocalGlobalLSTM.loadz(pisces_files[0])
+    config = model.config
 
     total_models = len(pisces_files)
     if max_models is not None:
@@ -231,12 +217,7 @@ def analyze_lstm_kernels(
 
         # Create fresh model and load weights
         model: LocalGlobalLSTM
-        if has_config:
-            model = LocalGlobalLSTM(config)
-            model.model = model._build_model(input_shape=(T, D))
-            model.model.load_weights(str(keras_file))
-        else:
-            model = LocalGlobalLSTM.loadz(keras_file)
+        model = LocalGlobalLSTM.loadz(keras_file)
 
         # Create analyzer with verbose=False for cleaner output
         analyzer = LSTMAnalyzer(model=model, verbose=False)
@@ -415,21 +396,21 @@ if __name__ == "__main__":
         "-d",
         type=str,
         required=False,
-        help="Path to LogReg results directory containing .keras files",
+        help="Path to LogReg results directory containing .pisces files",
     )
     parser.add_argument(
         "--etc-dir",
         "-e",
         type=str,
         required=False,
-        help="Path to EasyToClassify results directory containing .keras files",
+        help="Path to EasyToClassify results directory containing .pisces files",
     )
     parser.add_argument(
         "--lstm-dir",
         "-l",
         type=str,
         required=False,
-        help="Path to LSTM results directory containing .keras files and model_config.json",
+        help="Path to LSTM results directory containing .pisces files",
     )
     parser.add_argument(
         "--n-clusters",

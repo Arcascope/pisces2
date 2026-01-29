@@ -10,9 +10,8 @@ from typing import Optional, Union, List, Dict
 
 import matplotlib.pyplot as plt
 from pisces2.models.weaver_lstm import LocalGlobalLSTM
+from pisces2.models import load_model
 from scipy import stats
-
-from pisces2.utils import extract_archive
 
 
 # =============================================================================
@@ -198,19 +197,30 @@ class LogRegAnalyzer(KernelAnalyzer):
             None  # w (difference between classes if binary)
         )
 
-    def load_weights_from_cv_model(self, filepath: str | Path) -> bool:
+    def load_weights_from_pisces(self, filepath: str | Path) -> bool:
         """
-        Extract weights from Pisces2 CVModel save file, which contain the .keras weights and model config.
+        Extract weights from Pisces2 .pisces save file using the load_model registry.
         """
-
         filepath = Path(filepath)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-            extract_archive(filepath, tmpdir)
 
-            # keras weights are saved in subdir of persistence zip
-            keras_path = tmpdir / "weights" / "model.keras"
-            return self.load_weights(keras_path)
+        # Load the full model using the registry
+        model = load_model(filepath)
+
+        # Extract weights from the Keras model's final layer
+        if hasattr(model, 'model') and model.model is not None:
+            keras_model = model.model
+
+            # Find the final conv layer and extract its weights
+            for layer in keras_model.layers:
+                if hasattr(layer, 'get_weights'):
+                    weights = layer.get_weights()
+                    if len(weights) >= 2 and 'conv' in layer.name.lower():
+                        # Found a conv layer with kernel and bias
+                        self.weights = KernelWeights(kernel=weights[0], bias=weights[1])
+                        self._compute_effective_kernel()
+                        return True
+
+        return False
 
     def load_weights(self, model_path: Union[str, Path]) -> bool:
         """
@@ -365,10 +375,10 @@ class LogRegAnalyzer(KernelAnalyzer):
         cls, model_dir: Path, n_clusters: int = 1
     ) -> KernelAnalysisResult:
         """
-        Load and analyze all .keras models in a directory.
+        Load and analyze all .pisces models in a directory.
 
         Args:
-            model_dir: Path to directory containing .keras model files
+            model_dir: Path to directory containing .pisces model files
             n_clusters: Number of clusters for K-means clustering (1 = no clustering)
 
         Returns:
@@ -378,9 +388,9 @@ class LogRegAnalyzer(KernelAnalyzer):
         if not model_path.exists():
             raise FileNotFoundError(f"Directory {model_dir} does not exist.")
 
-        model_files = sorted(model_path.glob("*.keras"))
+        model_files = sorted(model_path.glob("*.pisces"))
         if not model_files:
-            raise FileNotFoundError(f"No .keras files found in {model_dir}")
+            raise FileNotFoundError(f"No .pisces files found in {model_dir}")
 
         print(f"Found {len(model_files)} model files in {model_dir}")
 
@@ -391,7 +401,7 @@ class LogRegAnalyzer(KernelAnalyzer):
 
         for mf in model_files:
             analyzer = cls()
-            if not analyzer.load_weights(mf):
+            if not analyzer.load_weights_from_pisces(mf):
                 continue
 
             k = analyzer.weights.kernel
@@ -506,6 +516,47 @@ class ETCAnalyzer(KernelAnalyzer):
         self.kernel_width = kernel_width
         self.params: Optional[ETCKernelParams] = None
 
+    def load_weights_from_pisces(self, filepath: str | Path) -> bool:
+        """
+        Extract weights from Pisces2 .pisces save file using the load_model registry.
+        """
+        filepath = Path(filepath)
+
+        # Load the full model using the registry
+        model = load_model(filepath)
+
+        # Extract trainable Gaussian smoother parameters from the Keras model
+        if hasattr(model, 'model') and model.model is not None:
+            keras_model = model.model
+
+            # Find the TrainableGaussianSmoother layer
+            for layer in keras_model.layers:
+                if 'gaussian' in layer.name.lower() and 'smoother' in layer.name.lower():
+                    weights = layer.get_weights()
+                    if len(weights) >= 2:
+                        log_sigma = float(weights[0])
+                        log_A = float(weights[1])
+
+                        # Compute the kernel from the learned parameters
+                        sigma_0 = self.kernel_width / 6.0
+                        t = np.linspace(-3 * sigma_0, 3 * sigma_0, self.kernel_width).astype(np.float32)
+
+                        sigma = float(np.exp(log_sigma))
+                        A = float(np.exp(log_A))
+                        kernel = A * np.exp(-0.5 * (t / sigma) ** 2)
+
+                        self.params = ETCKernelParams(
+                            kernel=kernel,
+                            log_sigma=log_sigma,
+                            log_A=log_A,
+                            sigma=sigma,
+                            A=A,
+                            t=t,
+                        )
+                        return True
+
+        return False
+
     def load_weights(self, path: Union[str, Path]) -> bool:
         """
         Extract ETC kernel parameters from .keras file.
@@ -603,7 +654,7 @@ class ETCAnalyzer(KernelAnalyzer):
         Load ETC params from all models in directory.
 
         Args:
-            model_dir: Path to directory containing .keras model files
+            model_dir: Path to directory containing .pisces model files
             kernel_width: Width of the Gaussian kernel
 
         Returns:
@@ -613,16 +664,16 @@ class ETCAnalyzer(KernelAnalyzer):
         if not model_path.exists():
             raise FileNotFoundError(f"Directory {model_dir} does not exist.")
 
-        model_files = sorted(model_path.glob("*.keras"))
+        model_files = sorted(model_path.glob("*.pisces"))
         if not model_files:
-            raise FileNotFoundError(f"No .keras files found in {model_dir}")
+            raise FileNotFoundError(f"No .pisces files found in {model_dir}")
 
         print(f"Found {len(model_files)} model files in {model_dir}")
 
         params_list = []
         for mf in model_files:
             analyzer = cls(kernel_width=kernel_width)
-            if analyzer.load_weights(mf):
+            if analyzer.load_weights_from_pisces(mf):
                 params_list.append(analyzer.params)
                 print(
                     f"  {mf.name}: sigma={analyzer.params.sigma:.4f}, A={analyzer.params.A:.6f}"
