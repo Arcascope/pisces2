@@ -2004,7 +2004,7 @@ def plot_receptive_field_heatmap(
     ax1.set_yticklabels([f"{freqs[i % len(freqs)]:.3f}" for i in ytick_indices])
     ax1.set_title("Mean Jacobian ∂p/∂x")
     ax1.set_xlabel("Relative time (s - t')")
-    ax1.set_ylabel("Feature dimension")
+    ax1.set_ylabel("Frequency (Hz)")
     plt.colorbar(im1, ax=ax1, label="Sensitivity")
 
     # 2. Absolute value heatmap
@@ -2017,7 +2017,7 @@ def plot_receptive_field_heatmap(
     )
     ax2.set_title("|Mean Jacobian|")
     ax2.set_xlabel("Relative time (s - t')")
-    ax2.set_ylabel("Feature dimension")
+    ax2.set_ylabel("Frequency (Hz)")
     ax2.set_yticks(y_positions)
     ax2.set_yticklabels([f"{freqs[i % len(freqs)]:.3f}" for i in ytick_indices])
     plt.colorbar(im2, ax=ax2, label="|Sensitivity|")
@@ -2170,7 +2170,7 @@ def plot_lstm_kernel_analysis(
         ax2.set_yticklabels([f"{freqs[i % len(freqs)]:.3f}" for i in ytick_indices])
         ax2.set_title(f"{class_label}: |Jacobian| Heatmap")
         ax2.set_xlabel("Relative time")
-        ax2.set_ylabel("Feature")
+        ax2.set_ylabel("Frequency (Hz)")
 
         # Row 3: Forward vs Backward
         ax3 = fig.add_subplot(gs[2, col])
