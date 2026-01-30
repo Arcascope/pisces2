@@ -1946,6 +1946,8 @@ def plot_receptive_field_heatmap(
     receptive_field: TemporalReceptiveField,
     output_path: Path,
     max_features: int = 250,
+    nfft: int = 1024,
+    fs: float = 1/32.0
 ) -> None:
     """
     Plot 2D heatmap of temporal Jacobian (input time vs feature dimension).
@@ -1958,6 +1960,9 @@ def plot_receptive_field_heatmap(
     W = receptive_field.window_half_width
     mean_jac = receptive_field.mean_sensitivity  # (window_size, D)
     D = mean_jac.shape[1]
+
+    # for now just spike in making frequencies
+    freqs = np.fft.fftfreq(nfft, fs)
 
     # Subsample features if too many
     if D > max_features:
@@ -1979,14 +1984,24 @@ def plot_receptive_field_heatmap(
     # 1. Full heatmap
     ax1 = axes[0]
     vmax = np.max(np.abs(mean_jac_plot))
+    # Label y-axis with frequency bins
+
+    n_yticks = min(10, mean_jac_plot.shape[1])
+    ytick_indices = np.linspace(0, mean_jac_plot.shape[1] - 1, n_yticks, dtype=int)
+    # map indices to axis coordinate space used by imshow (extent y from shape to 0)
+    y_positions = np.linspace(0, mean_jac_plot.shape[1], n_yticks)
     im1 = ax1.imshow(
         mean_jac_plot.T,
         cmap="RdBu_r",
         aspect="auto",
+        origin="lower",
         vmin=-vmax,
         vmax=vmax,
         extent=[relative_time[0], relative_time[-1], mean_jac_plot.shape[1], 0],
     )
+
+    ax1.set_yticks(y_positions)
+    ax1.set_yticklabels([f"{freqs[i % len(freqs)]:.3f}" for i in ytick_indices])
     ax1.set_title("Mean Jacobian ∂p/∂x")
     ax1.set_xlabel("Relative time (s - t')")
     ax1.set_ylabel("Feature dimension")
@@ -2003,6 +2018,8 @@ def plot_receptive_field_heatmap(
     ax2.set_title("|Mean Jacobian|")
     ax2.set_xlabel("Relative time (s - t')")
     ax2.set_ylabel("Feature dimension")
+    ax2.set_yticks(y_positions)
+    ax2.set_yticklabels([f"{freqs[i % len(freqs)]:.3f}" for i in ytick_indices])
     plt.colorbar(im2, ax=ax2, label="|Sensitivity|")
 
     plt.tight_layout(rect=[0, 0, 1, 0.96])
@@ -2135,17 +2152,22 @@ def plot_lstm_kernel_analysis(
         # Row 2: Heatmap
         ax2 = fig.add_subplot(gs[1, col])
         mean_jac = rf.mean_sensitivity
-        # # Subsample if needed
-        # if mean_jac.shape[1] > 50:
-        #     indices = np.linspace(0, mean_jac.shape[1] - 1, 50, dtype=int)
-        #     mean_jac = mean_jac[:, indices]
         vmax = np.max(np.abs(mean_jac))
+        # for now just spike in making frequencies
+        freqs = np.fft.fftfreq(1024, 1/32)
+        n_yticks = min(10, mean_jac.shape[1])
+        ytick_indices = np.linspace(0, mean_jac.shape[1] - 1, n_yticks, dtype=int)
+        # map indices to axis coordinate space used by imshow (extent y from shape to 0)
+        y_positions = np.linspace(0, mean_jac.shape[1], n_yticks)
+
         ax2.imshow(
             np.abs(mean_jac).T,
             cmap="viridis",
             aspect="auto",
             extent=[relative_time[0], relative_time[-1], mean_jac.shape[1], 0],
         )
+        ax2.set_yticks(y_positions)
+        ax2.set_yticklabels([f"{freqs[i % len(freqs)]:.3f}" for i in ytick_indices])
         ax2.set_title(f"{class_label}: |Jacobian| Heatmap")
         ax2.set_xlabel("Relative time")
         ax2.set_ylabel("Feature")

@@ -554,12 +554,14 @@ if __name__ == "__main__":
     default_window_sizes_str = ",".join(map(str, DEFAULT_WINDOW_HALF_SIZES))
     parser.add_argument(
         "--lstm-window-sizes",
+        "-win",
         type=str,
         default=default_window_sizes_str,
         help=f"Comma-separated window half-widths for LSTM receptive field analysis. Default is --lstm-window-sizes='{default_window_sizes_str}'.",
     )
     parser.add_argument(
         "--lstm-n-samples",
+        "-nt",
         type=int,
         default=10,
         help="Number of output timesteps to sample for LSTM analysis. Default=10.",
