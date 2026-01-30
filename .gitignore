@@ -22,5 +22,7 @@ inference/psg_files/*
 combined_experiments/*
 *results/*
 build/*
-kernel-analysis/taylor_first_term.*
 !kernel-analysis/taylor_first_term.tex
+kernel-analysis/taylor_first_term.*
+!kernel-analysis/lstm_receptor_field.tex
+kernel-analysis/lstm_receptor_field.*
