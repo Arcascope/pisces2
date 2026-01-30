@@ -168,11 +168,6 @@ class KernelAnalyzer(abc.ABC):
     """Abstract base class for kernel analysis of classifier models."""
 
     @abc.abstractmethod
-    def load_weights(self, path: Union[str, Path]) -> bool:
-        """Load weights from a model file."""
-        pass
-
-    @abc.abstractmethod
     def compute_gradient(self, p: Union[float, np.ndarray]) -> np.ndarray:
         """Compute the gradient (first-order term) at probability p."""
         pass
@@ -207,75 +202,20 @@ class LogRegAnalyzer(KernelAnalyzer):
         model = load_model(filepath)
 
         # Extract weights from the Keras model's final layer
-        if hasattr(model, 'model') and model.model is not None:
+        if hasattr(model, "model") and model.model is not None:
             keras_model = model.model
 
             # Find the final conv layer and extract its weights
             for layer in keras_model.layers:
-                if hasattr(layer, 'get_weights'):
+                if hasattr(layer, "get_weights"):
                     weights = layer.get_weights()
-                    if len(weights) >= 2 and 'conv' in layer.name.lower():
+                    if len(weights) >= 2 and "conv" in layer.name.lower():
                         # Found a conv layer with kernel and bias
                         self.weights = KernelWeights(kernel=weights[0], bias=weights[1])
                         self._compute_effective_kernel()
                         return True
 
         return False
-
-    def load_weights(self, model_path: Union[str, Path]) -> bool:
-        """
-        Extract weights directly from .keras file (which is a zip archive) without loading the full model.
-        Returns True if successful.
-        """
-        path = Path(model_path)
-        if not path.exists():
-            return False
-
-        weights_dict = {}
-        try:
-            with zipfile.ZipFile(path, "r") as z:
-                # Try to find the weights file.
-                try:
-                    weights_data = z.read("model.weights.h5")
-                except KeyError:
-                    # Fallback for different save formats if necessary
-                    return False
-
-                # Write to temp file and read with h5py
-                # We use a temp file because h5py requires a filename (doesn't read from bytes directly)
-                with tempfile.NamedTemporaryFile(suffix=".h5", delete=False) as tmp:
-                    tmp.write(weights_data)
-                    tmp_path = tmp.name
-
-                try:
-                    with h5py.File(tmp_path, "r") as f:
-                        # Access logic tailored for the project's specific Conv/LogReg structure
-                        # usually "final_block/conv/vars/0" for kernel and "final_block/conv/vars/1" for bias
-                        try:
-                            kernel = f["final_block/conv/vars/0"][()]
-                            bias = f["final_block/conv/vars/1"][()]
-                            weights_dict["kernel"] = kernel
-                            weights_dict["bias"] = bias
-                        except KeyError:
-                            # Try generic top-level search if specific path fails?
-                            # For now, return False to indicate specific structure missing
-                            pass
-                finally:
-                    if os.path.exists(tmp_path):
-                        Path(tmp_path).unlink()
-
-            if "kernel" in weights_dict:
-                self.weights = KernelWeights(
-                    kernel=weights_dict["kernel"], bias=weights_dict["bias"]
-                )
-                self._compute_effective_kernel()
-                return True
-
-            return False
-
-        except Exception as e:
-            print(f"Error reading {path}: {e}")
-            return False
 
     def _compute_effective_kernel(self):
         """
@@ -441,9 +381,7 @@ class LogRegAnalyzer(KernelAnalyzer):
             raise ValueError("No kernels extracted from models.")
 
         kernels_ch0 = np.array(kernels_ch0)
-        kernels_ch1 = (
-            np.array(kernels_ch1) if kernels_ch1 else None
-        )
+        kernels_ch1 = np.array(kernels_ch1) if kernels_ch1 else None
         biases_ch0 = np.array(biases_ch0)
         biases_ch1 = np.array(biases_ch1) if biases_ch1 else None
 
@@ -526,12 +464,15 @@ class ETCAnalyzer(KernelAnalyzer):
         model = load_model(filepath)
 
         # Extract trainable Gaussian smoother parameters from the Keras model
-        if hasattr(model, 'model') and model.model is not None:
+        if hasattr(model, "model") and model.model is not None:
             keras_model = model.model
 
             # Find the TrainableGaussianSmoother layer
             for layer in keras_model.layers:
-                if 'gaussian' in layer.name.lower() and 'smoother' in layer.name.lower():
+                if (
+                    "gaussian" in layer.name.lower()
+                    and "smoother" in layer.name.lower()
+                ):
                     weights = layer.get_weights()
                     if len(weights) >= 2:
                         log_sigma = float(weights[0])
@@ -539,7 +480,9 @@ class ETCAnalyzer(KernelAnalyzer):
 
                         # Compute the kernel from the learned parameters
                         sigma_0 = self.kernel_width / 6.0
-                        t = np.linspace(-3 * sigma_0, 3 * sigma_0, self.kernel_width).astype(np.float32)
+                        t = np.linspace(
+                            -3 * sigma_0, 3 * sigma_0, self.kernel_width
+                        ).astype(np.float32)
 
                         sigma = float(np.exp(log_sigma))
                         A = float(np.exp(log_A))
@@ -556,66 +499,6 @@ class ETCAnalyzer(KernelAnalyzer):
                         return True
 
         return False
-
-    def load_weights(self, path: Union[str, Path]) -> bool:
-        """
-        Extract ETC kernel parameters from .keras file.
-
-        The TrainableGaussianSmoother stores log_sigma and log_A, and the kernel is:
-            A * exp(-0.5 * t^2 / sigma^2)
-        where t is a fixed grid based on the initial sigma_0 = kernel_width / 6.
-        """
-        model_path = Path(path)
-        try:
-            with zipfile.ZipFile(model_path, "r") as z:
-                try:
-                    weights_data = z.read("model.weights.h5")
-                except KeyError:
-                    return False
-
-                with tempfile.NamedTemporaryFile(suffix=".h5", delete=False) as tmp:
-                    tmp.write(weights_data)
-                    tmp_path = tmp.name
-
-                try:
-                    with h5py.File(tmp_path, "r") as f:
-                        try:
-                            log_sigma = f["layers/trainable_gaussian_smoother/vars/0"][
-                                ()
-                            ]
-                            log_A = f["layers/trainable_gaussian_smoother/vars/1"][()]
-                        except KeyError:
-                            print(
-                                f"Could not find trainable_gaussian_smoother keys in {model_path.name}"
-                            )
-                            return False
-                finally:
-                    if os.path.exists(tmp_path):
-                        Path(tmp_path).unlink()
-
-            # Compute the kernel from the learned parameters
-            sigma_0 = self.kernel_width / 6.0
-            t = np.linspace(-3 * sigma_0, 3 * sigma_0, self.kernel_width).astype(
-                np.float32
-            )
-
-            sigma = float(np.exp(log_sigma))
-            A = float(np.exp(log_A))
-            kernel = A * np.exp(-0.5 * (t / sigma) ** 2)
-
-            self.params = ETCKernelParams(
-                kernel=kernel,
-                log_sigma=float(log_sigma),
-                log_A=float(log_A),
-                sigma=sigma,
-                A=A,
-                t=t,
-            )
-            return True
-
-        except Exception as e:
-            print(f"Error reading ETC weights from {model_path}: {e}")
-            return False
 
     def compute_gradient(self, p: Union[float, np.ndarray]) -> np.ndarray:
         """
@@ -705,53 +588,9 @@ class LSTMAnalyzer(KernelAnalyzer):
                    load_weights() before analysis.
             verbose: Whether to show progress bars and status messages.
         """
-        self.model: 'LocalGlobalLSTM' = model
+        self.model: "LocalGlobalLSTM" = model
         self._model_path: Optional[Path] = None
         self.verbose = verbose
-
-    def load_weights(self, path: Union[str, Path]) -> bool:
-        pass
-
-    def _compute_jacobian_tf(
-        self,
-        x: np.ndarray,
-        output_time: int,
-        class_idx: int,
-    ) -> np.ndarray:
-        """
-        Compute the Jacobian ∂p_{t',c}/∂x using TensorFlow GradientTape.
-
-        Args:
-            x: Input tensor of shape (1, T, D)
-            output_time: Output timestep t' to compute gradient for
-            class_idx: Class index c
-
-        Returns:
-            Jacobian of shape (T_in, D) where T_in is input sequence length
-        """
-        import tensorflow as tf
-
-        x_tf = tf.constant(x, dtype=tf.float32)
-
-        with tf.GradientTape() as tape:
-            tape.watch(x_tf)
-            logits = self.model(x_tf, training=False)
-            # Apply softmax to get probabilities
-            probs = tf.nn.softmax(logits, axis=-1)
-            # Select the specific output: p_{t', c}
-            p_tc = probs[0, output_time, class_idx]
-
-        # Compute gradient: ∂p_{t',c}/∂x
-        jacobian = tape.gradient(p_tc, x_tf)
-
-        if jacobian is None:
-            raise RuntimeError(
-                f"Gradient computation failed for output_time={output_time}, "
-                f"class_idx={class_idx}. This may indicate the output is not "
-                "connected to the input."
-            )
-
-        return jacobian.numpy()[0]  # Remove batch dimension: (T, D)
 
     def _compute_jacobians_batch(
         self,
@@ -795,45 +634,6 @@ class LSTMAnalyzer(KernelAnalyzer):
                 jacobians.append(np.zeros((x.shape[1], x.shape[2])))
 
         return np.array(jacobians)  # (n_output_times, T_in, D)
-
-    def _compute_full_jacobian_vectorized(
-        self,
-        x: np.ndarray,
-        class_idx: int,
-    ) -> np.ndarray:
-        """
-        Compute full Jacobian for all output timesteps using vectorized tf.jacobian.
-
-        This is more efficient than computing individual gradients when you need
-        the full temporal Jacobian matrix.
-
-        Args:
-            x: Input tensor of shape (1, T, D)
-            class_idx: Class index c
-
-        Returns:
-            Full Jacobian of shape (T_out, T_in, D)
-        """
-        import tensorflow as tf
-
-        x_tf = tf.Variable(x, dtype=tf.float32)
-
-        with tf.GradientTape() as tape:
-            logits = self.model(x_tf, training=False)
-            probs = tf.nn.softmax(logits, axis=-1)
-            # Select class probabilities: (1, T_out)
-            class_probs = probs[0, :, class_idx]
-
-        # Compute Jacobian: ∂p[:, c]/∂x -> (T_out, 1, T_in, D)
-        jacobian = tape.jacobian(class_probs, x_tf)
-
-        if jacobian is None:
-            raise RuntimeError(
-                f"Jacobian computation failed for class_idx={class_idx}."
-            )
-
-        # Remove batch dimension: (T_out, T_in, D)
-        return jacobian.numpy()[:, 0, :, :]
 
     def compute_jacobian_at_timestep(
         self,
@@ -1112,7 +912,8 @@ class LSTMAnalyzer(KernelAnalyzer):
         Perform full LSTM kernel analysis.
 
         Args:
-            x: Input array of shape (T, D) or (1, T, D)
+            x: Input array of shape (T, D), (1, T, D), or (N, T, D)
+               If N > 1, results are aggregated across all N samples
             window_half_widths: Window sizes for receptive field analysis
                                Default: [100, 500, 1000, 2000]
             n_output_samples: Number of output timesteps to sample
@@ -1121,6 +922,7 @@ class LSTMAnalyzer(KernelAnalyzer):
 
         Returns:
             LSTMKernelAnalysisResult with receptive fields and convergence data
+            If N > 1, receptive fields contain aggregated statistics across all samples
         """
         if self.model is None:
             raise ValueError("Model not loaded. Call load_weights() first.")
@@ -1131,9 +933,61 @@ class LSTMAnalyzer(KernelAnalyzer):
         if x.ndim == 2:
             x = x[np.newaxis, ...]
 
+        n_samples = x.shape[0]
+
+        # Check if we need to aggregate across multiple samples
+        if n_samples > 1:
+            if self.verbose:
+                print(f"  Analyzing {n_samples} samples...")
+
+            # Analyze each sample individually
+            sample_results = []
+            for i in range(n_samples):
+                if self.verbose:
+                    print(f"    Sample {i+1}/{n_samples}...")
+                sample_x = x[i:i+1]  # Keep batch dimension
+                sample_result = self._analyze_single(
+                    sample_x,
+                    window_half_widths,
+                    n_output_samples,
+                    class_indices,
+                    compute_convergence,
+                )
+                sample_results.append(sample_result)
+
+            # Aggregate results across all samples
+            if self.verbose:
+                print(f"  Aggregating results across {n_samples} samples...")
+            return self._aggregate_results(sample_results, window_half_widths, x)
+
+        else:
+            # Single sample, process normally
+            return self._analyze_single(
+                x, window_half_widths, n_output_samples, class_indices, compute_convergence
+            )
+
+    def _analyze_single(
+        self,
+        x: np.ndarray,
+        window_half_widths: List[int],
+        n_output_samples: int,
+        class_indices: Optional[List[int]],
+        compute_convergence: bool,
+    ) -> LSTMKernelAnalysisResult:
+        """
+        Analyze a single input sample (internal method).
+
+        Args:
+            x: Input array of shape (1, T, D)
+            window_half_widths: Window sizes for receptive field analysis
+            n_output_samples: Number of output timesteps to sample
+            class_indices: Which classes to analyze
+            compute_convergence: Whether to compute convergence data
+
+        Returns:
+            LSTMKernelAnalysisResult for the single sample
+        """
         # Get model output for reference
-        if self.verbose:
-            print("  Computing reference output...")
         reference_output = self.model(x, training=False).numpy()[0]
         num_classes = reference_output.shape[-1]
 
@@ -1146,8 +1000,6 @@ class LSTMAnalyzer(KernelAnalyzer):
         max_window = max(window_half_widths)
 
         for c in class_indices:
-            if self.verbose:
-                print(f"  Analyzing class {c}/{num_classes-1}...")
             rf = self.compute_receptive_field(
                 x, c, max_window, n_output_samples=n_output_samples
             )
@@ -1156,8 +1008,6 @@ class LSTMAnalyzer(KernelAnalyzer):
         # Analyze convergence - extract from the full Jacobian we already computed
         convergence_data = {}
         if compute_convergence:
-            if self.verbose:
-                print("  Computing convergence data...")
             for c in class_indices:
                 rf = receptive_fields[c]
                 conv = {}
@@ -1169,10 +1019,10 @@ class LSTMAnalyzer(KernelAnalyzer):
                     end = center + W + 1
                     if start >= 0 and end <= rf.jacobians.shape[1]:
                         sub_jac = rf.mean_sensitivity[start:end, :]
-                        conv[W] = float(np.linalg.norm(sub_jac, 'fro'))
+                        conv[W] = float(np.linalg.norm(sub_jac, "fro"))
                     else:
                         # Window larger than what we have - use full
-                        conv[W] = float(np.linalg.norm(rf.mean_sensitivity, 'fro'))
+                        conv[W] = float(np.linalg.norm(rf.mean_sensitivity, "fro"))
                 convergence_data[c] = conv
 
         return LSTMKernelAnalysisResult(
@@ -1181,6 +1031,91 @@ class LSTMAnalyzer(KernelAnalyzer):
             reference_input=x[0],  # Remove batch dim
             reference_output=reference_output,
             convergence_data=convergence_data if compute_convergence else None,
+        )
+
+    def _aggregate_results(
+        self,
+        sample_results: List[LSTMKernelAnalysisResult],
+        window_half_widths: List[int],
+        x_all: np.ndarray,
+    ) -> LSTMKernelAnalysisResult:
+        """
+        Aggregate results from multiple samples (internal method).
+
+        Args:
+            sample_results: List of results from individual samples
+            window_half_widths: Window sizes used
+            x_all: Full batch of input samples (N, T, D)
+
+        Returns:
+            Aggregated LSTMKernelAnalysisResult
+        """
+        n_samples = len(sample_results)
+
+        # Get number of classes from first result
+        num_classes = len(sample_results[0].receptive_fields)
+
+        # Aggregate receptive fields for each class
+        aggregated_receptive_fields = {}
+        for class_idx in range(num_classes):
+            # Collect all receptive fields for this class across samples
+            all_mean_sensitivities = []
+            all_jacobians = []
+
+            for sample_result in sample_results:
+                if class_idx in sample_result.receptive_fields:
+                    rf = sample_result.receptive_fields[class_idx]
+                    all_mean_sensitivities.append(rf.mean_sensitivity)
+                    # Collect individual jacobians for aggregation
+                    all_jacobians.append(rf.jacobians)
+
+            if all_mean_sensitivities:
+                # Average the mean sensitivities across all samples
+                avg_mean_sensitivity = np.mean(all_mean_sensitivities, axis=0)
+                # Compute std across samples (variability between samples)
+                std_across_samples = np.std(all_mean_sensitivities, axis=0)
+
+                # Use the receptive field from the first sample as a template
+                rf_template = sample_results[0].receptive_fields[class_idx]
+
+                # Stack all jacobians from all samples
+                stacked_jacobians = np.concatenate(all_jacobians, axis=0)
+
+                # Create an aggregated receptive field
+                aggregated_rf = TemporalReceptiveField(
+                    output_times=rf_template.output_times,
+                    class_idx=class_idx,
+                    window_half_width=rf_template.window_half_width,
+                    jacobians=stacked_jacobians,
+                    mean_sensitivity=avg_mean_sensitivity,
+                    std_sensitivity=std_across_samples,
+                )
+                aggregated_receptive_fields[class_idx] = aggregated_rf
+
+        # Aggregate convergence data
+        aggregated_convergence = {}
+        if sample_results[0].convergence_data:
+            for class_idx in range(num_classes):
+                aggregated_convergence[class_idx] = {}
+                for W in window_half_widths:
+                    energies = []
+                    for sample_result in sample_results:
+                        if sample_result.convergence_data and class_idx in sample_result.convergence_data:
+                            conv = sample_result.convergence_data[class_idx]
+                            if W in conv:
+                                energies.append(conv[W])
+                    if energies:
+                        aggregated_convergence[class_idx][W] = float(np.mean(energies))
+
+        # Use the reference output from the first sample
+        reference_output = sample_results[0].reference_output
+
+        return LSTMKernelAnalysisResult(
+            model_path=self._model_path,
+            receptive_fields=aggregated_receptive_fields,
+            reference_input=x_all,  # Keep all samples
+            reference_output=reference_output,
+            convergence_data=aggregated_convergence if aggregated_convergence else None,
         )
 
 
@@ -1212,15 +1147,15 @@ def plot_kernel_analysis(
     if result.cluster_labels_ch0 is not None:
         k_ch0_cluster = result.kernels_ch0[result.cluster_labels_ch0 == cluster_idx]
         if result.kernels_ch1 is not None and result.cluster_labels_ch1 is not None:
-            k_ch1_cluster = result.kernels_ch1[
-                result.cluster_labels_ch1 == cluster_idx
-            ]
+            k_ch1_cluster = result.kernels_ch1[result.cluster_labels_ch1 == cluster_idx]
         else:
             k_ch1_cluster = np.array([])
         n_clusters = len(np.unique(result.cluster_labels_ch0))
     else:
         k_ch0_cluster = result.kernels_ch0
-        k_ch1_cluster = result.kernels_ch1 if result.kernels_ch1 is not None else np.array([])
+        k_ch1_cluster = (
+            result.kernels_ch1 if result.kernels_ch1 is not None else np.array([])
+        )
         n_clusters = 1
 
     if len(k_ch0_cluster) == 0:
@@ -1345,9 +1280,7 @@ def plot_kernel_analysis(
     print(f"Kernel Size: {n_points}")
     print(f"Ch0 Global Mean: {np.mean(flat_ch0):.4f}, Std: {np.std(flat_ch0):.4f}")
     if len(k_ch1_cluster) > 0:
-        print(
-            f"Ch1 Global Mean: {np.mean(flat_ch1):.4f}, Std: {np.std(flat_ch1):.4f}"
-        )
+        print(f"Ch1 Global Mean: {np.mean(flat_ch1):.4f}, Std: {np.std(flat_ch1):.4f}")
 
     diffs_ch0 = np.abs(np.diff(k_ch0_cluster, axis=1)).mean()
     diffs_fixed = np.abs(np.diff(fixed_k)).mean()
@@ -1387,7 +1320,9 @@ def plot_etc_kernel_analysis(
         ax1.plot(t, k, alpha=0.3, color="blue", label="Trained" if i == 0 else None)
     mean_trained = np.mean(trained_kernels, axis=0)
     ax1.plot(t, mean_trained, color="blue", lw=2, label="Mean Trained")
-    ax1.plot(t, fixed_kernel.kernel, color="red", lw=2, ls="--", label="Fixed (Initial)")
+    ax1.plot(
+        t, fixed_kernel.kernel, color="red", lw=2, ls="--", label="Fixed (Initial)"
+    )
     ax1.set_title("Kernel Weights (Time Domain)")
     ax1.set_xlabel("Time (centered)")
     ax1.set_ylabel("Weight")
@@ -1549,9 +1484,7 @@ def plot_taylor_expansion_analysis(
     if result.cluster_labels_ch0 is not None:
         k_ch0_cluster = result.kernels_ch0[result.cluster_labels_ch0 == cluster_idx]
         if result.kernels_ch1 is not None and result.cluster_labels_ch1 is not None:
-            k_ch1_cluster = result.kernels_ch1[
-                result.cluster_labels_ch1 == cluster_idx
-            ]
+            k_ch1_cluster = result.kernels_ch1[result.cluster_labels_ch1 == cluster_idx]
         else:
             k_ch1_cluster = np.array([])
         n_clusters = len(np.unique(result.cluster_labels_ch0))
@@ -1630,8 +1563,16 @@ def plot_taylor_expansion_analysis(
     eigenval_trained = np.abs(hess_coef) * norm_trained**2
     eigenval_fixed = np.abs(hess_coef) * norm_fixed**2
 
-    ax3.plot(p_range, eigenval_trained, "b-", lw=2, label=f"Trained (||w||={norm_trained:.3f})")
-    ax3.plot(p_range, eigenval_fixed, "r--", lw=2, label=f"Fixed (||w||={norm_fixed:.3f})")
+    ax3.plot(
+        p_range,
+        eigenval_trained,
+        "b-",
+        lw=2,
+        label=f"Trained (||w||={norm_trained:.3f})",
+    )
+    ax3.plot(
+        p_range, eigenval_fixed, "r--", lw=2, label=f"Fixed (||w||={norm_fixed:.3f})"
+    )
     ax3.set_title("Dominant Eigenvalue of Hessian")
     ax3.set_xlabel("Operating Point p")
     ax3.set_ylabel("|λ₁| = |coef| × ||w||²")
@@ -1693,7 +1634,9 @@ def plot_taylor_expansion_analysis(
     print("\nHessian coefficient at selected p values:")
     for p_val in p_values:
         coef = p_val * (1 - p_val) * (1 - 2 * p_val)
-        print(f"  p={p_val}: coef={coef:.6f}, |λ₁|_trained={abs(coef)*norm_trained**2:.6f}")
+        print(
+            f"  p={p_val}: coef={coef:.6f}, |λ₁|_trained={abs(coef)*norm_trained**2:.6f}"
+        )
 
 
 def plot_higher_order_taylor(
@@ -1724,9 +1667,7 @@ def plot_higher_order_taylor(
     if result.cluster_labels_ch0 is not None:
         k_ch0_cluster = result.kernels_ch0[result.cluster_labels_ch0 == cluster_idx]
         if result.kernels_ch1 is not None and result.cluster_labels_ch1 is not None:
-            k_ch1_cluster = result.kernels_ch1[
-                result.cluster_labels_ch1 == cluster_idx
-            ]
+            k_ch1_cluster = result.kernels_ch1[result.cluster_labels_ch1 == cluster_idx]
         else:
             k_ch1_cluster = np.array([])
     else:
@@ -2097,9 +2038,7 @@ def plot_kernel_convergence(
         window_sizes = sorted(conv.keys())
         energies = [conv[w] for w in window_sizes]
 
-        label = (
-            class_names[class_idx] if class_names else f"Class {class_idx}"
-        )
+        label = class_names[class_idx] if class_names else f"Class {class_idx}"
         ax1.plot(window_sizes, energies, "o-", color=colors[idx], lw=2, label=label)
 
     ax1.set_title("Jacobian Energy vs Window Size")
@@ -2116,12 +2055,8 @@ def plot_kernel_convergence(
         max_energy = energies[-1] if len(energies) > 0 else 1.0
         normalized = energies / max_energy if max_energy > 0 else energies
 
-        label = (
-            class_names[class_idx] if class_names else f"Class {class_idx}"
-        )
-        ax2.plot(
-            window_sizes, normalized, "o-", color=colors[idx], lw=2, label=label
-        )
+        label = class_names[class_idx] if class_names else f"Class {class_idx}"
+        ax2.plot(window_sizes, normalized, "o-", color=colors[idx], lw=2, label=label)
 
     ax2.axhline(0.95, color="red", ls="--", alpha=0.7, label="95% of max")
     ax2.axhline(0.99, color="orange", ls="--", alpha=0.7, label="99% of max")
@@ -2143,8 +2078,12 @@ def plot_kernel_convergence(
         window_sizes = sorted(conv.keys())
         energies = [conv[w] for w in window_sizes]
         if len(energies) >= 2:
-            growth = (energies[-1] - energies[0]) / energies[0] if energies[0] > 0 else 0
-            print(f"Class {class_idx}: Energy growth from W={window_sizes[0]} to W={window_sizes[-1]}: {growth*100:.1f}%")
+            growth = (
+                (energies[-1] - energies[0]) / energies[0] if energies[0] > 0 else 0
+            )
+            print(
+                f"Class {class_idx}: Energy growth from W={window_sizes[0]} to W={window_sizes[-1]}: {growth*100:.1f}%"
+            )
 
 
 def plot_lstm_kernel_analysis(
@@ -2182,9 +2121,7 @@ def plot_lstm_kernel_analysis(
         relative_time = np.arange(-W, W + 1)
         sensitivity = np.linalg.norm(rf.mean_sensitivity, axis=1)
 
-        class_label = (
-            class_names[class_idx] if class_names else f"Class {class_idx}"
-        )
+        class_label = class_names[class_idx] if class_names else f"Class {class_idx}"
 
         # Row 1: Decay curve
         ax1 = fig.add_subplot(gs[0, col])

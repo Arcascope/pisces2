@@ -47,7 +47,12 @@ We train and run inference on spectrograms of accelerometer jerk, limiting input
 
 One might hope that there is only a short window in time around a given PSG epoch that can change the output meaningfully. To study and verify this behavior, we probe trained models with random inputs normally distributed around the all-0.0 spectrogram. We use TensorFlow's GradientTape mechanisms to track and extract the gradient of the probability for each class with respect to the spectrogram pixels within a certain distance of the outputs and average over these. The end result is a Jacobian-like matrix of sensitivities from which we can read off the sensitivity of our model with respect to specific frequencies and time directionality.
 
+\begin{figure}[ht!]
+    \centerline{\includegraphics[width=7in]{walch_et_al_1066528_lstm_kernel_analysis_dashboard.png}}
+    \caption{LSTM kernel analysis dashboard showing temporal receptive field structure and frequency sensitivity patterns for a trained model.}\label{fig:kernel_dashboard}
+\end{figure}
 
+\include{lstm_receptor_field_expansion}
 
 \bibliographystyle{plain} % We choose the "plain" reference style
 \bibliography{refs} % Entries are in the refs.bib file

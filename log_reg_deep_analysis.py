@@ -6,6 +6,7 @@ implemented in pisces2.kernel_analysis.
 """
 
 import argparse
+import glob
 import json
 import os
 from pathlib import Path
@@ -29,6 +30,8 @@ from pisces2.kernel_analysis import (
     plot_kernel_convergence,
     plot_lstm_kernel_analysis,
 )
+from pisces2.model_io import ModelIOBundle
+from pisces2.models import load_model
 
 
 def analyze_kernels(
@@ -121,6 +124,83 @@ def analyze_etc_kernels(model_dir: str, kernel_width: int = 71):
     plot_etc_kernel_analysis(etc_params, fixed_kernel, save_path)
 
 
+def load_and_combine_data(
+    glob_patterns: List[str],
+    model_path: Path,
+    feature_index: int = 0,
+    normalize_below: float = 4.0,
+) -> Optional[ModelIOBundle]:
+    """
+    Load .npz files matching glob pattern and combine them.
+
+    Args:
+        glob_pattern: File glob pattern (e.g., 'feature_cache/spectrogram/walch*.npz')
+        model_path: Path to model directory to get target lengths
+        feature_index: Feature index for normalization
+        normalize_below: Threshold for normalization
+
+    Returns:
+        Combined and normalized ModelIOBundle, or None if no files found
+    """
+    # Find matching files
+
+    matching_files = []
+    for pattern in glob_patterns:
+        matching_files.extend(sorted(glob.glob(pattern)))
+
+    if not matching_files:
+        print(f"WARNING: No files found matching pattern: {glob_patterns}")
+        return None
+
+    print(f"Found {len(matching_files)} files matching pattern '{glob_patterns}'")
+
+    # Load all bundles
+    model_ios: List[ModelIOBundle] = []
+    for npz_path in matching_files:
+        try:
+            bundle = ModelIOBundle.from_npz(Path(npz_path))
+            model_ios.append(bundle)
+            print(f"  Loaded: {npz_path} (X shape: {bundle.X.shape})")
+        except Exception as e:
+            print(f"  WARNING: Failed to load {npz_path}: {e}")
+            continue
+
+    if not model_ios:
+        print("ERROR: No valid bundles loaded")
+        return None
+
+    # Load a model to get target lengths
+    pisces_files = sorted(model_path.glob("*.pisces"))
+    if not pisces_files:
+        artifacts_path = model_path / "training_artifacts"
+        if artifacts_path.exists():
+            pisces_files = sorted(artifacts_path.glob("*.pisces"))
+
+    if not pisces_files:
+        print(f"ERROR: No .pisces files found in {model_path}")
+        return None
+
+    print(f"\nLoading model from {pisces_files[0]} to get target lengths...")
+    model = load_model(pisces_files[0])
+    target_x_length = model.x_length
+    target_y_length = model.y_length
+
+    print(f"Target X length: {target_x_length}, Target Y length: {target_y_length}")
+
+    # Combine and normalize
+    print(f"\nCombining and normalizing {len(model_ios)} bundles...")
+    combined_ios = ModelIOBundle.combine_and_normalize(
+        model_ios,
+        feature_index=feature_index,
+        normalize_below=normalize_below,
+        target_X_length=target_x_length,
+        target_y_length=target_y_length,
+    )
+
+    print(f"Combined data shape: X={combined_ios.X.shape}, y={combined_ios.y.shape}")
+    return combined_ios
+
+
 def analyze_lstm_kernels(
     model_dir: str,
     input_shape: Tuple[int, int] = (1024, 97),
@@ -129,18 +209,20 @@ def analyze_lstm_kernels(
     class_names: Optional[List[str]] = None,
     max_models: Optional[int] = None,
     skip_individual_plots: bool = False,
+    data_glob: Optional[str] = None,
 ):
     """
     Analyze LSTM kernels and generate temporal Jacobian plots.
 
     Args:
         model_dir: Path to directory containing .keras files and model_config.json
-        input_shape: Input shape (T, D) for the LSTM model
+        input_shape: Input shape (T, D) for the LSTM model (used if data_glob not provided)
         window_half_widths: Window sizes for receptive field analysis
         n_output_samples: Number of output timesteps to sample for analysis
         class_names: Optional names for classes (e.g., ["wake", "sleep"])
         max_models: Maximum number of models to analyze (None = all)
         skip_individual_plots: If True, only generate aggregated plots
+        data_glob: Optional glob pattern to load real input data (e.g., 'feature_cache/spectrogram/walch*.npz')
     """
     from pisces2.models.weaver_lstm import LocalGlobalLSTM, LocalGlobalLSTMConfig
 
@@ -190,16 +272,31 @@ def analyze_lstm_kernels(
         else:
             class_names = [f"class_{i}" for i in range(config.num_classes)]
 
-    # Create a synthetic input for analysis (using random noise as reference)
-    np.random.seed(42)  # For reproducibility
-    T, D = input_shape
-    x_reference = np.random.randn(T, D).astype(np.float32) * 0.1
+    # Load real data or create synthetic input
+    if len(data_glob) > 0:
+        print(f"\nLoading real data from glob pattern(s): {','.join(data_glob)}")
+        combined_data = load_and_combine_data(data_glob, model_path)
+        if combined_data is None:
+            raise ValueError("ERROR: Failed to load data, exiting.")
+        else:
+            # Use ALL the combined and normalized data
+            # Shape is (Batch, Time, Features)
+            # The LSTMAnalyzer will aggregate results across all samples
+            x_reference = combined_data.X.astype(np.float32)
+            n_samples, T, D = x_reference.shape
+            print(f"\nUsing real data with shape: {x_reference.shape}")
+            print(f"Analyzer will process {n_samples} samples and aggregate results")
+    else:
+        print("\nNo data glob provided, using synthetic random noise as reference")
+        np.random.seed(42)  # For reproducibility
+        T, D = input_shape
+        x_reference = np.random.randn(1, T, D).astype(np.float32) * 0.1
 
     # Pre-build model once to avoid repeated warnings
     print("Building model architecture, this will generate a warning...")
     model_template = LocalGlobalLSTM(config)
-    # Run once to initialize
-    _ = model_template.infer(x_reference[np.newaxis, ...])
+    # Run once to initialize (use first sample)
+    _ = model_template.infer(x_reference[0:1])
 
     # Analyze each model with progress bar
     all_results = []
@@ -291,6 +388,7 @@ def analyze_lstm_kernels(
 
                 # Create an aggregated receptive field
                 from pisces2.kernel_analysis import TemporalReceptiveField
+
                 aggregated_rf = TemporalReceptiveField(
                     output_times=rf_template.output_times,
                     class_idx=class_idx,
@@ -477,6 +575,14 @@ if __name__ == "__main__":
         action="store_true",
         help="Skip individual model plots, only generate aggregated results.",
     )
+    parser.add_argument(
+        "--glob",
+        "-g",
+        type=str,
+        action="append",
+        default=None,
+        help="Glob pattern for loading real input data from .npz files (e.g., 'feature_cache/spectrogram/walch*.npz'). If not provided, synthetic random noise is used.",
+    )
 
     args = parser.parse_args()
 
@@ -509,4 +615,5 @@ if __name__ == "__main__":
             n_output_samples=args.lstm_n_samples,
             max_models=args.lstm_max_models,
             skip_individual_plots=args.lstm_skip_plots,
+            data_glob=args.glob,
         )
