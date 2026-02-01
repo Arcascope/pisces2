@@ -1946,9 +1946,10 @@ def _plot_receptive_field_on_axes(
     ax: plt.Axes,
     receptive_field_data: np.ndarray,
     relative_time: np.ndarray,
-    freqs: np.ndarray,
     plot_abs: bool,
     title: str,
+    nfft: int = 1024,
+    fs: float = 1/32,
     xlabel: str = "Relative time (s - t')",
     ylabel: str = "Frequency (Hz)",
     colorbar_label: Optional[str] = None
@@ -1960,13 +1961,17 @@ def _plot_receptive_field_on_axes(
         ax: Matplotlib axes to plot on
         receptive_field_data: 2D array of shape (time, features)
         relative_time: 1D array of relative time values for x-axis
-        freqs: 1D array of frequency values for y-axis labels
         plot_abs: If True, plot np.abs(receptive_field_data), else plot signed values
         title: Title for the subplot
+        nfft: Number of FFT points for frequency axis labeling
+        fs: Sampling frequency for frequency axis labeling
         xlabel: Label for x-axis
         ylabel: Label for y-axis
         colorbar_label: Label for colorbar (if None, uses default based on plot_abs)
     """
+    # Compute frequency labels
+    freqs = np.fft.rfftfreq(nfft, fs)
+
     # Determine what to plot
     if plot_abs:
         data_to_plot = np.abs(receptive_field_data).T
@@ -1996,7 +2001,7 @@ def _plot_receptive_field_on_axes(
     # Set up y-axis ticks with frequency labels
     n_yticks = min(10, data_to_plot.shape[0])
     ytick_indices = np.linspace(0, data_to_plot.shape[0] - 1, n_yticks, dtype=int)
-    y_positions = np.linspace(0, data_to_plot.shape[0], n_yticks)
+    y_positions = np.linspace(data_to_plot.shape[0], 0, n_yticks)
     ax.set_yticks(y_positions)
     ax.set_yticklabels([f"{freqs[i % len(freqs)]:.3f}" for i in ytick_indices])
 
@@ -2030,9 +2035,6 @@ def plot_receptive_field_heatmap(
     mean_jac = receptive_field.mean_sensitivity  # (window_size, D)
     D = mean_jac.shape[1]
 
-    # for now just spike in making frequencies
-    freqs = np.fft.fftfreq(nfft, fs)
-
     # Subsample features if too many
     if D > max_features:
         feature_indices = np.linspace(0, D - 1, max_features, dtype=int)
@@ -2055,9 +2057,10 @@ def plot_receptive_field_heatmap(
         ax=axes[0],
         receptive_field_data=mean_jac_plot,
         relative_time=relative_time,
-        freqs=freqs,
         plot_abs=False,
-        title="Mean Jacobian ∂p/∂x"
+        title="Mean Jacobian ∂p/∂x",
+        nfft=nfft,
+        fs=fs
     )
 
     # 2. Absolute value heatmap
@@ -2065,9 +2068,10 @@ def plot_receptive_field_heatmap(
         ax=axes[1],
         receptive_field_data=mean_jac_plot,
         relative_time=relative_time,
-        freqs=freqs,
         plot_abs=True,
-        title="|Mean Jacobian|"
+        title="|Mean Jacobian|",
+        nfft=nfft,
+        fs=fs
     )
 
     plt.tight_layout(rect=[0, 0, 1, 0.96])
@@ -2200,17 +2204,16 @@ def plot_lstm_kernel_analysis(
         # Row 2: Heatmap
         ax2 = fig.add_subplot(gs[1, col])
         mean_jac = rf.mean_sensitivity
-        # for now just spike in making frequencies
-        freqs = np.fft.fftfreq(1024, 1/32)
 
         _plot_receptive_field_on_axes(
             ax=ax2,
             receptive_field_data=mean_jac,
             relative_time=relative_time,
-            freqs=freqs,
             plot_abs=True,
             title=f"{class_label}: |Jacobian| Heatmap",
-            xlabel="Relative time"
+            xlabel="Relative time",
+            nfft=1024,
+            fs=1/32
         )
 
         # Row 3: Forward vs Backward
