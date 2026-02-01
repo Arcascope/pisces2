@@ -210,6 +210,7 @@ def analyze_lstm_kernels(
     max_models: Optional[int] = None,
     skip_individual_plots: bool = False,
     data_glob: Optional[str] = None,
+    plot_dir: str = "analysis_plots",
 ):
     """
     Analyze LSTM kernels and generate temporal Jacobian plots.
@@ -273,7 +274,7 @@ def analyze_lstm_kernels(
             class_names = [f"class_{i}" for i in range(config.num_classes)]
 
     # Load real data or create synthetic input
-    if len(data_glob) > 0:
+    if data_glob is not None and len(data_glob) > 0:
         print(f"\nLoading real data from glob pattern(s): {','.join(data_glob)}")
         combined_data = load_and_combine_data(data_glob, model_path)
         if combined_data is None:
@@ -301,7 +302,7 @@ def analyze_lstm_kernels(
     # Analyze each model with progress bar
     all_results = []
     iterator = tqdm(pisces_files, desc="Analyzing models") if has_tqdm else pisces_files
-    analysis_plot_dir = model_path.parent / "analysis_plots"
+    analysis_plot_dir = model_path.parent / plot_dir 
     os.makedirs(analysis_plot_dir, exist_ok=True)
 
     for i, keras_file in enumerate(iterator):
@@ -585,6 +586,13 @@ if __name__ == "__main__":
         default=None,
         help="Glob pattern for loading real input data from .npz files (e.g., 'feature_cache/spectrogram/walch*.npz'). If not provided, synthetic random noise is used.",
     )
+    parser.add_argument(
+        "--plot-dir",
+        "-o",
+        type=str,
+        default="analysis_plots",
+        help=f"Output to path dir. Default: analysis_plots.",
+    )
 
     args = parser.parse_args()
 
@@ -618,4 +626,5 @@ if __name__ == "__main__":
             max_models=args.lstm_max_models,
             skip_individual_plots=args.lstm_skip_plots,
             data_glob=args.glob,
+            plot_dir=args.plot_dir
         )

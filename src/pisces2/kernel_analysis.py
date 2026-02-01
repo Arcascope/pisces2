@@ -1942,6 +1942,75 @@ def plot_temporal_kernel_decay(
             print(f"  {threshold*100:.0f}% energy within lag ±{sorted_distances[idx]}")
 
 
+def _plot_receptive_field_on_axes(
+    ax: plt.Axes,
+    receptive_field_data: np.ndarray,
+    relative_time: np.ndarray,
+    freqs: np.ndarray,
+    plot_abs: bool,
+    title: str,
+    xlabel: str = "Relative time (s - t')",
+    ylabel: str = "Frequency (Hz)",
+    colorbar_label: Optional[str] = None
+) -> None:
+    """
+    Plot receptive field heatmap on a given axes using imshow.
+
+    Args:
+        ax: Matplotlib axes to plot on
+        receptive_field_data: 2D array of shape (time, features)
+        relative_time: 1D array of relative time values for x-axis
+        freqs: 1D array of frequency values for y-axis labels
+        plot_abs: If True, plot np.abs(receptive_field_data), else plot signed values
+        title: Title for the subplot
+        xlabel: Label for x-axis
+        ylabel: Label for y-axis
+        colorbar_label: Label for colorbar (if None, uses default based on plot_abs)
+    """
+    # Determine what to plot
+    if plot_abs:
+        data_to_plot = np.abs(receptive_field_data).T
+        cmap = "viridis"
+        vmin = None
+        vmax = None
+        default_colorbar_label = "|Sensitivity|"
+    else:
+        data_to_plot = receptive_field_data.T
+        cmap = "RdBu_r"
+        vmax_val = np.max(np.abs(receptive_field_data))
+        vmin = -vmax_val
+        vmax = vmax_val
+        default_colorbar_label = "Sensitivity"
+
+    # Plot with imshow
+    im = ax.imshow(
+        data_to_plot,
+        cmap=cmap,
+        aspect="auto",
+        origin="lower",
+        vmin=vmin,
+        vmax=vmax,
+        extent=[relative_time[0], relative_time[-1], data_to_plot.shape[0], 0],
+    )
+
+    # Set up y-axis ticks with frequency labels
+    n_yticks = min(10, data_to_plot.shape[0])
+    ytick_indices = np.linspace(0, data_to_plot.shape[0] - 1, n_yticks, dtype=int)
+    y_positions = np.linspace(0, data_to_plot.shape[0], n_yticks)
+    ax.set_yticks(y_positions)
+    ax.set_yticklabels([f"{freqs[i % len(freqs)]:.3f}" for i in ytick_indices])
+
+    # Set labels and title
+    ax.set_title(title)
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+
+    # Add colorbar
+    if colorbar_label is None:
+        colorbar_label = default_colorbar_label
+    plt.colorbar(im, ax=ax, label=colorbar_label)
+
+
 def plot_receptive_field_heatmap(
     receptive_field: TemporalReceptiveField,
     output_path: Path,
@@ -1981,46 +2050,25 @@ def plot_receptive_field_heatmap(
         fontsize=14,
     )
 
-    # 1. Full heatmap
-    ax1 = axes[0]
-    vmax = np.max(np.abs(mean_jac_plot))
-    # Label y-axis with frequency bins
-
-    n_yticks = min(10, mean_jac_plot.shape[1])
-    ytick_indices = np.linspace(0, mean_jac_plot.shape[1] - 1, n_yticks, dtype=int)
-    # map indices to axis coordinate space used by imshow (extent y from shape to 0)
-    y_positions = np.linspace(0, mean_jac_plot.shape[1], n_yticks)
-    im1 = ax1.imshow(
-        mean_jac_plot.T,
-        cmap="RdBu_r",
-        aspect="auto",
-        origin="lower",
-        vmin=-vmax,
-        vmax=vmax,
-        extent=[relative_time[0], relative_time[-1], mean_jac_plot.shape[1], 0],
+    # 1. Full heatmap (signed values)
+    _plot_receptive_field_on_axes(
+        ax=axes[0],
+        receptive_field_data=mean_jac_plot,
+        relative_time=relative_time,
+        freqs=freqs,
+        plot_abs=False,
+        title="Mean Jacobian ∂p/∂x"
     )
-
-    ax1.set_yticks(y_positions)
-    ax1.set_yticklabels([f"{freqs[i % len(freqs)]:.3f}" for i in ytick_indices])
-    ax1.set_title("Mean Jacobian ∂p/∂x")
-    ax1.set_xlabel("Relative time (s - t')")
-    ax1.set_ylabel("Frequency (Hz)")
-    plt.colorbar(im1, ax=ax1, label="Sensitivity")
 
     # 2. Absolute value heatmap
-    ax2 = axes[1]
-    im2 = ax2.imshow(
-        np.abs(mean_jac_plot).T,
-        cmap="viridis",
-        aspect="auto",
-        extent=[relative_time[0], relative_time[-1], mean_jac_plot.shape[1], 0],
+    _plot_receptive_field_on_axes(
+        ax=axes[1],
+        receptive_field_data=mean_jac_plot,
+        relative_time=relative_time,
+        freqs=freqs,
+        plot_abs=True,
+        title="|Mean Jacobian|"
     )
-    ax2.set_title("|Mean Jacobian|")
-    ax2.set_xlabel("Relative time (s - t')")
-    ax2.set_ylabel("Frequency (Hz)")
-    ax2.set_yticks(y_positions)
-    ax2.set_yticklabels([f"{freqs[i % len(freqs)]:.3f}" for i in ytick_indices])
-    plt.colorbar(im2, ax=ax2, label="|Sensitivity|")
 
     plt.tight_layout(rect=[0, 0, 1, 0.96])
     plt.savefig(output_path, dpi=150)
@@ -2152,25 +2200,18 @@ def plot_lstm_kernel_analysis(
         # Row 2: Heatmap
         ax2 = fig.add_subplot(gs[1, col])
         mean_jac = rf.mean_sensitivity
-        vmax = np.max(np.abs(mean_jac))
         # for now just spike in making frequencies
         freqs = np.fft.fftfreq(1024, 1/32)
-        n_yticks = min(10, mean_jac.shape[1])
-        ytick_indices = np.linspace(0, mean_jac.shape[1] - 1, n_yticks, dtype=int)
-        # map indices to axis coordinate space used by imshow (extent y from shape to 0)
-        y_positions = np.linspace(0, mean_jac.shape[1], n_yticks)
 
-        ax2.imshow(
-            np.abs(mean_jac).T,
-            cmap="viridis",
-            aspect="auto",
-            extent=[relative_time[0], relative_time[-1], mean_jac.shape[1], 0],
+        _plot_receptive_field_on_axes(
+            ax=ax2,
+            receptive_field_data=mean_jac,
+            relative_time=relative_time,
+            freqs=freqs,
+            plot_abs=True,
+            title=f"{class_label}: |Jacobian| Heatmap",
+            xlabel="Relative time"
         )
-        ax2.set_yticks(y_positions)
-        ax2.set_yticklabels([f"{freqs[i % len(freqs)]:.3f}" for i in ytick_indices])
-        ax2.set_title(f"{class_label}: |Jacobian| Heatmap")
-        ax2.set_xlabel("Relative time")
-        ax2.set_ylabel("Frequency (Hz)")
 
         # Row 3: Forward vs Backward
         ax3 = fig.add_subplot(gs[2, col])
