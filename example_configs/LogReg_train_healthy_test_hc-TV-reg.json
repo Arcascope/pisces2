@@ -13,13 +13,13 @@
     "kernel_width": 101,
     "n_main_layers": 0,
     "n_dilated_layers": 0,
-    "l1reg": 1e-4,
+    "l1reg": 1e-3,
     "tvreg": 1e-5,
     "final_regularizer": "tv",
     "fftreg": 0.0
   },
   "cv_config": {
-    "run_extn": "LogReg-tr-healthy-l1reg-1e-4-tv-1e-5-fft-0.0",
+    "run_extn": "LogReg-tr-healthy-l1reg-1e-3-tv-1e-5-fft-0.0",
     "training_sets": [
       "walch_et_al"
     ],

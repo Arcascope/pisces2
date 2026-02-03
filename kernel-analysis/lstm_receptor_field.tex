@@ -41,14 +41,14 @@
 \maketitle
 
 \section{Introduction}
-The goal of this document is to describe our techniques and findings related to the Taylor first term for the LSTM neural network architecture we use in Pisces2, based on the network in~\cite{weaver_2025}. LSTM does not admit as straightforward of an analysis as logistic regression, since there is an internal state that evolves as the input is scanned. The Weaver LSTM architecture uses two bidirectional LSTM layers separated by two densely connected layers and a dropout. So, the output of the LSTM layers at a given time index incorporates information from the past and future.
+The goal of this document is to describe our techniques and findings related to the Taylor first term for the LSTM neural network architecture we use in Pisces2, based on the network in~\cite{weaver_2025}. LSTM does not admit as straightforward of an analysis as logistic regression, since there is an internal state that evolves as the input is scanned. The Weaver LSTM architecture uses two bidirectional LSTM layers separated by two densely connected layers applied separately to each timestamp, and a dropout. So, the output of the LSTM layers at a given time index incorporates information from the past and future.
 
 We train and run inference on spectrograms of accelerometer jerk, limiting inputs to the bottoms 3.0 Hz. Because the LSTM layers evolve their state directionally along the time axis, all input pixels of the spectrogram can technically contribute to the ultimate value of a given PSG timestamp's probability for a given class.
 
 One might hope that there is only a short window in time around a given PSG epoch that can change the output meaningfully. To study and verify this behavior, we probe trained models with random inputs normally distributed around the all-0.0 spectrogram. We use TensorFlow's GradientTape mechanisms to track and extract the gradient of the probability for each class with respect to the spectrogram pixels within a certain distance of the outputs and average over these. The end result is a Jacobian-like matrix of sensitivities from which we can read off the sensitivity of our model with respect to specific frequencies and time directionality.
 
 \begin{figure}[ht!]
-    \centerline{\includegraphics[width=7in]{walch_et_al_1066528_lstm_kernel_analysis_dashboard.png}}
+    \centerline{\includegraphics[width=7in]{images/LOO_walch_et_al_46343_fold_012_seed_123_best_model_lstm_kernel_analysis_dashboard.png}}
     \caption{LSTM kernel analysis dashboard showing temporal receptive field structure and frequency sensitivity patterns for a trained model.}\label{fig:kernel_dashboard}
 \end{figure}
 
