@@ -268,8 +268,8 @@ class CVOrchestrator:
         # Filter by ignore lists
         ignore_mask = np.ones(n_subjects, dtype=bool)
         for sub_idx in range(n_subjects):
-            dataset_name = io_bundle.datasets[sub_idx][0]
-            subject_id = io_bundle.subject_ids[sub_idx][0]
+            dataset_name = io_bundle.datasets[sub_idx]
+            subject_id = io_bundle.subject_ids[sub_idx]
             if dataset_name in self.ignore_ids:
                 if subject_id in self.ignore_ids[dataset_name]:
                     ignore_mask[sub_idx] = False
