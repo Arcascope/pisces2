@@ -37,7 +37,6 @@ from pisces2.data_sets.data_set_object import DataSetObject
 # Export data loading functions
 from pisces2.data_sets.data_loading import (
     determine_header_rows_and_delimiter,
-    load_weaver,
     get_subject_data,
 )
 
@@ -77,7 +76,6 @@ __all__ = [
     "DataSetObject",
     # Data loading
     "determine_header_rows_and_delimiter",
-    "load_weaver",
     "get_subject_data",
     # Preprocessing
     "psg_map",
