@@ -220,6 +220,19 @@
             ]
         },
         {
+            "name": "ETC wake: Weaver",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--json",
+                "${workspaceFolder}/example_configs/EasyToClassify_weaver.json",
+                "--output-dir",
+                "${workspaceFolder}/results",
+            ]
+        },
+        {
             "name": "ETC wake: healthy + clinical threshold",
             "type": "debugpy",
             "request": "launch",
