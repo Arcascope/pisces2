@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/bin/bash
 
 # 1. Easy to Classify Wake. Used as a baseline model.
 #    This provides CSV rows with train set = test set, for comparison later.

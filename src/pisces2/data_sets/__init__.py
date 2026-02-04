@@ -24,6 +24,7 @@ from pisces2.constants import (
     PSG_MAPPING_DREAMT,
     PSG_MAPPING_NO_N4,
     PSG_MAPPING_WLDR,
+    PSG_MAPPING_WEAVER,
     PSG_MAPPING_WNR,
     PSG_MAPPING_WS,
     SLEEP_CLASS_LABEL,

@@ -247,6 +247,23 @@ class ScaleLayer(keras.layers.Layer):
 
 
 @keras.saving.register_keras_serializable(package="pisces2")
+class ReplaceNaNLayer(keras.layers.Layer):
+    """Replaces NaN values with zeros."""
+
+    def __init__(self, replacement_value: float = 0.0, **kwargs):
+        super().__init__(**kwargs)
+        self.replacement_value = replacement_value
+
+    def call(self, inputs):
+        return keras.ops.where(keras.ops.isnan(inputs), self.replacement_value, inputs)
+
+    def get_config(self):
+        config = super().get_config()
+        config.update({"replacement_value": self.replacement_value})
+        return config
+
+
+@keras.saving.register_keras_serializable(package="pisces2")
 class ProbabilityOutputLayer(keras.layers.Layer):
     """Converts smoothed frequency sum to class logits."""
 
@@ -344,56 +361,11 @@ class EasyToClassifyWakeClassifier(CVKerasWrapper):
         """
         inputs = keras.Input(shape=input_shape, name="input")
 
-        # Sum along frequency axis (handles both 3D and 4D inputs)
-        x = FrequencySumLayer(name="freq_sum")(inputs)
-
-        # Apply Gaussian smoothing
-        x = GaussianSmoothingLayer(
-            kernel_width=self.kernel_width, name="gaussian_smooth"
-        )(x)
-
-        # Centering and ReLU
-        x = CenteringLayer(
-            kernel_width=self.kernel_width,
-            mean_cutoff_scalar=self.mean_cutoff_scalar,
-            name="centering",
-        )(x)
-
-        # Downsample time resolution
-        if self.time_downsample_rate > 1:
-            # Multiply by pool size to preserve energy
-            x = keras.layers.AveragePooling1D(
-                pool_size=self.time_downsample_rate,
-                strides=self.time_downsample_rate,
-                name="time_downsample",
-            )(x)
-            x = ScaleLayer(scale_factor=float(self.time_downsample_rate), name="scale")(
-                x
-            )
-
-        # Convert to class logits
-        outputs = ProbabilityOutputLayer(num_classes=self.num_classes, name="output")(x)
-
-        return keras.Model(
-            inputs=inputs, outputs=outputs, name="EasyToClassifyWakeClassifier"
-        )
-
-        # Internal Keras model (will be built lazily on first use)
-        self.model: keras.Model | None = None
-
-    def _build_model(self, input_shape: Tuple[int, ...]) -> keras.Model:
-        """Build the internal Keras Functional model.
-
-        Args:
-            input_shape: Shape of input data (without batch dimension)
-
-        Returns:
-            A Keras Functional API model
-        """
-        inputs = keras.Input(shape=input_shape, name="input")
+        # Replace NaN with zeros to prevent propagation through smoothing
+        x = ReplaceNaNLayer(name="replace_nan")(inputs)
 
         # Sum along frequency axis (handles both 3D and 4D inputs)
-        x = FrequencySumLayer(name="freq_sum")(inputs)
+        x = FrequencySumLayer(name="freq_sum")(x)
 
         # Apply Gaussian smoothing
         x = GaussianSmoothingLayer(

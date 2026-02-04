@@ -428,6 +428,8 @@ class LiveCVPlotter:
                 fpr = roc_data.fpr
                 tpr = roc_data.tpr
                 auc = roc_data.auroc
+                if any(np.isnan(fpr)) or any(np.isnan(tpr)) or np.isnan(auc):
+                    continue
 
                 # Calculate AUC
                 aucs.append(auc)

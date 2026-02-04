@@ -458,6 +458,10 @@ def load_data(
                 accel_df.iloc[:, 1:] /= 64.0
             if "hf" in data_set.name:
                 psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_NO_N4)
+            if "weaver" in data_set.name:
+                psg_df = pds.psg_map(psg_df, pds.PSG_MAPPING_WEAVER)
+                if "L" in psg_df['PSG'].unique():
+                    print("L remains")
             loaded_data.append(
                 NamedDF(
                     subject_id=subject_id,
