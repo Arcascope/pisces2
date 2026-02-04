@@ -24,6 +24,7 @@ from pisces2.constants import (
     PSG_MAPPING_DREAMT,
     PSG_MAPPING_NO_N4,
     PSG_MAPPING_WLDR,
+    PSG_MAPPING_WEAVER,
     PSG_MAPPING_WNR,
     PSG_MAPPING_WS,
     SLEEP_CLASS_LABEL,
@@ -31,13 +32,11 @@ from pisces2.constants import (
 )
 
 # Export DataSetObject
-from pisces2.data_sets.data_set_object import DataSetObject
+from pisces2.data_sets.data_set_object import DataSetObject, get_subject_data
 
 # Export data loading functions
 from pisces2.data_sets.data_loading import (
     determine_header_rows_and_delimiter,
-    load_weaver,
-    get_subject_data,
 )
 
 # Export data processing functions
@@ -76,7 +75,6 @@ __all__ = [
     "DataSetObject",
     # Data loading
     "determine_header_rows_and_delimiter",
-    "load_weaver",
     "get_subject_data",
     # Preprocessing
     "psg_map",

@@ -5,11 +5,11 @@ SET_NAMES_PRETTY = {
     "walch_et_al": "Healthy",
     "hf_cleaned": "Clinical",
     "dreamt": "DREAMT",
+    "weaver": "Weaver",
     "hybrid_motion": "Hybrid",
     "chop": "CHOP",
     "buzz_walch_et_al": "Simulated Noise",
     "hf_cleaned+walch_et_al": "Healthy+Clinical",
-    # "hf_cleaned+walch_et_al": "Clinical+Healthy",
     "walch_et_al+hf_cleaned": "Clinical+Healthy"
 }
 
@@ -30,10 +30,6 @@ PSG_DT = 30  # seconds
 ACC_HZ = 50  # Hz, the expected sampling frequency of the accelerometer data
 END_HZ = 32
 MINIMUM_ACCEL_SAMPLES_PER_PSG = END_HZ
-# FRACTION_OF_PSG = 0.75  # Fraction of PSG data to consider for accelerometer data
-# MINIMUM_ACCEL_SAMPLES_PER_PSG = (
-#     ACC_HZ * PSG_DT * FRACTION_OF_PSG
-# )  # Minimum number of accelerometer samples per PSG file
 PSG_MASK = -1  # Mask value for PSG data, used to indicate missing or invalid data
 PSG_COL = "PSG"  # The name of the PSG column in the data files
 PSG_MAPPING_DREAMT = {
@@ -43,6 +39,15 @@ PSG_MAPPING_DREAMT = {
     "N1": 1,
     "N2": 2,
     "N3": 3,
+    "R": 5,
+}
+PSG_MAPPING_WEAVER = {
+    "L": PSG_MASK,
+    "W": 0,
+    "N1": 1,
+    "N2": 2,
+    "N3": 3,
+    "N4": 4,
     "R": 5,
 }
 PSG_STAGING_LEGEND = {

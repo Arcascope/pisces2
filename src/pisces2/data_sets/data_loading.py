@@ -62,54 +62,5 @@ def determine_header_rows_and_delimiter(
         return header_row_count, None
 
 
-def load_weaver(
-    accel_df: pd.DataFrame, psg_df: pd.DataFrame
-) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """
-    Load accelerometer and PSG data Weaver et al's CSV files.
-
-    These come with the columns:
-        Accelerometer, from apple:
-            appleTime,applex,appley,applez,applemagnitude,appleenmo,timestamp
-        PSG:
-            psgtime,psgstg,labels,timestamp,Time
-
-    We will return accelerometer data with columns:
-        timestamp->TIMESTAMP_COL,
-        x->X_COL,
-        y->Y_COL,
-        z->Z_COL
-    And PSG data with columns:
-        timestamp->TIMESTAMP_COL,
-        psg->PSG_COL
-    """
-
-    accel_cols_keep = ["timestamp", "applex", "appley", "applez"]
-    psg_cols_keep = ["timestamp", "psgstg"]
-
-    accel_df = accel_df[accel_cols_keep]
-    psg_df = psg_df[psg_cols_keep]
-    accel_df.columns = [TIMESTAMP_COL, X_COL, Y_COL, Z_COL]
-    psg_df.columns = [TIMESTAMP_COL, PSG_COL]
-    return accel_df, psg_df
 
 
-def get_subject_data(data, subject_id: str):
-    """
-    Get accelerometer and PSG data for a specific subject from a DataSetObject.
-    
-    Args:
-        data: DataSetObject instance
-        subject_id: Subject identifier
-        
-    Returns:
-        Tuple of (accelerometer_data, psg_data) DataFrames with standardized column names
-    """
-    accelerometer_data = data.get_feature_data("accelerometer", subject_id)
-    if accelerometer_data is not None:
-        accelerometer_data.columns = [TIMESTAMP_COL, X_COL, Y_COL, Z_COL]
-    psg_data = data.get_feature_data("psg", subject_id)
-    if psg_data is not None:
-        psg_data.columns = [TIMESTAMP_COL, PSG_COL]
-
-    return accelerometer_data, psg_data
