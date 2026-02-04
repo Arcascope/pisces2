@@ -122,6 +122,7 @@ class ModelIOBundle:
             }
 
             for i, bundle in enumerate(set_bundles):
+                bundle.X[np.isnan(bundle.X)] = nan_to
                 bundle.X -= features_mean
                 bundle.X /= features_std + 1e-7
                 bundle.X = utils.pad_or_truncate(bundle.X,
