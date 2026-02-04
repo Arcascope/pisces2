@@ -32,12 +32,11 @@ from pisces2.constants import (
 )
 
 # Export DataSetObject
-from pisces2.data_sets.data_set_object import DataSetObject
+from pisces2.data_sets.data_set_object import DataSetObject, get_subject_data
 
 # Export data loading functions
 from pisces2.data_sets.data_loading import (
     determine_header_rows_and_delimiter,
-    get_subject_data,
 )
 
 # Export data processing functions

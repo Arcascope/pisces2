@@ -215,7 +215,6 @@ class CVOrchestrator:
         loaded_sets = proc.load_data(
             self.data_sets,
             cache_dir=self.feature_cache_dir,
-            steps_name=self.processing_type,
         )
 
         io_bundle = proc.prepare_io(

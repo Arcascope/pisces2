@@ -77,6 +77,7 @@ class ModelIOBundle:
                               target_X_length: int,
                               target_y_length: int,
                               y_padding_value: int = -2,
+                              nan_to: float = 0.0
                               ) -> "ModelIOBundle":
         """Combines a list of bundles after normalizing the bundles[i].bundle.X[j] that all come from the same data set to be centered and have unit variance, based on times where the features on the given channel are below the given threshold.
 
@@ -109,6 +110,8 @@ class ModelIOBundle:
             #   => (B_i * T_i, F_0, F_1, ...)
             unbatched_X = np.concatenate(
                 [b._unbatched_X() for b in set_bundles], axis=0)
+            
+            unbatched_X[np.isnan(unbatched_X)] = nan_to
             
             normalization_region = unbatched_X[:, feature_index] < normalize_below
             features_mean = np.mean(unbatched_X[normalization_region], axis=0)
