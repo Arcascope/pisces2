@@ -41,7 +41,8 @@ class TwoPathModelConfig(ModelConfig):
     dilation_multiplier: int = 3
     n_main_layers: int = 2
     n_dilated_layers: int = 2
-    l1reg: float = 3e-5
+    l1reg: float = 1e-3
+    l2reg: float = 1e-4
     tvreg: float = 0.1
     fftreg: float = 0.0
     channels: int = 1
@@ -324,8 +325,6 @@ class TwoPathSleepModel(CVKerasWrapper):
         self.kernel_width = config.kernel_width
         self.base_dilation = config.base_dilation
         self.dilation_multiplier = config.dilation_multiplier
-        self.layer_regularization = config.l1reg
-        self.tv_regularization = config.tvreg
         self.regularizer_name = config.regularizer
         self.final_regularizer_name = config.final_regularizer
         self.channels = config.channels
@@ -354,12 +353,22 @@ class TwoPathSleepModel(CVKerasWrapper):
         # Internal Keras model (built lazily)
         self.model: keras.Model | None = None
 
-    def _get_regularizer(self, regularizer_name: str) -> keras.regularizers.Regularizer | None:
+    def _get_regularizer(
+        self, regularizer_name: str
+    ) -> keras.regularizers.Regularizer | None:
         """Return a regularizer for Conv1D layers."""
         if regularizer_name == "l1":
-            return keras.regularizers.L1(self.layer_regularization)
+            return keras.regularizers.L1(self.config.l1reg)
         elif regularizer_name == "l1l2":
-            return keras.regularizers.L1L2(l1=self.layer_regularization, l2=1e-4)
+            return keras.regularizers.L1L2(l1=self.config.l1reg, l2=self.config.l2reg)
+        elif regularizer_name == "tv":
+            return TotalVariationRegularizer(
+                l1=self.config.l1reg,
+                l2=self.config.l2reg,
+                tv=self.config.tvreg,
+            )
+
+        return None
         return None
 
     def _build_model(self, input_shape: Tuple[int, ...]) -> keras.Model:
@@ -371,7 +380,6 @@ class TwoPathSleepModel(CVKerasWrapper):
         Returns:
             A Keras Functional API model
         """
-        regularizer = self._get_regularizer(self.regularizer_name)
         inputs = keras.Input(shape=input_shape, name="input")
 
         # Build branches based on configuration
@@ -411,7 +419,7 @@ class TwoPathSleepModel(CVKerasWrapper):
                 base_filters=self.base_filters,
                 filters_multiplier=self.filters_multiplier,
                 kernel_size=self.kernel_width,
-                regularizer=regularizer,
+                regularizer=self._deep_regularizer,
                 name="main_branch",
                 channels_in=bool(self.channels),
                 channels_out=True,
@@ -428,7 +436,7 @@ class TwoPathSleepModel(CVKerasWrapper):
                 kernel_size=self.kernel_width,
                 base_dilation=self.base_dilation,
                 dilation_multiplier=self.dilation_multiplier,
-                regularizer=regularizer,
+                regularizer=self._deep_regularizer,
                 name="wide_branch",
                 channels_in=bool(self.channels),
                 channels_out=True,
@@ -596,4 +604,3 @@ class TwoPathSleepModel(CVKerasWrapper):
         with open(tflite_path, "wb") as f:
             f.write(tflite_model)
         print(f"Converted model to TFLite and saved to {tflite_path}")
-
