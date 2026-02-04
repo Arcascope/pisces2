@@ -11,7 +11,7 @@ from typing import DefaultDict, Dict, Iterable, List
 import pandas as pd
 
 from pisces2.arcana import IdExtractor
-from pisces2.constants import LOG_LEVEL
+from pisces2.constants import LOG_LEVEL, PSG_COL, TIMESTAMP_COL, X_COL, Y_COL, Z_COL
 from .data_loading import determine_header_rows_and_delimiter
 
 
@@ -400,3 +400,23 @@ class DataSetObject:
                     warnings.warn(f"No data found for {feature} and {id}")
                     continue
                 data.write_csv(feature_path.joinpath(f"{id}.csv"))
+
+def get_subject_data(data: DataSetObject, subject_id: str):
+    """
+    Get accelerometer and PSG data for a specific subject from a DataSetObject.
+    
+    Args:
+        data: DataSetObject instance
+        subject_id: Subject identifier
+        
+    Returns:
+        Tuple of (accelerometer_data, psg_data) DataFrames with standardized column names
+    """
+    accelerometer_data = data.get_feature_data("accelerometer", subject_id)
+    if accelerometer_data is not None:
+        accelerometer_data.columns = [TIMESTAMP_COL, X_COL, Y_COL, Z_COL]
+    psg_data = data.get_feature_data("psg", subject_id)
+    if psg_data is not None:
+        psg_data.columns = [TIMESTAMP_COL, PSG_COL]
+
+    return accelerometer_data, psg_data

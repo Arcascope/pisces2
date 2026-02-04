@@ -80,6 +80,7 @@ class ComputeJerk(ProcessingStep[senpy.AccelerometerData, senpy.JerkData]):
             x=accel.x,
             y=accel.y,
             z=accel.z,
+            ts_unit='us'
         )
         return jerk
 
@@ -420,7 +421,6 @@ class NamedDF:
 def load_data(
     data_sets: List[pds.DataSetObject],
     cache_dir: Path | None = None,
-    steps_name: str | None = None,
 ) -> List[NamedDF]:
     """Load raw accelerometer and PSG data for given data sets.
 
@@ -446,11 +446,20 @@ def load_data(
                     )
                     continue
             accel_df, psg_df = pds.get_subject_data(data_set, subject_id)
-            if accel_df is None or psg_df is None:
+            id_str = f"{data_set.name} subject {subject_id}"
+            if accel_df is None:
                 print(
-                    f"Skipping {data_set.name} subject {subject_id} due to missing data."
+                    f"Skipping {id_str} due to missing accelerometer. PSG is {"also" if psg_df is None else "not"} missing."
                 )
                 continue
+            elif  psg_df is None:
+                print(
+                    f"Skipping {id_str} due to missing PSG."
+                )
+                continue
+            else:
+                print(f"Data all loaded for {id_str}")
+            
             # Handle dataset-specific preprocessing
             # TODO: there should be a data set config for this
             if "dreamt" in data_set.name:
@@ -458,6 +467,10 @@ def load_data(
                 accel_df.iloc[:, 1:] /= 64.0
             if "hf" in data_set.name:
                 psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_NO_N4)
+            if "weaver" in data_set.name:
+                psg_df = pds.psg_map(psg_df, pds.PSG_MAPPING_WEAVER)
+                if "L" in psg_df['PSG'].unique():
+                    print("L remains")
             loaded_data.append(
                 NamedDF(
                     subject_id=subject_id,

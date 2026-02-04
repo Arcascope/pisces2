@@ -13,7 +13,7 @@
     "kernel_width": 101,
     "n_main_layers": 0,
     "n_dilated_layers": 0,
-    "l1reg": 3.0e-05
+    "l1reg": 1e-3
   },
   "cv_config": {
     "run_extn": "LogReg-tr-healthy",

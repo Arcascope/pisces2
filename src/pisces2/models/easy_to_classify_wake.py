@@ -3,12 +3,81 @@ import json
 from pathlib import Path
 from typing import ClassVar, List, Tuple
 import keras
+import tensorflow as tf
 import numpy as np
-from keras import layers
 
 from pisces2 import constants
+from pisces2.masked_metrics import MaskedClassAccuracy, MaskedFocalLoss
 from pisces2.configuration.model_configuration import ModelConfig
 from pisces2.models.cv_keras_wrapper import CVKerasWrapper
+
+
+@keras.saving.register_keras_serializable()
+class TrainableGaussianSmoother(keras.layers.Layer):
+    """A Gaussian smoother with trainable sigma and amplitude.
+
+    The kernel is always a pure Gaussian: A * exp(-0.5 * t^2 / sigma^2)
+    where t = np.linspace(-3 * sigma_0, 3 * sigma_0, kernel_width) is fixed
+    based on the initial sigma_0 = kernel_width / 6.
+    """
+
+    def __init__(self, kernel_width: int, trainable: bool = False, **kwargs):
+        super().__init__(**kwargs)
+        self.kernel_width = kernel_width
+        self._trainable_params = trainable
+
+        # Initial sigma (same as before)
+        self.sigma_0 = kernel_width / 6.0
+
+        # Fixed time grid based on initial sigma
+        self.t = np.linspace(-3 * self.sigma_0, 3 * self.sigma_0, kernel_width).astype(
+            np.float32
+        )
+
+    def build(self, input_shape):
+        # Initialize log_sigma and log_A
+        # Initial A is chosen so the kernel sums to 1 (like before)
+        initial_kernel = np.exp(-0.5 * (self.t / self.sigma_0) ** 2)
+        initial_A = 1.0 / np.sum(initial_kernel)
+
+        self.log_sigma = self.add_weight(
+            name="log_sigma",
+            shape=(),
+            initializer=keras.initializers.Constant(np.log(self.sigma_0)),
+            trainable=self._trainable_params,
+        )
+        self.log_A = self.add_weight(
+            name="log_A",
+            shape=(),
+            initializer=keras.initializers.Constant(np.log(initial_A)),
+            trainable=self._trainable_params,
+        )
+        super().build(input_shape)
+
+    def call(self, inputs):
+        # Compute current sigma and A
+        sigma = keras.ops.exp(self.log_sigma)
+        A = keras.ops.exp(self.log_A)
+
+        # Compute Gaussian kernel: A * exp(-0.5 * t^2 / sigma^2)
+        t_tensor = keras.ops.convert_to_tensor(self.t, dtype=inputs.dtype)
+        kernel = A * keras.ops.exp(-0.5 * (t_tensor / sigma) ** 2)
+
+        # Reshape for conv1d: (kernel_size, in_channels, out_channels)
+        kernel = keras.ops.reshape(kernel, (self.kernel_width, 1, 1))
+
+        # Apply convolution (inputs shape: batch, time, 1)
+        return keras.ops.conv(inputs, kernel, padding="same")
+
+    def get_config(self):
+        config = super().get_config()
+        config.update(
+            {
+                "kernel_width": self.kernel_width,
+                "trainable": self._trainable_params,
+            }
+        )
+        return config
 
 
 @dataclass
@@ -22,6 +91,7 @@ class EasyToClassifyWakeConfig(ModelConfig):
     Attributes:
         kernel_width: Width of the Gaussian kernel for smoothing
         mean_cutoff_scalar: Scalar to multiply the time-averaged signal
+        trainable: If True, the Gaussian kernel's sigma and amplitude are learnable
     """
 
     num_classes: int = 2
@@ -30,6 +100,7 @@ class EasyToClassifyWakeConfig(ModelConfig):
     x_length: int = constants.MAX_INPUT_LEN
     y_length: int = constants.MAX_INPUT_LEN // 2
     returns_logits: bool = True
+    trainable: bool = False
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -70,7 +141,7 @@ class EasyToClassifyWakeConfig(ModelConfig):
 
 
 @keras.saving.register_keras_serializable(package="pisces2")
-class GaussianSmoothingLayer(layers.Layer):
+class GaussianSmoothingLayer(keras.layers.Layer):
     """A fixed Gaussian smoothing layer for 1D signals.
 
     This layer applies a Gaussian kernel convolution to smooth the input signal.
@@ -103,7 +174,6 @@ class GaussianSmoothingLayer(layers.Layer):
     def call(self, inputs):
         # Apply 1D convolution with the Gaussian kernel
         # inputs shape: (batch, time, 1)
-        import tensorflow as tf
 
         return tf.nn.conv1d(inputs, self._kernel, stride=1, padding="SAME")
 
@@ -114,7 +184,7 @@ class GaussianSmoothingLayer(layers.Layer):
 
 
 @keras.saving.register_keras_serializable(package="pisces2")
-class FrequencySumLayer(layers.Layer):
+class FrequencySumLayer(keras.layers.Layer):
     """Sums input along the frequency axis and handles channel reduction."""
 
     def call(self, inputs):
@@ -129,7 +199,7 @@ class FrequencySumLayer(layers.Layer):
 
 
 @keras.saving.register_keras_serializable(package="pisces2")
-class CenteringLayer(layers.Layer):
+class CenteringLayer(keras.layers.Layer):
     """Subtracts a time-averaged version of the signal and applies ReLU."""
 
     def __init__(
@@ -160,7 +230,7 @@ class CenteringLayer(layers.Layer):
 
 
 @keras.saving.register_keras_serializable(package="pisces2")
-class ScaleLayer(layers.Layer):
+class ScaleLayer(keras.layers.Layer):
     """Multiplies input by a fixed scale factor."""
 
     def __init__(self, scale_factor: float = 1.0, **kwargs):
@@ -177,7 +247,24 @@ class ScaleLayer(layers.Layer):
 
 
 @keras.saving.register_keras_serializable(package="pisces2")
-class ProbabilityOutputLayer(layers.Layer):
+class ReplaceNaNLayer(keras.layers.Layer):
+    """Replaces NaN values with zeros."""
+
+    def __init__(self, replacement_value: float = 0.0, **kwargs):
+        super().__init__(**kwargs)
+        self.replacement_value = replacement_value
+
+    def call(self, inputs):
+        return keras.ops.where(keras.ops.isnan(inputs), self.replacement_value, inputs)
+
+    def get_config(self):
+        config = super().get_config()
+        config.update({"replacement_value": self.replacement_value})
+        return config
+
+
+@keras.saving.register_keras_serializable(package="pisces2")
+class ProbabilityOutputLayer(keras.layers.Layer):
     """Converts smoothed frequency sum to class logits."""
 
     def __init__(self, num_classes: int = 2, **kwargs):
@@ -251,8 +338,14 @@ class EasyToClassifyWakeClassifier(CVKerasWrapper):
             )
 
         self.kernel_width = config.kernel_width
+        self.smoother = TrainableGaussianSmoother(
+            kernel_width=config.kernel_width,
+            trainable=config.trainable,
+            name="gaussian_smoother",
+        )
         self.mean_cutoff_scalar = config.mean_cutoff_scalar
         self.num_classes = config.num_classes
+        self._trainable = config.trainable
 
         # Internal Keras model (will be built lazily on first use)
         self.model: keras.Model | None = None
@@ -268,8 +361,11 @@ class EasyToClassifyWakeClassifier(CVKerasWrapper):
         """
         inputs = keras.Input(shape=input_shape, name="input")
 
+        # Replace NaN with zeros to prevent propagation through smoothing
+        x = ReplaceNaNLayer(name="replace_nan")(inputs)
+
         # Sum along frequency axis (handles both 3D and 4D inputs)
-        x = FrequencySumLayer(name="freq_sum")(inputs)
+        x = FrequencySumLayer(name="freq_sum")(x)
 
         # Apply Gaussian smoothing
         x = GaussianSmoothingLayer(
@@ -286,7 +382,7 @@ class EasyToClassifyWakeClassifier(CVKerasWrapper):
         # Downsample time resolution
         if self.time_downsample_rate > 1:
             # Multiply by pool size to preserve energy
-            x = layers.AveragePooling1D(
+            x = keras.layers.AveragePooling1D(
                 pool_size=self.time_downsample_rate,
                 strides=self.time_downsample_rate,
                 name="time_downsample",
@@ -320,13 +416,56 @@ class EasyToClassifyWakeClassifier(CVKerasWrapper):
         train_verbose: int = 1,
         fit_seed: int | None = None,
     ):
-        """This model is not trainable - it uses fixed Gaussian smoothing."""
-        # Build model if not already built
-        if self.model is None and train_x is not None:
-            input_shape = train_x.shape[1:]
-            self.model = self._build_model(input_shape)
-        # No training needed for this fixed model
-        pass
+        if not self._trainable:
+            return
+
+        if fit_seed is not None:
+            keras.utils.set_random_seed(fit_seed)
+
+        # Build the model with the input shape before compiling/fitting
+        # This is required so that load_weights() works after training
+        if not self.built:
+            self.build(train_x.shape)
+
+        self.compile(
+            optimizer=keras.optimizers.AdamW(
+                learning_rate=initial_lr,
+                weight_decay=weight_decay,
+            ),
+            loss=MaskedFocalLoss(num_classes=self.num_classes),
+            metrics=[
+                MaskedClassAccuracy(
+                    i, class_name=constants.get_class_names(self.num_classes)[i]
+                )
+                for i in range(self.num_classes)
+            ],
+        )
+
+        validation_data = None
+        if val_x is not None and val_y is not None:
+            validation_data = (val_x, val_y)
+
+        if checkpoint_path is not None:
+            callbacks.append(
+                keras.callbacks.ModelCheckpoint(
+                    filepath=checkpoint_path, save_best_only=True, monitor="val_loss"
+                )
+            )
+
+        history = self.fit(
+            train_x,
+            train_y,
+            validation_data=validation_data,
+            epochs=epochs,
+            batch_size=batch_size,
+            callbacks=callbacks,
+            verbose=train_verbose,
+        )
+
+        if checkpoint_path is not None:
+            self.load_weights(checkpoint_path)
+
+        return history
 
     def infer(self, input_x: np.ndarray) -> np.ndarray:
         """Run inference on input data."""
