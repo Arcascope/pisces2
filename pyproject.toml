@@ -36,6 +36,11 @@ dependencies = [
   "senpy @ git+ssh://git@github.com/Arcascope/sensor_preprocessing_cpp.git@main#subdirectory=senpy",
   "ydf",
   "pytest",
+  # HPO and configuration management
+  "optuna>=3.0.0",       # Hyperparameter optimization framework
+  "pyyaml>=6.0",         # YAML configuration support
+  "plotly>=5.0.0",       # Interactive HPO visualizations
+  "kaleido>=0.2.1",      # Static image export for Plotly
 ]
 
 [project.urls]

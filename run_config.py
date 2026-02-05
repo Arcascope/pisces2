@@ -32,8 +32,10 @@ from pisces2.configuration import (
     TrainingConfig,
     get_config_by_name,
 )
+from pisces2.configuration.config_loader import ConfigLoader
 from pisces2.cv_orchestrator import CVOrchestrator
 from pisces2.data_sets import DataSetObject
+from pisces2 import templates
 
 
 # =============================================================================
@@ -257,6 +259,154 @@ def timed_run_wrapper(run_fn: Callable, *args, **kwargs):
 
 
 # =============================================================================
+# Template Management Functions
+# =============================================================================
+
+
+def list_all_templates():
+    """List all available config templates."""
+    print("\n" + "=" * 80)
+    print("AVAILABLE TEMPLATES")
+    print("=" * 80)
+
+    print("\n📦 Experiment Templates (Full Configs):")
+    print("-" * 80)
+    experiments = sorted(templates.experiments.EXPERIMENTS.keys())
+    for exp in experiments:
+        print(f"  • {exp}")
+
+    print("\n🧠 Model Templates:")
+    print("-" * 80)
+    models = sorted(templates.models.MODEL_TEMPLATES.keys())
+    for model in models:
+        print(f"  • {model}")
+
+    print("\n🔄 Cross-Validation Templates:")
+    print("-" * 80)
+    cvs = sorted(templates.cross_validation.CV_TEMPLATES.keys())
+    for cv in cvs:
+        print(f"  • {cv}")
+
+    print("\n⚙️  Training Templates:")
+    print("-" * 80)
+    trainings = sorted(templates.training.TRAINING_TEMPLATES.keys())
+    for training in trainings:
+        print(f"  • {training}")
+
+    print("\n🔧 Processing Templates:")
+    print("-" * 80)
+    processings = sorted(templates.processing.PROCESSING_TEMPLATES.keys())
+    for processing in processings:
+        print(f"  • {processing}")
+
+    print("\n" + "=" * 80)
+    print(f"Total: {len(experiments)} experiments, {len(models)} models, "
+          f"{len(cvs)} CV configs, {len(trainings)} training configs, "
+          f"{len(processings)} processing configs")
+    print("=" * 80 + "\n")
+
+
+def generate_config_from_template(template_name: str, output_path: Path, format: str = "json"):
+    """
+    Generate a config file from an experiment template.
+
+    Args:
+        template_name: Name of experiment template
+        output_path: Where to save the generated config
+        format: "json" or "yaml"
+    """
+    if template_name not in templates.experiments.EXPERIMENTS:
+        print(f"❌ Error: Unknown template '{template_name}'")
+        print(f"\nAvailable templates:")
+        for name in sorted(templates.experiments.EXPERIMENTS.keys()):
+            print(f"  • {name}")
+        return False
+
+    experiment = templates.experiments.EXPERIMENTS[template_name]
+
+    try:
+        if format == "json":
+            ConfigLoader.save_config_as_json(experiment, output_path)
+        elif format == "yaml":
+            ConfigLoader.save_config_as_yaml(experiment, output_path)
+        else:
+            print(f"❌ Error: Unknown format '{format}'. Use 'json' or 'yaml'.")
+            return False
+
+        print(f"✓ Generated {format.upper()} config: {output_path}")
+        return True
+    except Exception as e:
+        print(f"❌ Error generating config: {e}")
+        import traceback
+        traceback.print_exc()
+        return False
+
+
+def run_from_template(template_name: str):
+    """
+    Run an experiment directly from a template (no file needed).
+
+    Args:
+        template_name: Name of experiment template
+    """
+    if template_name not in templates.experiments.EXPERIMENTS:
+        print(f"❌ Error: Unknown template '{template_name}'")
+        print(f"\nAvailable templates:")
+        for name in sorted(templates.experiments.EXPERIMENTS.keys()):
+            print(f"  • {name}")
+        return None
+
+    print(f"📋 Running experiment from template: {template_name}")
+    experiment = templates.experiments.EXPERIMENTS[template_name]
+
+    # Convert to JSON dict format expected by run_from_json
+    json_dict = ConfigLoader._config_to_dict(experiment)
+
+    return run_from_json(json_dict)
+
+
+def run_batch_experiments(yaml_config: dict):
+    """
+    Run multiple experiments from a YAML batch config.
+
+    Args:
+        yaml_config: Dict with 'experiments' key containing multiple experiment configs
+    """
+    if "experiments" not in yaml_config:
+        print("❌ Error: YAML config must have 'experiments' key for batch mode")
+        return None
+
+    experiments = yaml_config["experiments"]
+    results = {}
+
+    print(f"\n{'=' * 80}")
+    print(f"BATCH EXPERIMENT MODE: Running {len(experiments)} experiments")
+    print(f"{'=' * 80}\n")
+
+    for exp_name, exp_config in experiments.items():
+        print(f"\n{'=' * 80}")
+        print(f"🚀 Running experiment: {exp_name}")
+        print(f"{'=' * 80}\n")
+
+        try:
+            result = run_from_json(exp_config)
+            results[exp_name] = result
+            print(f"\n✓ Completed: {exp_name}")
+        except Exception as e:
+            print(f"\n❌ Failed: {exp_name}")
+            print(f"Error: {e}")
+            import traceback
+            traceback.print_exc()
+            results[exp_name] = None
+
+    print(f"\n{'=' * 80}")
+    print(f"BATCH COMPLETE: {len([r for r in results.values() if r is not None])}/{len(experiments)} succeeded")
+    print(f"{'=' * 80}\n")
+
+    return results
+
+
+# =============================================================================
 # Example JSON Configurations
 # =============================================================================
 
@@ -282,56 +432,175 @@ if __name__ == "__main__":
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Run an experiment from a JSON config
+  # List all available templates
+  python run_config.py --list-templates
+
+  # Generate config from template
+  python run_config.py --generate LSTM_train_healthy_test_hc -o config.json
+  python run_config.py --generate LogReg_train_clinical_test_hc -o config.yaml --format yaml
+
+  # Run directly from template (no file needed)
+  python run_config.py --template LSTM_train_healthy_test_hc
+
+  # Run from JSON config (traditional)
   python run_config.py --json example_configs/LogReg_healthy.json
-  
-  # Run with custom output directory
-  python run_config.py --json config.json --output-dir ./my_results
+
+  # Run from YAML config
+  python run_config.py --yaml experiments/lstm_healthy.yaml
+
+  # Run batch experiments from YAML
+  python run_config.py --yaml experiments/suite.yaml --batch
+
+  # Run HPO from config
+  python run_config.py --json experiments/rf_hpo.json --hpo
         """,
     )
+
+    # Template operations
     parser.add_argument(
-        "--json", "-j", type=str, help="Path to JSON configuration file"
+        "--list-templates",
+        action="store_true",
+        help="List all available config templates"
     )
     parser.add_argument(
-        "--output-dir", "-o", type=str, help="Override results base directory"
+        "--generate",
+        type=str,
+        metavar="TEMPLATE",
+        help="Generate config file from template name"
     )
+    parser.add_argument(
+        "--template",
+        type=str,
+        metavar="TEMPLATE",
+        help="Run experiment directly from template (no file needed)"
+    )
+
+    # Config file inputs
+    parser.add_argument(
+        "--json", "-j",
+        type=str,
+        help="Path to JSON configuration file"
+    )
+    parser.add_argument(
+        "--yaml", "-y",
+        type=str,
+        help="Path to YAML configuration file"
+    )
+
+    # Output options
+    parser.add_argument(
+        "--output", "-o",
+        type=str,
+        help="Output path for --generate (default: <template>.json)"
+    )
+    parser.add_argument(
+        "--format",
+        choices=["json", "yaml"],
+        default="json",
+        help="Output format for --generate (default: json)"
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=str,
+        help="Override results base directory"
+    )
+
+    # Experiment modes
+    parser.add_argument(
+        "--hpo",
+        action="store_true",
+        help="Run hyperparameter optimization mode"
+    )
+    parser.add_argument(
+        "--batch", "-b",
+        action="store_true",
+        help="Run batch of experiments from YAML"
+    )
+
+    # Additional options
     parser.add_argument(
         "--diagnosis-csv",
         type=str,
-        help="Path to clinical diagnosis CSV file (optional). This will be added to the JSON config and forwarded to the live plotter.",
+        help="Path to clinical diagnosis CSV file (optional)"
     )
     parser.add_argument(
         "--title-tag",
         type=str,
-        help="Custom title tag for live plotting (optional)",
+        help="Custom title tag for live plotting (optional)"
     )
 
     args = parser.parse_args()
 
-    if not args.json:
-        parser.print_help()
-        print("\nError: --json argument is required")
-        exit(1)
+    # Handle template operations (these exit after completing)
+    if args.list_templates:
+        list_all_templates()
+        exit(0)
+
+    if args.generate:
+        output_path = Path(args.output) if args.output else Path(f"{args.generate}.{args.format}")
+        success = generate_config_from_template(args.generate, output_path, args.format)
+        exit(0 if success else 1)
+
+    if args.template:
+        # Run directly from template
+        results = timed_run_wrapper(run_from_template, args.template)
+        print("\n✓ Done!")
+        exit(0)
 
     # Override results directory if specified
     if args.output_dir:
         RESULTS_BASE_DIR = Path(args.output_dir)
 
-    # Load and validate JSON
-    json_path = Path(args.json)
-    if not json_path.exists():
-        raise FileNotFoundError(f"Configuration file not found: {json_path}")
+    # Load configuration from JSON or YAML
+    json_dict = None
 
-    print(f"Loading configuration from: {json_path}")
-    with open(json_path, "r") as f:
-        json_dict = json.load(f)
+    if args.json:
+        json_path = Path(args.json)
+        if not json_path.exists():
+            raise FileNotFoundError(f"Configuration file not found: {json_path}")
 
-    # If user provided diagnosis CSV on CLI, inject/override into JSON config
+        print(f"Loading configuration from: {json_path}")
+        json_dict = ConfigLoader.load_config(json_path)
+
+    elif args.yaml:
+        yaml_path = Path(args.yaml)
+        if not yaml_path.exists():
+            raise FileNotFoundError(f"Configuration file not found: {yaml_path}")
+
+        print(f"Loading configuration from: {yaml_path}")
+        json_dict = ConfigLoader.load_yaml(yaml_path)
+
+        # Check for batch mode
+        if args.batch:
+            if "experiments" in json_dict:
+                results = run_batch_experiments(json_dict)
+                print("\n✓ Done!")
+                exit(0)
+            else:
+                print("❌ Error: --batch requires YAML with 'experiments' key")
+                exit(1)
+
+    else:
+        parser.print_help()
+        print("\n❌ Error: Must specify one of: --json, --yaml, --template, --generate, or --list-templates")
+        exit(1)
+
+    # Inject CLI overrides into config
     if args.diagnosis_csv:
         json_dict["diagnosis_csv"] = Path(args.diagnosis_csv)
 
     if args.title_tag:
         json_dict["title_tag"] = args.title_tag
+
+    # Check if HPO mode
+    if args.hpo or "hpo_config" in json_dict:
+        print("\n" + "=" * 80)
+        print("⚡ HPO MODE ENABLED")
+        print("=" * 80 + "\n")
+        # TODO: Implement HPO orchestrator
+        print("⚠️  HPO not yet implemented. Running standard experiment for now.")
+        # For now, fall through to regular execution
+        # Later: results = timed_run_wrapper(run_hpo_from_json, json_dict)
 
     # Run experiment
     results = timed_run_wrapper(run_from_json, json_dict)
