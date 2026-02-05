@@ -137,7 +137,7 @@ def leave_one_out_with_scorer(
     dataset_names = np.array(dataset_names)
 
     # sort by subject ID, then data set name.
-    sort_key = np.lexsort((dataset_names, subject_ids))
+    sort_key = np.lexsort((subject_ids, dataset_names))
 
     subject_ids = subject_ids[sort_key]
     dataset_names = dataset_names[sort_key]
