@@ -2,7 +2,7 @@ from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 from time import time
-from typing import ClassVar, Dict
+from typing import ClassVar, Dict, Optional
 import numpy as np
 import ydf
 from pisces2 import constants
@@ -18,6 +18,14 @@ class RandomForestConfig(ModelConfig):
     y_length: int = constants.MAX_INPUT_LEN // 2
     window: int = 2 * 45
     returns_logits: bool = False
+
+    # YDF hyperparameters for HPO
+    max_depth: Optional[int] = None
+    min_examples: int = 5
+    bootstrap_size_ratio: float = 1.0
+    num_candidate_attributes_ratio: float = 1.0
+    growing_strategy: str = "LOCAL"
+    split_axis: str = "AXIS_ALIGNED"
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -111,20 +119,41 @@ class RandomForest(CVModel):
         return self.config.y_length
 
     def _make_learner(self, fit_seed: int | None = None) -> ydf.RandomForestLearner:
-        return (
-            ydf.RandomForestLearner(
-                label=self.label_name,
-                weights=self.mask_name,
-                num_trees=self.config.num_trees,
-                random_seed=fit_seed or int(time()),
-            )
-            if self.config.num_trees > 1
-            else ydf.CartLearner(
-                label=self.label_name,
-                weights=self.mask_name,
-                random_seed=fit_seed or int(time()),
-            )
-        )
+        if self.config.num_trees > 1:
+            # RandomForest with multiple trees and full hyperparameter support
+            learner_kwargs = {
+                "label": self.label_name,
+                "weights": self.mask_name,
+                "num_trees": self.config.num_trees,
+                "random_seed": fit_seed or int(time()),
+                "min_examples": self.config.min_examples,
+                "bootstrap_size_ratio": self.config.bootstrap_size_ratio,
+                "num_candidate_attributes_ratio": self.config.num_candidate_attributes_ratio,
+                "growing_strategy": self.config.growing_strategy,
+                "split_axis": self.config.split_axis,
+            }
+
+            # Only add max_depth if it's specified (None means unlimited)
+            if self.config.max_depth is not None:
+                learner_kwargs["max_depth"] = self.config.max_depth
+
+            return ydf.RandomForestLearner(**learner_kwargs)
+        else:
+            # Single tree (CART) learner
+            learner_kwargs = {
+                "label": self.label_name,
+                "weights": self.mask_name,
+                "random_seed": fit_seed or int(time()),
+                "min_examples": self.config.min_examples,
+                "growing_strategy": self.config.growing_strategy,
+                "split_axis": self.config.split_axis,
+            }
+
+            # Only add max_depth if it's specified
+            if self.config.max_depth is not None:
+                learner_kwargs["max_depth"] = self.config.max_depth
+
+            return ydf.CartLearner(**learner_kwargs)
 
     def train_with_callbacks(
         self,
@@ -193,6 +222,6 @@ class RandomForest(CVModel):
         x_2d = self._unbatch_x(x)
         y_1d = self._unbatch_y(y)
         mask = np.where(y_1d < 0, 0.0, 1.0)
-        y_1d = np.where(y_1d < 0, 0, y_1d)
+        y_1d = np.where(y_1d < 0, 0, y_1d).astype(int)  # YDF requires int labels
         return {self.input_name: x_2d, self.label_name: y_1d, self.mask_name: mask}
 

@@ -36,6 +36,8 @@ from pisces2.configuration.config_loader import ConfigLoader
 from pisces2.cv_orchestrator import CVOrchestrator
 from pisces2.data_sets import DataSetObject
 from pisces2 import templates
+from pisces2.models.hpo import HPOConfig, HPOOrchestrator
+import pisces2.processing as proc
 
 
 # =============================================================================
@@ -256,6 +258,115 @@ def timed_run_wrapper(run_fn: Callable, *args, **kwargs):
     print()
     print(f"Total execution time: {hours:02d}:{minutes:02d}:{seconds:02d}")
     return result
+
+
+# =============================================================================
+# HPO Functions
+# =============================================================================
+
+
+def run_hpo_from_json(json_dict: dict):
+    """
+    Run hyperparameter optimization from a JSON configuration.
+
+    Args:
+        json_dict: Configuration dictionary with model_config, cv_config,
+                  training_config, hpo_config, and processing_config
+
+    Returns:
+        Dictionary with HPO results and best model config
+    """
+    # Parse configurations
+    model_cfg_json = json_dict["model_config"].copy()
+    model_name = model_cfg_json.pop("name")
+    config_class = get_config_by_name(model_name)
+    model_config = config_class(**model_cfg_json)
+
+    cv_config = CrossValidationConfig(**json_dict["cv_config"])
+    training_config = TrainingConfig(**json_dict["training_config"])
+    hpo_config = HPOConfig.from_dict(json_dict["hpo_config"])
+
+    # Get processing config
+    processing_config = json_dict.get("processing_config", {})
+    processing_type = processing_config.get("type", "spectrogram")
+    processing_kwargs = processing_config.get("kwargs", {})
+
+    # Get optional parameters
+    diagnosis_csv = json_dict.get("diagnosis_csv")
+    title_tag = json_dict.get("title_tag")
+
+    # Load data sets
+    all_set_names = list(set(
+        cv_config.training_sets + cv_config.testing_sets + cv_config.validation_sets
+    ))
+    data_sets = load_datasets(all_set_names)
+
+    # Prepare data using processing pipeline
+    print("\n" + "=" * 80)
+    print("DATA PREPARATION")
+    print("=" * 80)
+
+    loaded_sets = proc.load_data(data_sets, cache_dir=None)
+    io_bundle = proc.prepare_io(
+        processing_type=processing_type,
+        processing_kwargs=processing_kwargs,
+        data_tuples=loaded_sets,
+        feature_cache_dir=None,
+        target_x_length=model_config.x_length,
+        target_y_length=model_config.y_length,
+    )
+
+    # Filter subjects based on CV config
+    relevant_sets = set(
+        cv_config.training_sets + cv_config.testing_sets + cv_config.validation_sets
+    )
+    n_subjects = len(io_bundle.subject_ids)
+    set_mask = np.zeros(n_subjects, dtype=bool)
+    for dataset_name in relevant_sets:
+        set_mask = set_mask | (io_bundle.datasets == dataset_name)
+
+    io_bundle.X = io_bundle.X[set_mask]
+    io_bundle.y = io_bundle.y[set_mask]
+    io_bundle.subject_ids = io_bundle.subject_ids[set_mask]
+    io_bundle.datasets = io_bundle.datasets[set_mask]
+
+    print(f"Total subjects: {len(io_bundle.subject_ids)}")
+    print(f"Data shape: X={io_bundle.X.shape}, y={io_bundle.y.shape}")
+    print("=" * 80 + "\n")
+
+    # Set up visualization directory if specified
+    if hpo_config.visualization_dir:
+        hpo_config.visualization_dir.mkdir(parents=True, exist_ok=True)
+
+    # Create HPO orchestrator
+    orchestrator = HPOOrchestrator(
+        base_model_config=model_config,
+        cv_config=cv_config,
+        training_config=training_config,
+        hpo_config=hpo_config,
+        io_bundle=io_bundle,
+        model_type=model_name,
+    )
+
+    # Run optimization
+    hpo_results = orchestrator.run_optimization()
+
+    # Save study results
+    output_dir = RESULTS_BASE_DIR / cv_config.run_extn if cv_config.run_extn else RESULTS_BASE_DIR / "hpo_results"
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    study_path = output_dir / "hpo_study.json"
+    orchestrator.save_study(study_path)
+
+    # Save best model config
+    best_config_path = output_dir / "best_model_config.json"
+    ConfigLoader.save_config_as_json(
+        {"model_config": hpo_results["best_model_config"]},
+        best_config_path
+    )
+    print(f"✓ Saved best model config to: {best_config_path}")
+
+    return hpo_results
 
 
 # =============================================================================
@@ -597,12 +708,9 @@ Examples:
         print("\n" + "=" * 80)
         print("⚡ HPO MODE ENABLED")
         print("=" * 80 + "\n")
-        # TODO: Implement HPO orchestrator
-        print("⚠️  HPO not yet implemented. Running standard experiment for now.")
-        # For now, fall through to regular execution
-        # Later: results = timed_run_wrapper(run_hpo_from_json, json_dict)
-
-    # Run experiment
-    results = timed_run_wrapper(run_from_json, json_dict)
+        results = timed_run_wrapper(run_hpo_from_json, json_dict)
+    else:
+        # Run standard experiment
+        results = timed_run_wrapper(run_from_json, json_dict)
 
     print("\n✓ Done!")

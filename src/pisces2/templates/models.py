@@ -132,6 +132,13 @@ RANDOM_FOREST_BASE = RandomForestConfig(
     x_length=1024,
     y_length=1024,
     window=19,  # Odd number for symmetric sliding window
+    # YDF hyperparameters (using defaults, can be tuned with HPO)
+    max_depth=None,  # Unlimited depth
+    min_examples=5,
+    bootstrap_size_ratio=1.0,
+    num_candidate_attributes_ratio=1.0,
+    growing_strategy="LOCAL",
+    split_axis="AXIS_ALIGNED",
 )
 
 RANDOM_FOREST_LARGE = RandomForestConfig(
@@ -140,6 +147,13 @@ RANDOM_FOREST_LARGE = RandomForestConfig(
     x_length=1024,
     y_length=1024,
     window=19,
+    # YDF hyperparameters
+    max_depth=None,
+    min_examples=5,
+    bootstrap_size_ratio=1.0,
+    num_candidate_attributes_ratio=1.0,
+    growing_strategy="LOCAL",
+    split_axis="AXIS_ALIGNED",
 )
 
 RANDOM_FOREST_SMALL = RandomForestConfig(
@@ -148,6 +162,13 @@ RANDOM_FOREST_SMALL = RandomForestConfig(
     x_length=1024,
     y_length=1024,
     window=19,
+    # YDF hyperparameters
+    max_depth=None,
+    min_examples=5,
+    bootstrap_size_ratio=1.0,
+    num_candidate_attributes_ratio=1.0,
+    growing_strategy="LOCAL",
+    split_axis="AXIS_ALIGNED",
 )
 
 DECISION_TREE = RandomForestConfig(
@@ -156,6 +177,13 @@ DECISION_TREE = RandomForestConfig(
     x_length=1024,
     y_length=1024,
     window=19,
+    # YDF hyperparameters (CART doesn't use subsample/num_candidate_attributes_ratio)
+    max_depth=None,
+    min_examples=5,
+    bootstrap_size_ratio=1.0,
+    num_candidate_attributes_ratio=1.0,
+    growing_strategy="LOCAL",
+    split_axis="AXIS_ALIGNED",
 )
 
 # ============================================================================
