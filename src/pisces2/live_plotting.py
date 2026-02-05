@@ -388,6 +388,7 @@ class LiveCVPlotter:
         average: str = "mean",
         mean_curves_only: bool = True,
         add_ci_shading: bool = False,
+        hue_attr: str = "train"
     ):
         curves_by_legend_key = defaultdict(list)
 
@@ -414,8 +415,17 @@ class LiveCVPlotter:
         for dataset_idx, (dataset, curves) in enumerate(data_set_curve_list):
             n_curves = len(curves)
             test_set, train_set, legend_key = dataset
+            def parse_hue_attr(attr: str) -> str:
+                options = ["train", "test", "legend"]
+                outcomes = [train_set, test_set, legend_key]
+                try:
+                    outcome_idx = options.index(attr)
+                    return outcomes[outcome_idx]
+                except ValueError:
+                    raise ValueError(f"hue_attr must be one of: {options}")
             is_etc = "ETC" in legend_key
-            dataset_color = mcolors.to_rgba(plotting.boxen_color_mapper(train_set))
+            color_key = parse_hue_attr(attr=hue_attr)
+            dataset_color = mcolors.to_rgba(plotting.boxen_color_mapper(color_key))
             data_set_style = "-" if not is_etc else ":"
             interpolated_prs = np.zeros((n_curves, common_pr.shape[0]))
             interpolated_thresholds = np.zeros((n_curves, common_pr.shape[0]))
@@ -470,7 +480,7 @@ class LiveCVPlotter:
                 ci = quick_ci95(aucs)
 
                 # Plot mean curve for this dataset
-                train_str = train_set
+                train_str = parse_hue_attr(hue_attr)
                 if is_etc:
                     train_str = f"ETC {train_str}"
                 ax.plot(
@@ -479,7 +489,7 @@ class LiveCVPlotter:
                     color=dataset_color,
                     linewidth=3,
                     ls=data_set_style,
-                    label=f"{train_str} AUC CI: ({mean_auc-ci:.3f}|{mean_auc:.3f}|{mean_auc+ci:.3f})",
+                    label=f"{train_str} AUC CI: ({mean_auc-ci:.6f}|{mean_auc:.6f}|{mean_auc+ci:.6f})",
                 )
 
                 # Add confidence interval for this dataset
@@ -1255,7 +1265,7 @@ class LiveCVPlotter:
         fig, ax = plt.subplot_mosaic(
             mosaic=mosaic, figsize=(25, 10), width_ratios=[1.3 / 2, 1.3 / 2, 1.0, 1.0]
         )
-        self.plot_roc_curves(ax=ax[roc_key], roc_curves=roc_curves)
+        self.plot_roc_curves(ax=ax[roc_key], roc_curves=roc_curves, hue_attr="legend")
         plotting.make_plot_pretty(ax[roc_key])
         boxens = [*mosaic[0][2:], *mosaic[1][2:]]
         for box in boxens:
@@ -1325,10 +1335,10 @@ class LiveCVPlotter:
 
         # datasets of interest and mapping -> colors/markers/pretty names
         # sets = ["walch_et_al", "hf_cleaned", "dreamt"]
-        sets = ["Healthy", "Clinical", "DREAMT"]
+        sets = ["Healthy", "Clinical", "DREAMT", "Weaver"]
         # marker_map = {"walch_et_al": "o", "hf_cleaned": "s", "dreamt": "^"}
-        marker_map = {sets[0]: "o", sets[1]: "s", sets[2]: "^"}
-        colors_map = dict(zip(sets, [cb_colors[0], cb_colors[1], cb_colors[6]]))
+        marker_map = {sets[0]: "o", sets[1]: "s", sets[2]: "^", sets[3]: "D"}
+        colors_map = dict(zip(sets, [cb_colors[0], cb_colors[1], cb_colors[6], cb_colors[7]]))
 
         x_col = "easy_wakes"
         y_col = "auroc"
