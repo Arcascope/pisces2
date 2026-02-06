@@ -15,6 +15,7 @@ from pisces2.models.easy_to_classify_wake import (
 from pisces2.models.random_forests import RandomForest, RandomForestConfig
 from pisces2.models.weaver_lstm import LocalGlobalLSTM, LocalGlobalLSTMConfig
 from pisces2.models.gp_kl import TimePCAClassifier, TimePCAClassifierConfig
+from pisces2.models.transformer_model import TransformerModel, TransformerModelConfig
 from pisces2.saving import PiscesArchive
 
 
@@ -25,6 +26,7 @@ MODEL_REGISTRY: Dict[str, Type[CVModel]] = {
     "EasyToClassifyWakeClassifier": EasyToClassifyWakeClassifier,
     "RandomForest": RandomForest,
     "TimePCAClassifier": TimePCAClassifier,
+    "TransformerModel": TransformerModel,
 }
 
 
@@ -71,12 +73,15 @@ def get_model_factory_from_config(config: ModelConfig) -> Callable[[], CVModel]:
     elif isinstance(config, RandomForestConfig):
         print("Random Forest")
         ModelClass = RandomForest
+    elif isinstance(config, TransformerModelConfig):
+        print("Transformer")
+        ModelClass = TransformerModel
     else:
         raise ValueError(f"Unknown model config type? {type(config)}")
 
     print(f"`config` ModelConfig has type: {type(config)}")
 
     def model_factory() -> CVModel:
-        return ModelClass(**asdict(config))
+        return ModelClass(config=config)
 
     return model_factory
