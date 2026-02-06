@@ -11,7 +11,7 @@ This module provides the HPOOrchestrator class that coordinates:
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, Optional, Callable
+from typing import Any, Dict, List, Optional, Callable
 import json
 import numpy as np
 from sklearn.model_selection import KFold
@@ -21,7 +21,7 @@ from optuna.pruners import MedianPruner, HyperbandPruner
 
 from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig
 from pisces2.model_io import ModelIOBundle
-from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig
+from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig, MetricSpec
 from pisces2.models import CVModel
 from pisces2.masked_metrics import MaskedMetrics
 
@@ -41,6 +41,7 @@ class HPOOrchestrator:
         training_config: TrainingConfig,
         hpo_config: HPOConfig,
         io_bundle: ModelIOBundle,
+        val_io_bundle: ModelIOBundle | None = None,
         model_type: str = "random_forest",
     ):
         """
@@ -52,6 +53,9 @@ class HPOOrchestrator:
             training_config: Training configuration
             hpo_config: HPO-specific configuration
             io_bundle: Prepared data bundle (X, y, subject_ids, datasets)
+                       for training/testing subjects only
+            val_io_bundle: Optional separate validation data bundle for
+                          threshold calibration (mirrors LOO flow)
             model_type: Model type for param space selection
         """
         self.base_model_config = base_model_config
@@ -59,6 +63,7 @@ class HPOOrchestrator:
         self.training_config = training_config
         self.hpo_config = hpo_config
         self.io_bundle = io_bundle
+        self.val_io_bundle = val_io_bundle
         self.model_type = model_type
 
         # Get the appropriate parameter space function
@@ -155,13 +160,17 @@ class HPOOrchestrator:
         X_test = self.io_bundle.X[test_idx]
         y_test = self.io_bundle.y[test_idx]
 
+        # Use separate validation bundle if available, otherwise None
+        val_x = self.val_io_bundle.X if self.val_io_bundle is not None else None
+        val_y = self.val_io_bundle.y if self.val_io_bundle is not None else None
+
         # Train model
         model = model_config.make_model()
         model.train_with_callbacks(
             train_x=X_train,
             train_y=y_train,
-            val_x=X_test,
-            val_y=y_test,
+            val_x=val_x,
+            val_y=val_y,
             initial_lr=self.training_config.lr,
             weight_decay=self.training_config.weight_decay,
             epochs=self.training_config.epochs,
@@ -172,29 +181,27 @@ class HPOOrchestrator:
             fit_seed=self.training_config.run_seed,
         )
 
-        # Evaluate
-        y_pred = model.infer(X_test)
-
-        # Create scorer and compute metric
+        # Create scorer
         scorer = CrossValidationScorer(
-            num_classes=model_config.num_classes,
-            config=ScorerConfig(),
+            output_dir=None,
+            config=ScorerConfig(num_classes=model_config.num_classes),
+            custom_metrics=[MetricSpec("kappa", MaskedMetrics.masked_kappa)],
         )
 
-        # Add predictions
+        # Evaluate using scorer — uses val data for threshold finding
         test_subject_ids = self.io_bundle.subject_ids[test_idx]
         test_datasets = self.io_bundle.datasets[test_idx]
 
-        for i in range(len(test_idx)):
-            scorer.add_prediction(
-                true_labels=y_test[i],
-                predicted_labels=y_pred[i],
-                subject_id=test_subject_ids[i],
-                dataset_name=test_datasets[i],
-            )
-
-        # Compute metrics
-        results = scorer.compute_final_results()
+        results = scorer.evaluate(
+            model=model,
+            val_x=val_x,
+            val_y=val_y,
+            test_x=X_test,
+            test_y=y_test,
+            test_set_names=list(test_datasets),
+            test_ids=list(test_subject_ids),
+            train_dataset_name="hpo",
+        )
 
         # Extract optimization metric
         metric_value = self._extract_metric_from_results(results)
@@ -222,6 +229,10 @@ class HPOOrchestrator:
 
         fold_metrics = []
 
+        # Use separate validation bundle if available, otherwise None
+        val_x = self.val_io_bundle.X if self.val_io_bundle is not None else None
+        val_y = self.val_io_bundle.y if self.val_io_bundle is not None else None
+
         for fold_idx, (train_idx, test_idx) in enumerate(kf.split(range(n_subjects))):
             # Get training and test data
             X_train = self.io_bundle.X[train_idx]
@@ -234,8 +245,8 @@ class HPOOrchestrator:
             model.train_with_callbacks(
                 train_x=X_train,
                 train_y=y_train,
-                val_x=X_test,
-                val_y=y_test,
+                val_x=val_x,
+                val_y=val_y,
                 initial_lr=self.training_config.lr,
                 weight_decay=self.training_config.weight_decay,
                 epochs=self.training_config.epochs,
@@ -246,29 +257,26 @@ class HPOOrchestrator:
                 fit_seed=self.training_config.run_seed,
             )
 
-            # Evaluate
-            y_pred = model.infer(X_test)
-
-            # Create scorer and compute metric
+            # Create scorer
             scorer = CrossValidationScorer(
-                num_classes=model_config.num_classes,
-                config=ScorerConfig(),
+                output_dir=None,
+                config=ScorerConfig(num_classes=model_config.num_classes),
             )
 
-            # Add predictions
+            # Evaluate using scorer — uses val data for threshold finding
             test_subject_ids = self.io_bundle.subject_ids[test_idx]
             test_datasets = self.io_bundle.datasets[test_idx]
 
-            for i in range(len(test_idx)):
-                scorer.add_prediction(
-                    true_labels=y_test[i],
-                    predicted_labels=y_pred[i],
-                    subject_id=test_subject_ids[i],
-                    dataset_name=test_datasets[i],
-                )
-
-            # Compute metrics
-            results = scorer.compute_final_results()
+            results = scorer.evaluate(
+                model=model,
+                val_x=val_x,
+                val_y=val_y,
+                test_x=X_test,
+                test_y=y_test,
+                test_set_names=list(test_datasets),
+                test_ids=list(test_subject_ids),
+                train_dataset_name="hpo",
+            )
 
             # Extract optimization metric
             metric_value = self._extract_metric_from_results(results)
@@ -299,35 +307,34 @@ class HPOOrchestrator:
             "full_loo strategy not yet implemented. Use k_fold or single_fold."
         )
 
-    def _extract_metric_from_results(self, results: Dict[str, Any]) -> float:
+    def _extract_metric_from_results(self, results: List[Dict[str, Any]]) -> float:
         """
         Extract the optimization metric from scorer results.
 
         Args:
-            results: Results dictionary from CrossValidationScorer
+            results: List of per-subject result dicts from CrossValidationScorer.evaluate()
 
         Returns:
-            Metric value
+            Mean metric value across all subjects
 
         Raises:
             ValueError: If metric not found in results
         """
         metric_name = self.hpo_config.optimization_metric
 
-        # Check in various result sections
-        for section in ["overall", "by_dataset", "by_subject"]:
-            if section in results and metric_name in results[section]:
-                value = results[section][metric_name]
-                # Handle dict values (e.g., per-dataset metrics)
-                if isinstance(value, dict):
-                    # Take mean across datasets
-                    value = np.mean(list(value.values()))
-                return value
+        values = []
+        for result in results:
+            if metric_name in result:
+                values.append(result[metric_name])
 
-        raise ValueError(
-            f"Metric '{metric_name}' not found in results. "
-            f"Available keys: {list(results.get('overall', {}).keys())}"
-        )
+        if not values:
+            available = list(results[0].keys()) if results else []
+            raise ValueError(
+                f"Metric '{metric_name}' not found in results. "
+                f"Available keys: {available}"
+            )
+
+        return float(np.mean(values))
 
     def _objective(self, trial: optuna.Trial) -> float:
         """

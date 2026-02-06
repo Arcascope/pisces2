@@ -294,12 +294,12 @@ def evaluate_predictions(
 
 class CSVLogger:
     def __init__(self, filepath: str | None, fieldnames: List[str]):
-        self.filepath = Path(filepath)
 
         self.fieldnames = fieldnames
         self.output_dir = None
         if filepath is not None:
-            self.output_dir = Path(filepath).parent
+            self.filepath = Path(filepath)
+            self.output_dir = self.filepath.parent
             os.makedirs(self.output_dir, exist_ok=True)
             if not self.filepath.exists():
                 # don't knock out existing records or add extra headers.

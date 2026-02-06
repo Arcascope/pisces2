@@ -419,7 +419,8 @@ class CrossValidationScorer(CSVLogger):
             List of result dictionaries (one per test subject)
         """
         # Ensure test_x is batched
-        if test_x.ndim == val_x.ndim - 1:
+        expected_ndim = val_x.ndim if val_x is not None else test_x.ndim
+        if test_x.ndim == expected_ndim - 1:
             test_x = test_x[np.newaxis, ...]
             test_y = test_y[np.newaxis, ...]
 
@@ -436,33 +437,31 @@ class CrossValidationScorer(CSVLogger):
                 f"test batch size ({n_test_subjects})"
             )
 
-        # Get predictions for training data (for threshold finding)
-        # Always flatten training data for threshold finding
-        if verbose:
-            print("Getting predictions on training data for threshold finding...")
+        # Find validation threshold for sleep accuracy
+        val_threshold = None
+        if val_x is not None and val_y is not None:
+            if verbose:
+                print("Getting predictions on validation data for threshold finding...")
 
-        # Get predictions
-        val_pred_logits = model.infer(val_x)
-
-        val_pred_proba = to_numpy(
-            tf.nn.softmax(val_pred_logits, axis=-1)
-            if model.returns_logits()
-            else val_pred_logits
-        )
-
-        # Find threshold on training data
-        if verbose:
-            print(
-                f"Finding threshold for {self.config.target_sleep_accuracy:.1%} sleep accuracy on training data..."
+            val_pred_logits = model.infer(val_x)
+            val_pred_proba = to_numpy(
+                tf.nn.softmax(val_pred_logits, axis=-1)
+                if model.returns_logits()
+                else val_pred_logits
             )
-        val_threshold = self.find_threshold_for_sleep_accuracy(
-            y_true=val_y,
-            y_pred_proba=val_pred_proba,
-            verbose=False,
-        )
 
-        if verbose:
-            print(f"Validation threshold: {val_threshold:.4f}")
+            if verbose:
+                print(
+                    f"Finding threshold for {self.config.target_sleep_accuracy:.1%} sleep accuracy on validation data..."
+                )
+            val_threshold = self.find_threshold_for_sleep_accuracy(
+                y_true=val_y,
+                y_pred_proba=val_pred_proba,
+                verbose=False,
+            )
+
+            if verbose:
+                print(f"Validation threshold: {val_threshold:.4f}")
 
         #
 
@@ -493,6 +492,10 @@ class CrossValidationScorer(CSVLogger):
 
         if verbose:
             print(f"Test threshold: {test_threshold:.4f}")
+
+        # Fall back to test threshold if no validation threshold available
+        if val_threshold is None:
+            val_threshold = test_threshold
 
         # Evaluate each test subject individually
         results = []
@@ -563,7 +566,8 @@ class CrossValidationScorer(CSVLogger):
             self.log(row_data)
             results.append(row_data)
             self.roc_curves.add(roc_result)
-            self.roc_curves.to_npz(self.output_dir / "roc_curves.npz")
+            if self.has_output_dir:
+                self.roc_curves.to_npz(self.output_dir / "roc_curves.npz")
 
             if verbose:
                 print(f"Logged results for {subject_id} from {dataset_name}")

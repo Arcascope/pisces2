@@ -32,8 +32,10 @@ from pisces2.configuration import (
     TrainingConfig,
     get_config_by_name,
 )
+from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
 from pisces2.configuration.config_loader import ConfigLoader
 from pisces2.cv_orchestrator import CVOrchestrator
+from pisces2.model_io import ModelIOBundle
 from pisces2.data_sets import DataSetObject
 from pisces2 import templates
 from pisces2.models.hpo import HPOConfig, HPOOrchestrator
@@ -316,21 +318,61 @@ def run_hpo_from_json(json_dict: dict):
         target_y_length=model_config.y_length,
     )
 
-    # Filter subjects based on CV config
-    relevant_sets = set(
-        cv_config.training_sets + cv_config.testing_sets + cv_config.validation_sets
-    )
+    # Map y labels to match num_classes (same as cv_orchestrator._prepare_y)
+    num_classes = model_config.num_classes
+    psg_mapping = {2: PSG_MAPPING_WS, 3: PSG_MAPPING_WNR, 4: PSG_MAPPING_WLDR}.get(num_classes, {})
+    if psg_mapping:
+        psg_map = np.vectorize(lambda x: psg_mapping.get(x, x))
+        io_bundle.y = psg_map(io_bundle.y)
+
+    # Separate training/testing subjects from validation subjects
+    # (mirrors LOO flow in cross_validation.py which splits val out first)
     n_subjects = len(io_bundle.subject_ids)
-    set_mask = np.zeros(n_subjects, dtype=bool)
-    for dataset_name in relevant_sets:
-        set_mask = set_mask | (io_bundle.datasets == dataset_name)
+    train_test_sets = set(cv_config.training_sets + cv_config.testing_sets)
+    val_only_sets = set(cv_config.validation_sets) - train_test_sets
 
-    io_bundle.X = io_bundle.X[set_mask]
-    io_bundle.y = io_bundle.y[set_mask]
-    io_bundle.subject_ids = io_bundle.subject_ids[set_mask]
-    io_bundle.datasets = io_bundle.datasets[set_mask]
+    train_test_mask = np.zeros(n_subjects, dtype=bool)
+    for dataset_name in train_test_sets:
+        train_test_mask |= (io_bundle.datasets == dataset_name)
 
-    print(f"Total subjects: {len(io_bundle.subject_ids)}")
+    val_mask = np.zeros(n_subjects, dtype=bool)
+    for dataset_name in val_only_sets:
+        val_mask |= (io_bundle.datasets == dataset_name)
+
+    # Apply ignore_ids (same as cv_orchestrator._filter_subjects)
+    ignore_mask = np.ones(n_subjects, dtype=bool)
+    for sub_idx in range(n_subjects):
+        ds = io_bundle.datasets[sub_idx]
+        sid = io_bundle.subject_ids[sub_idx]
+        if ds in dataset_ignore_ids and sid in dataset_ignore_ids[ds]:
+            ignore_mask[sub_idx] = False
+
+    train_test_mask &= ignore_mask
+    val_mask &= ignore_mask
+
+    # Create validation bundle if validation sets exist
+    val_io_bundle = None
+    if np.any(val_mask):
+        val_io_bundle = ModelIOBundle(
+            X=io_bundle.X[val_mask],
+            y=io_bundle.y[val_mask],
+            time=io_bundle.time,
+            datasets=io_bundle.datasets[val_mask],
+            subject_ids=io_bundle.subject_ids[val_mask],
+        )
+
+    # Main bundle = only training/testing subjects
+    io_bundle = ModelIOBundle(
+        X=io_bundle.X[train_test_mask],
+        y=io_bundle.y[train_test_mask],
+        time=io_bundle.time,
+        datasets=io_bundle.datasets[train_test_mask],
+        subject_ids=io_bundle.subject_ids[train_test_mask],
+    )
+
+    print(f"Training/testing subjects: {len(io_bundle.subject_ids)}")
+    if val_io_bundle is not None:
+        print(f"Validation subjects: {len(val_io_bundle.subject_ids)}")
     print(f"Data shape: X={io_bundle.X.shape}, y={io_bundle.y.shape}")
     print("=" * 80 + "\n")
 
@@ -345,6 +387,7 @@ def run_hpo_from_json(json_dict: dict):
         training_config=training_config,
         hpo_config=hpo_config,
         io_bundle=io_bundle,
+        val_io_bundle=val_io_bundle,
         model_type=model_name,
     )
 
