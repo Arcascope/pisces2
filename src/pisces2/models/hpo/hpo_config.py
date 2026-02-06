@@ -40,6 +40,13 @@ class HPOConfig:
     cv_fold_strategy: str = "k_fold"
     n_cv_folds: int = 5  # Only used if cv_fold_strategy is "k_fold"
 
+    # Complexity penalty: penalizes complex models to prefer simpler ones
+    # in near-tie situations. The penalty is: complexity_weight * complexity_score
+    # where complexity_score is in [0, 1] (model-specific, see param_spaces.py).
+    # Set to 0.0 to disable. A value of 0.01 means two trials must differ by
+    # more than 1% in the optimization metric for complexity to not matter.
+    complexity_weight: float = 0.0
+
     # Visualization settings
     visualization_dir: Optional[Path] = None
     checkpoint_frequency: int = 5  # Save visualizations every N trials

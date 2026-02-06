@@ -376,7 +376,18 @@ def run_hpo_from_json(json_dict: dict):
     print(f"Data shape: X={io_bundle.X.shape}, y={io_bundle.y.shape}")
     print("=" * 80 + "\n")
 
-    # Set up visualization directory if specified
+    # Set up output directory and default storage for study persistence
+    output_dir = RESULTS_BASE_DIR / cv_config.run_extn if cv_config.run_extn else RESULTS_BASE_DIR / "hpo_results"
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    if hpo_config.study_name is None:
+        hpo_config.study_name = cv_config.run_extn or "hpo_study"
+
+    if hpo_config.storage is None:
+        db_path = output_dir / "hpo_study.db"
+        hpo_config.storage = f"sqlite:///{db_path}"
+        print(f"HPO study storage: {db_path}")
+
     if hpo_config.visualization_dir:
         hpo_config.visualization_dir.mkdir(parents=True, exist_ok=True)
 
@@ -395,9 +406,6 @@ def run_hpo_from_json(json_dict: dict):
     hpo_results = orchestrator.run_optimization()
 
     # Save study results
-    output_dir = RESULTS_BASE_DIR / cv_config.run_extn if cv_config.run_extn else RESULTS_BASE_DIR / "hpo_results"
-    output_dir.mkdir(parents=True, exist_ok=True)
-
     study_path = output_dir / "hpo_study.json"
     orchestrator.save_study(study_path)
 

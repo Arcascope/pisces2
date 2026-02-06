@@ -11,6 +11,7 @@ from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
 from pisces2.masked_metrics import MaskedFocalLoss, MaskedClassAccuracy
 from pisces2.models.cv_keras_wrapper import CVKerasWrapper
+from pisces2.models.regularizers import TotalVariationRegularizer
 
 
 class SinusoidalPositionalEncoding(layers.Layer):
@@ -129,6 +130,7 @@ class TransformerBlock(layers.Layer):
         ffn_expansion: int = 4,
         dropout: float = 0.1,
         local_window: int | None = None,
+        kernel_regularizer: keras.regularizers.Regularizer | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -137,6 +139,7 @@ class TransformerBlock(layers.Layer):
         self.ffn_expansion = ffn_expansion
         self.dropout_rate = dropout
         self.local_window = local_window
+        self.kernel_regularizer = kernel_regularizer
 
     def build(self, input_shape):
         key_dim = self.hidden_dim // self.num_heads
@@ -162,9 +165,16 @@ class TransformerBlock(layers.Layer):
 
         # Feed-forward network
         self.ffn = keras.Sequential([
-            layers.Dense(self.hidden_dim * self.ffn_expansion, activation="gelu"),
+            layers.Dense(
+                self.hidden_dim * self.ffn_expansion,
+                activation="gelu",
+                kernel_regularizer=self.kernel_regularizer,
+            ),
             layers.Dropout(self.dropout_rate),
-            layers.Dense(self.hidden_dim),
+            layers.Dense(
+                self.hidden_dim,
+                kernel_regularizer=self.kernel_regularizer,
+            ),
             layers.Dropout(self.dropout_rate),
         ])
 
@@ -198,6 +208,9 @@ class TransformerBlock(layers.Layer):
             "ffn_expansion": self.ffn_expansion,
             "dropout": self.dropout_rate,
             "local_window": self.local_window,
+            "kernel_regularizer": keras.utils.serialize_keras_object(
+                self.kernel_regularizer
+            ),
         })
         return config
 
@@ -227,6 +240,12 @@ class TransformerModelConfig(ModelConfig):
     local_window: int = 32
     ffn_expansion: int = 4
     dropout: float = 0.1
+    l1reg: float = 1e-3
+    l2reg: float = 1e-4
+    tvreg: float = 0.0
+    fftreg: float = 0.0
+    regularizer: str = "l1l2"
+    final_regularizer: str = "l1l2"
     x_length: int = constants.MAX_INPUT_LEN
     y_length: int = constants.MAX_INPUT_LEN // 2
     returns_logits: bool = True
@@ -304,7 +323,26 @@ class TransformerModel(CVKerasWrapper):
                 f"integer multiple of `y_length` ({self.y_length})"
             )
 
+        self._deep_regularizer = self._get_regularizer(config.regularizer)
+        self._final_regularizer = self._get_regularizer(config.final_regularizer)
+
         self.model: keras.Model | None = None
+
+    def _get_regularizer(
+        self, regularizer_name: str
+    ) -> keras.regularizers.Regularizer | None:
+        """Return a regularizer instance from the config name and parameters."""
+        if regularizer_name == "l1":
+            return keras.regularizers.L1(self.config.l1reg)
+        elif regularizer_name == "l1l2":
+            return keras.regularizers.L1L2(l1=self.config.l1reg, l2=self.config.l2reg)
+        elif regularizer_name == "tv":
+            return TotalVariationRegularizer(
+                l1=self.config.l1reg,
+                l2=self.config.l2reg,
+                tv=self.config.tvreg,
+            )
+        return None
 
     def _build_model(self, input_shape: Tuple[int, ...]) -> keras.Model:
         """Build the transformer model.
@@ -318,7 +356,11 @@ class TransformerModel(CVKerasWrapper):
         inputs = keras.Input(shape=input_shape, name="input")
 
         # Input projection to hidden_dim
-        x = layers.Dense(self.hidden_dim, name="input_projection")(inputs)
+        x = layers.Dense(
+            self.hidden_dim,
+            kernel_regularizer=self._deep_regularizer,
+            name="input_projection",
+        )(inputs)
 
         # Add positional encoding
         x = SinusoidalPositionalEncoding(max_len=self.x_length, name="pos_encoding")(x)
@@ -334,6 +376,7 @@ class TransformerModel(CVKerasWrapper):
                 ffn_expansion=self.ffn_expansion,
                 dropout=self.dropout_rate,
                 local_window=self.local_window,
+                kernel_regularizer=self._deep_regularizer,
                 name=f"local_transformer_{i}",
             )(x)
 
@@ -345,6 +388,7 @@ class TransformerModel(CVKerasWrapper):
                 ffn_expansion=self.ffn_expansion,
                 dropout=self.dropout_rate,
                 local_window=None,  # Full attention
+                kernel_regularizer=self._deep_regularizer,
                 name=f"global_transformer_{i}",
             )(x)
 
@@ -352,7 +396,11 @@ class TransformerModel(CVKerasWrapper):
         x = layers.LayerNormalization(epsilon=1e-6, name="final_norm")(x)
 
         # Output projection
-        x = layers.Dense(self.num_classes, name="classifier")(x)
+        x = layers.Dense(
+            self.num_classes,
+            kernel_regularizer=self._final_regularizer,
+            name="classifier",
+        )(x)
 
         # Time downsampling if needed
         if self.time_downsample_rate > 1:

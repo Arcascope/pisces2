@@ -66,8 +66,9 @@ class HPOOrchestrator:
         self.val_io_bundle = val_io_bundle
         self.model_type = model_type
 
-        # Get the appropriate parameter space function
+        # Get the appropriate parameter space and complexity functions
         self.param_space_fn = ParamSpaceRegistry.get_space_for_model(model_type)
+        self.complexity_fn = ParamSpaceRegistry.get_complexity_fn_for_model(model_type)
 
         # Set up MaskedMetrics
         MaskedMetrics.num_classes = base_model_config.num_classes
@@ -344,13 +345,33 @@ class HPOOrchestrator:
             trial: Optuna trial object
 
         Returns:
-            Metric value to optimize
+            Metric value to optimize (with optional complexity penalty)
         """
         # Suggest hyperparameters
         hyperparams = self.param_space_fn(trial, self.base_model_config)
 
         # Evaluate
         metric_value = self._evaluate_hyperparameters(trial, hyperparams)
+
+        # Apply complexity penalty if configured
+        complexity_weight = self.hpo_config.complexity_weight
+        if complexity_weight > 0:
+            complexity_score = self.complexity_fn(hyperparams)
+            penalty = complexity_weight * complexity_score
+            # For "maximize", subtract penalty; for "minimize", add penalty
+            if self.hpo_config.optimization_direction == "maximize":
+                adjusted_value = metric_value - penalty
+            else:
+                adjusted_value = metric_value + penalty
+            trial.set_user_attr("raw_metric", metric_value)
+            trial.set_user_attr("complexity_score", complexity_score)
+            trial.set_user_attr("complexity_penalty", penalty)
+            print(
+                f"Trial {trial.number}: {hyperparams} -> "
+                f"raw={metric_value:.4f}, complexity={complexity_score:.3f}, "
+                f"penalty={penalty:.4f}, adjusted={adjusted_value:.4f}"
+            )
+            return adjusted_value
 
         # Log trial info
         print(f"Trial {trial.number}: {hyperparams} -> {metric_value:.4f}")
@@ -379,21 +400,36 @@ class HPOOrchestrator:
             print(f"Visualizations: {self.hpo_config.visualization_dir}")
         print("=" * 80 + "\n")
 
-        # Create callbacks for live updates
-        callbacks = create_standard_callbacks(
-            output_dir=self.hpo_config.visualization_dir,
-            checkpoint_frequency=self.hpo_config.checkpoint_frequency,
-            study_name=self.hpo_config.study_name,
-        )
+        # Account for already-completed trials when resuming
+        completed_trials = len([
+            t for t in self.study.trials
+            if t.state == optuna.trial.TrialState.COMPLETE
+        ])
+        remaining_trials = max(0, self.hpo_config.n_trials - completed_trials)
 
-        # Run optimization with callbacks
-        self.study.optimize(
-            self._objective,
-            n_trials=self.hpo_config.n_trials,
-            timeout=self.hpo_config.timeout_seconds,
-            callbacks=callbacks,
-            show_progress_bar=True,
-        )
+        if completed_trials > 0:
+            print(f"Resuming: {completed_trials} trials already completed, "
+                  f"{remaining_trials} remaining")
+            print(f"Current best: {self.study.best_value:.4f}")
+
+        if remaining_trials == 0:
+            print("All trials already completed. Skipping optimization.")
+        else:
+            # Create callbacks for live updates
+            callbacks = create_standard_callbacks(
+                output_dir=self.hpo_config.visualization_dir,
+                checkpoint_frequency=self.hpo_config.checkpoint_frequency,
+                study_name=self.hpo_config.study_name,
+            )
+
+            # Run optimization with callbacks
+            self.study.optimize(
+                self._objective,
+                n_trials=remaining_trials,
+                timeout=self.hpo_config.timeout_seconds,
+                callbacks=callbacks,
+                show_progress_bar=True,
+            )
 
         # Get best results
         best_trial = self.study.best_trial
@@ -403,7 +439,14 @@ class HPOOrchestrator:
         print("\n" + "=" * 80)
         print("OPTIMIZATION COMPLETE")
         print("=" * 80)
-        print(f"Best {self.hpo_config.optimization_metric}: {best_value:.4f}")
+        if self.hpo_config.complexity_weight > 0 and "raw_metric" in best_trial.user_attrs:
+            raw = best_trial.user_attrs["raw_metric"]
+            cs = best_trial.user_attrs["complexity_score"]
+            print(f"Best {self.hpo_config.optimization_metric} (raw): {raw:.4f}")
+            print(f"Best adjusted (with complexity penalty): {best_value:.4f}")
+            print(f"Complexity score: {cs:.3f} (weight={self.hpo_config.complexity_weight})")
+        else:
+            print(f"Best {self.hpo_config.optimization_metric}: {best_value:.4f}")
         print(f"Best hyperparameters:")
         for param, value in best_params.items():
             if isinstance(value, float):

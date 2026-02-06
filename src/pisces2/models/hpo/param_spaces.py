@@ -4,9 +4,14 @@ Hyperparameter search space definitions for different model types.
 This module defines the parameter search spaces that Optuna will explore
 for each model type. Search spaces are defined as functions that take an
 Optuna Trial object and return a dict of hyperparameters.
+
+Each model type also has a complexity function that maps hyperparameters
+to a normalized [0, 1] score (higher = more complex). This is used by
+the HPO orchestrator to apply a complexity penalty when configured.
 """
 
 from typing import Any, Dict, Callable
+import numpy as np
 import optuna
 
 
@@ -61,6 +66,32 @@ class ParamSpaceRegistry:
         }
 
     @staticmethod
+    def random_forest_complexity(params: Dict[str, Any]) -> float:
+        """Normalized complexity for RandomForest in [0, 1].
+
+        Dominated by num_trees (most expensive parameter), with smaller
+        contributions from max_depth and window size.
+        """
+        scores = []
+        weights = []
+        if "num_trees" in params:
+            scores.append((params["num_trees"] - 50) / (500 - 50))
+            weights.append(3.0)
+        if "max_depth" in params:
+            if params["max_depth"] is None:
+                scores.append(1.0)
+            else:
+                scores.append((params["max_depth"] - 4) / (32 - 4))
+            weights.append(1.0)
+        if "window" in params:
+            scores.append((params["window"] - 9) / (45 - 9))
+            weights.append(1.0)
+        if not scores:
+            return 0.0
+        weights = np.array(weights)
+        return float(np.average(scores, weights=weights))
+
+    @staticmethod
     def lstm_space(trial: optuna.Trial, base_config: Any) -> Dict[str, Any]:
         """
         LSTM hyperparameter search space.
@@ -77,6 +108,22 @@ class ParamSpaceRegistry:
             "global_hidden_dim": trial.suggest_int("global_hidden_dim", 48, 256, step=16),
             "dropout": trial.suggest_float("dropout", 0.0, 0.5),
         }
+
+    @staticmethod
+    def lstm_complexity(params: Dict[str, Any]) -> float:
+        """Normalized complexity for LSTM in [0, 1]."""
+        scores = []
+        weights = []
+        if "local_hidden_dim" in params:
+            scores.append((params["local_hidden_dim"] - 24) / (128 - 24))
+            weights.append(1.0)
+        if "global_hidden_dim" in params:
+            scores.append((params["global_hidden_dim"] - 48) / (256 - 48))
+            weights.append(1.0)
+        if not scores:
+            return 0.0
+        weights = np.array(weights)
+        return float(np.average(scores, weights=weights))
 
     @staticmethod
     def logreg_space(trial: optuna.Trial, base_config: Any) -> Dict[str, Any]:
@@ -116,6 +163,25 @@ class ParamSpaceRegistry:
         }
 
     @staticmethod
+    def logreg_complexity(params: Dict[str, Any]) -> float:
+        """Normalized complexity for LogReg in [0, 1].
+
+        Lower regularization = more complex (inverse relationship).
+        """
+        scores = []
+        weights = []
+        if "kernel_width" in params:
+            scores.append((params["kernel_width"] - 51) / (201 - 51))
+            weights.append(1.0)
+        if "base_filters" in params:
+            scores.append((params["base_filters"] - 2) / (16 - 2))
+            weights.append(1.0)
+        if not scores:
+            return 0.0
+        weights = np.array(weights)
+        return float(np.average(scores, weights=weights))
+
+    @staticmethod
     def get_space_for_model(model_name: str) -> Callable:
         """
         Get the appropriate search space function for a model type.
@@ -143,3 +209,18 @@ class ParamSpaceRegistry:
             )
 
         return spaces[model_name]
+
+    @staticmethod
+    def get_complexity_fn_for_model(model_name: str) -> Callable[[Dict[str, Any]], float]:
+        """Get the complexity scoring function for a model type.
+
+        Returns a function that maps hyperparameters -> float in [0, 1].
+        Returns a no-op (always 0) for unknown model types.
+        """
+        fns = {
+            "random_forest": ParamSpaceRegistry.random_forest_complexity,
+            "lstm": ParamSpaceRegistry.lstm_complexity,
+            "logreg": ParamSpaceRegistry.logreg_complexity,
+            "logreg_tv": ParamSpaceRegistry.logreg_complexity,
+        }
+        return fns.get(model_name, lambda params: 0.0)

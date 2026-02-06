@@ -3,6 +3,7 @@ from pisces2.models.conv_models import LogRegConfig, TwoPathModelConfig
 from pisces2.models.easy_to_classify_wake import EasyToClassifyWakeConfig
 from pisces2.models.gp_kl import TimePCAClassifierConfig
 from pisces2.models.random_forests import RandomForestConfig
+from pisces2.models.transformer_model import TransformerModelConfig
 from pisces2.models.weaver_lstm import LocalGlobalLSTMConfig
 
 from pisces2.configuration.cv_configuration import CrossValidationConfig
@@ -14,18 +15,20 @@ def get_config_by_name(model_name: str):
     model_name = model_name.lower()
     if model_name == "2path":
         return TwoPathModelConfig
-    if model_name.lower() == "lstm":
+    if model_name == "lstm":
         return LocalGlobalLSTMConfig
-    if model_name.lower() == "logreg":
+    if model_name == "logreg":
         return LogRegConfig
-    if model_name.lower() == "tpca":
+    if model_name == "tpca":
         return TimePCAClassifierConfig
-    easy_to_classify_model = model_name.lower().startswith("easy_to_classify")
-    easy_to_classify_model |= model_name.lower().startswith("etc")
+    easy_to_classify_model = model_name.startswith("easy_to_classify")
+    easy_to_classify_model |= model_name.startswith("etc")
     if easy_to_classify_model:
         return EasyToClassifyWakeConfig
-    if model_name.lower() in ["rf", "random_forest"]:
+    if model_name in ["rf", "random_forest"]:
         return RandomForestConfig
+    if model_name == "transformer":
+        return TransformerModelConfig
     else:
         raise NotImplementedError(
             "This model is not understood at this time. To implement a new model, follow the example of TwoPathModelConfig"
