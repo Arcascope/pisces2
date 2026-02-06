@@ -182,6 +182,72 @@ class ParamSpaceRegistry:
         return float(np.average(scores, weights=weights))
 
     @staticmethod
+    def transformer_space(trial: optuna.Trial, base_config: Any) -> Dict[str, Any]:
+        """
+        Transformer hyperparameter search space.
+
+        Uses dim_per_head * num_heads to guarantee hidden_dim divisibility.
+
+        Args:
+            trial: Optuna trial object
+            base_config: Base TransformerModelConfig to use as starting point
+
+        Returns:
+            Dictionary of hyperparameters to override in the config
+        """
+        num_heads = trial.suggest_categorical("num_heads", [2, 4])
+        dim_per_head = trial.suggest_int("dim_per_head", 4, 16, step=4)
+        hidden_dim = num_heads * dim_per_head
+
+        regularizer = trial.suggest_categorical(
+            "regularizer", ["l1", "l1l2", "tv"]
+        )
+        final_regularizer = trial.suggest_categorical(
+            "final_regularizer", ["l1", "l1l2", "tv"]
+        )
+
+        params = {
+            "hidden_dim": hidden_dim,
+            "num_heads": num_heads,
+            "num_local_layers": trial.suggest_int("num_local_layers", 1, 3),
+            "num_global_layers": trial.suggest_int("num_global_layers", 1, 3),
+            "local_window": trial.suggest_int("local_window", 11, 61, step=10),
+            "dropout": trial.suggest_float("dropout", 0.0, 0.5),
+            "l1reg": trial.suggest_float("l1reg", 1e-5, 1e-1, log=True),
+            "tvreg": trial.suggest_float("tvreg", 1e-7, 1e-2, log=True),
+            "regularizer": regularizer,
+            "final_regularizer": final_regularizer,
+        }
+
+        return params
+
+    @staticmethod
+    def transformer_complexity(params: Dict[str, Any]) -> float:
+        """Normalized complexity for Transformer in [0, 1].
+
+        Dominated by hidden_dim and layer counts (most expensive parameters).
+        """
+        scores = []
+        weights = []
+        if "hidden_dim" in params:
+            # Range: 8 (2*4) to 64 (4*16)
+            scores.append((params["hidden_dim"] - 8) / (64 - 8))
+            weights.append(2.0)
+        if "num_local_layers" in params:
+            scores.append((params["num_local_layers"] - 1) / (3 - 1))
+            weights.append(1.5)
+        if "num_global_layers" in params:
+            scores.append((params["num_global_layers"] - 1) / (3 - 1))
+            weights.append(1.5)
+        if "local_window" in params:
+            scores.append((params["local_window"] - 11) / (61 - 11))
+            weights.append(1.0)
+        if not scores:
+            return 0.0
+        weights = np.array(weights)
+        return float(np.average(scores, weights=weights))
+
+    @staticmethod
     def get_space_for_model(model_name: str) -> Callable:
         """
         Get the appropriate search space function for a model type.
@@ -200,6 +266,7 @@ class ParamSpaceRegistry:
             "lstm": ParamSpaceRegistry.lstm_space,
             "logreg": ParamSpaceRegistry.logreg_space,
             "logreg_tv": ParamSpaceRegistry.logreg_tv_space,
+            "transformer": ParamSpaceRegistry.transformer_space,
         }
 
         if model_name not in spaces:
@@ -222,5 +289,6 @@ class ParamSpaceRegistry:
             "lstm": ParamSpaceRegistry.lstm_complexity,
             "logreg": ParamSpaceRegistry.logreg_complexity,
             "logreg_tv": ParamSpaceRegistry.logreg_complexity,
+            "transformer": ParamSpaceRegistry.transformer_complexity,
         }
         return fns.get(model_name, lambda params: 0.0)
