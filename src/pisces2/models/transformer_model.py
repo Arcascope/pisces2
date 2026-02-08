@@ -233,7 +233,7 @@ class TransformerModelConfig(ModelConfig):
         returns_logits: Whether model outputs logits (True) or probabilities (False)
     """
 
-    hidden_dim: int = 64
+    dim_per_head: int = 16
     num_heads: int = 4
     num_local_layers: int = 1
     num_global_layers: int = 1
@@ -250,11 +250,12 @@ class TransformerModelConfig(ModelConfig):
     y_length: int = constants.MAX_INPUT_LEN // 2
     returns_logits: bool = True
 
+    @property
+    def hidden_dim(self) -> int:
+        return self.dim_per_head * self.num_heads
+
     def __post_init__(self):
-        if self.hidden_dim % self.num_heads != 0:
-            raise ValueError(
-                f"hidden_dim ({self.hidden_dim}) must be divisible by num_heads ({self.num_heads})"
-            )
+        pass
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
