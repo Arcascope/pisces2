@@ -244,6 +244,7 @@ class TransformerModelConfig(ModelConfig):
     l2reg: float = 1e-4
     tvreg: float = 0.0
     fftreg: float = 0.0
+    warmup_epochs: int = 10
     regularizer: str = "l1l2"
     final_regularizer: str = "l1l2"
     x_length: int = constants.MAX_INPUT_LEN
@@ -500,6 +501,22 @@ class TransformerModel(CVKerasWrapper):
         )
 
         callbacks_list = list(callbacks)
+
+        # Linear warmup: ramp from initial_lr/20 to initial_lr over warmup_epochs
+        warmup_epochs = self.config.warmup_epochs
+        if warmup_epochs > 0:
+            warmup_start_lr = initial_lr / 20.0
+
+            def warmup_scheduler(epoch: int, lr: float) -> float:
+                if epoch < warmup_epochs:
+                    return warmup_start_lr + (initial_lr - warmup_start_lr) * (
+                        epoch / warmup_epochs
+                    )
+                return lr
+
+            callbacks_list.append(
+                keras.callbacks.LearningRateScheduler(warmup_scheduler, verbose=0)
+            )
         if checkpoint_path is not None:
             callbacks_list.append(
                 keras.callbacks.ModelCheckpoint(
