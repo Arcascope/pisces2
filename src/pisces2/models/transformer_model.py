@@ -61,6 +61,37 @@ class SinusoidalPositionalEncoding(layers.Layer):
         return config
 
 
+class ConvolutionalPositionalEncoding(layers.Layer):
+    """Convolutional positional encoding for temporal data.
+
+    Uses a depthwise 1D convolution to inject local temporal context,
+    acting as a learned positional encoding that captures relative
+    position through local receptive fields. Inspired by CvT and Conformer.
+    """
+
+    def __init__(self, kernel_size: int = 7, **kwargs):
+        super().__init__(**kwargs)
+        self.kernel_size = kernel_size
+
+    def build(self, input_shape):
+        hidden_dim = input_shape[-1]
+        self.conv = layers.Conv1D(
+            filters=hidden_dim,
+            kernel_size=self.kernel_size,
+            padding="same",
+            groups=hidden_dim,
+        )
+        super().build(input_shape)
+
+    def call(self, x):
+        return x + self.conv(x)
+
+    def get_config(self):
+        config = super().get_config()
+        config.update({"kernel_size": self.kernel_size})
+        return config
+
+
 class LocalMultiHeadAttention(layers.Layer):
     """Multi-head attention with a local window constraint.
 
@@ -245,6 +276,8 @@ class TransformerModelConfig(ModelConfig):
     tvreg: float = 0.0
     fftreg: float = 0.0
     warmup_epochs: int = 10
+    pos_encoding: str = "conv"  # "conv", "sinusoidal", or "none"
+    pos_encoding_kernel: int = 7
     regularizer: str = "l1l2"
     final_regularizer: str = "l1l2"
     x_length: int = constants.MAX_INPUT_LEN
@@ -364,8 +397,14 @@ class TransformerModel(CVKerasWrapper):
             name="input_projection",
         )(inputs)
 
-        # Add positional encoding
-        x = SinusoidalPositionalEncoding(max_len=self.x_length, name="pos_encoding")(x)
+        # Positional encoding
+        if self.config.pos_encoding == "conv":
+            x = ConvolutionalPositionalEncoding(
+                kernel_size=self.config.pos_encoding_kernel,
+                name="conv_pos_encoding",
+            )(x)
+        elif self.config.pos_encoding == "sinusoidal":
+            x = SinusoidalPositionalEncoding(max_len=self.x_length, name="pos_encoding")(x)
 
         # Initial dropout
         x = layers.Dropout(self.dropout_rate, name="input_dropout")(x)
