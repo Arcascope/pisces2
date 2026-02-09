@@ -1,17 +1,19 @@
 """RunPod serverless handler for pisces2 training experiments."""
 
 import os
+import sys
+import traceback
 
 # Set matplotlib backend before any imports that might pull in matplotlib
 os.environ["MPLBACKEND"] = "agg"
 
-import json
 import subprocess
 from pathlib import Path
 
 import runpod
 
-import run_config
+# Defer heavy imports to handler call so startup errors are caught and reported
+# as job failures rather than silent exit code 1.
 
 
 def upload_to_s3(local_dir: str, s3_path: str):
@@ -29,52 +31,59 @@ def handler(job):
     runs the training experiment, uploads results to S3, and returns
     status + summary metrics.
     """
-    job_input = job["input"]
+    try:
+        import run_config
 
-    # Run the experiment
-    results_df = run_config.run_from_json(job_input)
+        job_input = job["input"]
 
-    # Determine the output directory from the CV config
-    cv_config = job_input.get("cv_config", {})
-    run_extn = cv_config.get("run_extn")
-    if run_extn is None:
-        import time
-        run_time = job_input.get("run_time", int(time.time()))
-        num_classes = job_input.get("model_config", {}).get("num_classes", 4)
-        run_extn = f"CV_{num_classes}_classes_{run_time}"
+        # Run the experiment
+        results_df = run_config.run_from_json(job_input)
 
-    results_dir = run_config.RESULTS_BASE_DIR / run_extn
+        # Determine the output directory from the CV config
+        cv_config = job_input.get("cv_config", {})
+        run_extn = cv_config.get("run_extn")
+        if run_extn is None:
+            import time
+            run_time = job_input.get("run_time", int(time.time()))
+            num_classes = job_input.get("model_config", {}).get("num_classes", 4)
+            run_extn = f"CV_{num_classes}_classes_{run_time}"
 
-    # Upload results to S3
-    s3_bucket = os.environ.get("S3_BUCKET")
-    s3_path = None
-    if s3_bucket and results_dir.exists():
-        s3_path = f"s3://{s3_bucket}/pisces2-results/{run_extn}/"
-        print(f"Uploading results to {s3_path}")
-        upload_to_s3(str(results_dir), s3_path)
-        print("Upload complete.")
+        results_dir = run_config.RESULTS_BASE_DIR / run_extn
 
-    # Build summary metrics
-    summary_metrics = {}
-    if results_df is not None and len(results_df) > 0:
-        for metric in [
-            "wake_accuracy_val_threshold",
-            "sleep_accuracy_val_threshold",
-            "wake_accuracy_test_threshold",
-            "sleep_accuracy_test_threshold",
-            "overall_accuracy",
-        ]:
-            if metric in results_df.columns:
-                summary_metrics[metric] = {
-                    "mean": float(results_df[metric].mean()),
-                    "std": float(results_df[metric].std()),
-                }
+        # Upload results to S3
+        s3_bucket = os.environ.get("S3_BUCKET")
+        s3_path = None
+        if s3_bucket and results_dir.exists():
+            s3_path = f"s3://{s3_bucket}/pisces2-results/{run_extn}/"
+            print(f"Uploading results to {s3_path}")
+            upload_to_s3(str(results_dir), s3_path)
+            print("Upload complete.")
 
-    return {
-        "status": "completed",
-        "s3_path": s3_path,
-        "summary_metrics": summary_metrics,
-    }
+        # Build summary metrics
+        summary_metrics = {}
+        if results_df is not None and len(results_df) > 0:
+            for metric in [
+                "wake_accuracy_val_threshold",
+                "sleep_accuracy_val_threshold",
+                "wake_accuracy_test_threshold",
+                "sleep_accuracy_test_threshold",
+                "overall_accuracy",
+            ]:
+                if metric in results_df.columns:
+                    summary_metrics[metric] = {
+                        "mean": float(results_df[metric].mean()),
+                        "std": float(results_df[metric].std()),
+                    }
+
+        return {
+            "status": "completed",
+            "s3_path": s3_path,
+            "summary_metrics": summary_metrics,
+        }
+
+    except Exception as e:
+        traceback.print_exc()
+        raise
 
 
 runpod.serverless.start({"handler": handler})

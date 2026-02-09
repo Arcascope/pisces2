@@ -28,3 +28,4 @@ kernel-analysis/taylor_first_term.*
 kernel-analysis/lstm_receptor_field.*
 !kernel-analysis/lstm_receptor_field_expansion.tex
 kernel-analysis/lstm_receptor_field_expansion.*
+.env

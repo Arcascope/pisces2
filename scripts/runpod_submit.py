@@ -37,10 +37,10 @@ def load_env():
     endpoint_id = os.environ.get("RUNPOD_ENDPOINT_ID")
 
     if not api_key:
-        print("Error: RUNPOD_API_KEY not set (env var or .env file)")
+        print(f"Error: RUNPOD_API_KEY not set (env var or {str(env_file.absolute)} file)")
         sys.exit(1)
     if not endpoint_id:
-        print("Error: RUNPOD_ENDPOINT_ID not set (env var or .env file)")
+        print(f"Error: RUNPOD_ENDPOINT_ID not set (env var or {str(env_file.absolute)} file)")
         sys.exit(1)
 
     return api_key, endpoint_id
