@@ -24,6 +24,7 @@ from pisces2.cross_validation import (
     lr_scheduler_callback,
 )
 from pisces2.model_io import ModelIOBundle
+from pisces2.data_sets import DataSetObject
 from pisces2.utils import get_git_commit_hash
 
 
