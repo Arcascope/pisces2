@@ -6,8 +6,6 @@ import keras
 
 
 from pisces2.cv_scorer import CrossValidationScorer
-from pisces2.masked_metrics import MaskedMetrics
-from pisces2.model_io import ModelIOBundle
 from pisces2.models import CVModel
 import pisces2.constants as constants
 
@@ -139,8 +137,6 @@ def leave_one_out_with_scorer(
     """
     if fit_seed is None:
         fit_seed = int(time())
-    MaskedMetrics.num_classes = scorer.num_classes
-    MaskedMetrics.set_default_alpha()
     all_results = []
 
     subject_ids = np.array(subject_ids)
@@ -341,8 +337,6 @@ def leave_one_out_x_channels(
 
     LOO splits are done on axis 0 of the X_data. For each split, train on the provided channels treated as separate training examples. Then, evaluate the left-out subject channel by channel and report accuracy metrics per channel.
     """
-    MaskedMetrics.num_classes = scorer.num_classes
-    MaskedMetrics.set_default_alpha()
     all_results = []
 
     subject_ids = np.array(subject_ids)

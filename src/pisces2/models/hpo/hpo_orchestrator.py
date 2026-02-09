@@ -11,7 +11,7 @@ This module provides the HPOOrchestrator class that coordinates:
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Callable
+from typing import Any, Dict, List
 import json
 import numpy as np
 from sklearn.model_selection import KFold
@@ -21,9 +21,7 @@ from optuna.pruners import MedianPruner, HyperbandPruner
 
 from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig
 from pisces2.model_io import ModelIOBundle
-from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig, MetricSpec
-from pisces2.models import CVModel
-from pisces2.masked_metrics import MaskedMetrics
+from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig
 
 from .hpo_config import HPOConfig
 from .param_spaces import ParamSpaceRegistry
@@ -69,10 +67,6 @@ class HPOOrchestrator:
         # Get the appropriate parameter space and complexity functions
         self.param_space_fn = ParamSpaceRegistry.get_space_for_model(model_type)
         self.complexity_fn = ParamSpaceRegistry.get_complexity_fn_for_model(model_type)
-
-        # Set up MaskedMetrics
-        MaskedMetrics.num_classes = base_model_config.num_classes
-        MaskedMetrics.set_default_alpha()
 
         # Create study
         self.study = self._create_study()
@@ -186,7 +180,7 @@ class HPOOrchestrator:
         scorer = CrossValidationScorer(
             output_dir=None,
             config=ScorerConfig(num_classes=model_config.num_classes),
-            custom_metrics=[MetricSpec("kappa", MaskedMetrics.masked_kappa)],
+            custom_metrics=[],
         )
 
         # Evaluate using scorer — uses val data for threshold finding

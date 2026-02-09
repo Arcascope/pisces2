@@ -355,18 +355,15 @@ def train_refinement(
     x = lr_block(input)
     output = final(x)
     model = keras.Model(input, output)
-    mm.MaskedMetrics.num_classes = num_classes
-    # alpha gives relative preference for 1 class over another.
-    # balancing is handled by the gamma
-    mm.MaskedMetrics.focal_alpha = np.ones(num_classes, dtype=np.float32)
-    mm.MaskedMetrics.focal_alpha[0] *= 3.0
 
     model.compile(
         optimizer=keras.optimizers.Adam(),
-        loss=mm.MaskedMetrics.masked_focal_loss,
+        loss=mm.MaskedFocalLoss(num_classes=num_classes),
         metrics=[
-            mm.MaskedMetrics.get_class_accuracy(i, class_name=class_names[i])
-            for i in range(num_classes)
+            mm.MaskedClassAccuracy(
+                class_idx=i, class_name=name, num_classes=num_classes
+            )
+            for i, name in enumerate(class_names)
         ],
     )
 

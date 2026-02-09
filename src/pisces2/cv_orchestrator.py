@@ -21,16 +21,10 @@ from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
 from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig, MetricSpec
 from pisces2.cross_validation import (
     leave_one_out_with_scorer,
-    # leave_k_out_with_scorer,
-    lr_adjust_and_early_stopping_callbacks,
     lr_scheduler_callback,
 )
-from pisces2.models import CVModel, get_model_factory_from_config
 from pisces2.model_io import ModelIOBundle
-from pisces2.data_sets import DataSetObject, psg_map, psg_to_sleep_wake
-from pisces2.masked_metrics import MaskedMetrics
 from pisces2.utils import get_git_commit_hash
-from sklearn.metrics import cohen_kappa_score
 
 
 class CVOrchestrator:
@@ -74,11 +68,6 @@ class CVOrchestrator:
         self.ignore_ids = ignore_ids or {}
         self.processing_type = processing_type or constants.DEFAULT_FEATURES
         self.processing_kwargs = processing_kwargs
-
-        # Set up MaskedMetrics global configuration
-        MaskedMetrics.num_classes = model_config.num_classes
-        if training_config.focal_alpha is not None:
-            MaskedMetrics.focal_alpha = training_config.focal_alpha
 
         # Set up directories
         self._setup_directories()
@@ -145,15 +134,10 @@ class CVOrchestrator:
             self.output_dir / f"cv_results_{self.model_config.num_classes}_stages.csv"
         )
 
-        # Define custom metrics
-        custom_metrics = [
-            MetricSpec("kappa", MaskedMetrics.masked_kappa),
-        ]
-
         self.scorer = CrossValidationScorer(
             output_dir=self.plotter.output_dir,
             config=scorer_config,
-            custom_metrics=custom_metrics,
+            custom_metrics=[],
             plotter=self.plotter,
         )
 
