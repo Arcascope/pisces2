@@ -39,7 +39,17 @@ def lr_scheduler_callback(
             return lr * np.exp(natural_decay_rate)
         return lr
 
-    callbacks = [keras.callbacks.LearningRateScheduler(scheduler, verbose=0)]
+    # callbacks = [ keras.callbacks.LearningRateScheduler(scheduler, verbose=0)]
+    callbacks = [ 
+        keras.callbacks.ReduceLROnPlateau(
+            monitor=monitor_metric,
+            factor=0.8,
+            patience=reduce_every,
+            min_lr=1e-6,
+            verbose=0,
+            mode=metric_mode,
+        ),
+    ]
 
     return callbacks
 
@@ -245,7 +255,7 @@ def leave_one_out_with_scorer(
                 else None
             )
             train_start = time()
-            model.train_with_callbacks(
+            history = model.train_with_callbacks(
                 train_x=X_train,
                 train_y=y_train,
                 val_x=X_val,
@@ -259,6 +269,11 @@ def leave_one_out_with_scorer(
                 train_verbose=verbose,
                 fit_seed=fit_seed,
             )
+            if hasattr(scorer, "plotter") and scorer.plotter is not None and history is not None:
+                try:
+                    scorer.plotter.plot_training_history(history, save_name=unique_run_id)
+                except Exception as e:
+                    print(f"Warning: Failed to plot training history: {e}")
             if checkpoint_path is not None:
                 checkpoint_extn = checkpoint_path.name.split(".")[-1]
                 final_name = checkpoint_path.name.replace(

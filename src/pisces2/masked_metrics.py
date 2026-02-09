@@ -190,7 +190,7 @@ class MaskedMetrics:
         if num_classes is None:
             num_classes = cls.num_classes
         biased_ones = np.ones(num_classes, dtype=np.float32)
-        biased_ones[0] *= 9.0
+        biased_ones[0] *= 5.0
         if num_classes > 2:
             # give REM higher importance
             biased_ones[-1] *= 5.0

@@ -82,6 +82,74 @@ class LiveCVPlotter:
         plt.rcParams["ytick.labelsize"] = 9
         plt.rcParams["legend.fontsize"] = 9
 
+    def plot_training_history(self, history, save_name: str = "latest"):
+        """Plot all training metrics from a model.fit() history in a grid.
+
+        Pairs train/val metrics in the same subplot. Saves to fig_dir.
+
+        Args:
+            history: A keras History object or a dict of {metric: [values]}.
+            save_name: Identifier for the saved figure filename.
+        """
+        try:
+            history_dict = history.history if hasattr(history, "history") else history
+            if not history_dict:
+                return
+
+            # Group metrics by base name (strip "val_" prefix)
+            base_metrics = sorted(
+                {k.replace("val_", "") for k in history_dict}
+            )
+            n_metrics = len(base_metrics)
+            ncols = min(3, n_metrics)
+            nrows = (n_metrics + ncols - 1) // ncols
+
+            fig, axes = plt.subplots(
+                nrows, ncols, figsize=(5 * ncols, 3.5 * nrows), squeeze=False
+            )
+
+            for idx, base_name in enumerate(base_metrics):
+                row, col = divmod(idx, ncols)
+                ax = axes[row][col]
+
+                train_key = base_name
+                val_key = f"val_{base_name}"
+                epochs = None
+
+                if train_key in history_dict:
+                    vals = history_dict[train_key]
+                    epochs = range(1, len(vals) + 1)
+                    ax.plot(epochs, vals, label="train", linewidth=1.5)
+                if val_key in history_dict:
+                    vals = history_dict[val_key]
+                    epochs = range(1, len(vals) + 1)
+                    ax.plot(epochs, vals, label="val", linewidth=1.5, linestyle="--")
+
+                ax.set_title(base_name)
+                if row == nrows - 1:
+                    ax.set_xlabel("Epoch")
+                ax.legend(fontsize=8)
+                ax.grid(True, alpha=0.3)
+
+            # Hide unused axes
+            for idx in range(n_metrics, nrows * ncols):
+                row, col = divmod(idx, ncols)
+                axes[row][col].set_visible(False)
+
+            fig.suptitle(
+                f"Training History — {save_name}",
+                fontsize=12,
+                fontweight="bold",
+            )
+            fig.tight_layout()
+            save_path = self.fig_dir / f"training_history_{save_name}.png"
+            fig.savefig(save_path, dpi=150, bbox_inches="tight")
+            plt.close(fig)
+            print(f"Saved training history plot to {save_path}")
+
+        except Exception as e:
+            print(f"Warning: Failed to plot training history: {e}")
+
     def update_plots_from_csv(self, csv_path: Path):
         if not csv_path.exists():
             print(f"CSV file not found: {csv_path}")

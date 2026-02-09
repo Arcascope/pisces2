@@ -67,7 +67,7 @@ class CVModel:
         checkpoint_path: Path | None = None,
         train_verbose: int = 1,
         fit_seed: int | None = None,
-    ):
+    ) -> dict | None:
         raise NotImplementedError(
             "Models should define their own training loop that compiles appropriate metrics."
         )
