@@ -360,9 +360,9 @@ class CrossValidationScorer(CSVLogger):
         metrics[f"{PRED_WAKE_COL}_val_threshold"] = metrics_val_thresh[PRED_WAKE_COL]
         metrics[f"{PRED_WAKE_COL}_test_threshold"] = metrics_val_thresh[PRED_WAKE_COL]
         metrics["true_waso_minutes"] = metrics_val_thresh["true_waso_minutes"]
-        metrics["pred_waso_minutes"] = metrics_val_thresh["pred_waso_minutes"]
+        metrics["pred_waso_minutes_val"] = metrics_val_thresh["pred_waso_minutes"]
         metrics["true_waso_count"] = metrics_val_thresh["true_waso_count"]
-        metrics["pred_waso_count"] = metrics_val_thresh["pred_waso_count"]
+        metrics["pred_waso_count_val"] = metrics_val_thresh["pred_waso_count"]
 
         return metrics
 
