@@ -1,0 +1,142 @@
+"""CLI tool for submitting pisces2 training jobs to RunPod Serverless.
+
+Usage:
+    python scripts/runpod_submit.py --json example_configs/my_config.json
+    python scripts/runpod_submit.py --json example_configs/my_config.json --poll
+    python scripts/runpod_submit.py --status <job_id>
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+try:
+    import requests
+except ImportError:
+    print("requests is required: pip install requests")
+    sys.exit(1)
+
+
+def load_env():
+    """Load RUNPOD_API_KEY and RUNPOD_ENDPOINT_ID from env or .env file."""
+    # Try loading from .env file if vars aren't already set
+    env_file = Path(__file__).resolve().parent.parent / ".env"
+    if env_file.exists():
+        for line in env_file.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, _, value = line.partition("=")
+                key, value = key.strip(), value.strip().strip("\"'")
+                if key not in os.environ:
+                    os.environ[key] = value
+
+    api_key = os.environ.get("RUNPOD_API_KEY")
+    endpoint_id = os.environ.get("RUNPOD_ENDPOINT_ID")
+
+    if not api_key:
+        print("Error: RUNPOD_API_KEY not set (env var or .env file)")
+        sys.exit(1)
+    if not endpoint_id:
+        print("Error: RUNPOD_ENDPOINT_ID not set (env var or .env file)")
+        sys.exit(1)
+
+    return api_key, endpoint_id
+
+
+def submit_job(api_key: str, endpoint_id: str, config: dict) -> str:
+    """Submit a job to RunPod and return the job ID."""
+    url = f"https://api.runpod.ai/v2/{endpoint_id}/run"
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    payload = {"input": config}
+
+    resp = requests.post(url, headers=headers, json=payload)
+    resp.raise_for_status()
+    data = resp.json()
+    job_id = data["id"]
+    print(f"Job submitted: {job_id}")
+    print(f"Status: {data.get('status', 'UNKNOWN')}")
+    return job_id
+
+
+def check_status(api_key: str, endpoint_id: str, job_id: str) -> dict:
+    """Check status of a RunPod job."""
+    url = f"https://api.runpod.ai/v2/{endpoint_id}/status/{job_id}"
+    headers = {"Authorization": f"Bearer {api_key}"}
+
+    resp = requests.get(url, headers=headers)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def poll_job(api_key: str, endpoint_id: str, job_id: str, interval: int = 30):
+    """Poll a job until completion, printing status updates."""
+    print(f"Polling job {job_id} every {interval}s...")
+    while True:
+        data = check_status(api_key, endpoint_id, job_id)
+        status = data.get("status", "UNKNOWN")
+        print(f"  [{time.strftime('%H:%M:%S')}] Status: {status}")
+
+        if status == "COMPLETED":
+            output = data.get("output", {})
+            print(f"\nJob completed!")
+            if output.get("s3_path"):
+                print(f"S3 path: {output['s3_path']}")
+            if output.get("summary_metrics"):
+                print("Summary metrics:")
+                for metric, vals in output["summary_metrics"].items():
+                    print(f"  {metric}: {vals['mean']:.4f} +/- {vals['std']:.4f}")
+            return data
+
+        if status == "FAILED":
+            print(f"\nJob failed!")
+            if "error" in data:
+                print(f"Error: {data['error']}")
+            return data
+
+        if status == "CANCELLED":
+            print(f"\nJob was cancelled.")
+            return data
+
+        time.sleep(interval)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Submit pisces2 jobs to RunPod Serverless")
+    parser.add_argument("--json", "-j", type=str, help="Path to JSON config file to submit")
+    parser.add_argument("--poll", action="store_true", help="Poll until job completes")
+    parser.add_argument("--status", type=str, metavar="JOB_ID", help="Check status of an existing job")
+    parser.add_argument("--interval", type=int, default=30, help="Poll interval in seconds (default: 30)")
+    args = parser.parse_args()
+
+    if not args.json and not args.status:
+        parser.print_help()
+        print("\nError: Must specify --json or --status")
+        sys.exit(1)
+
+    api_key, endpoint_id = load_env()
+
+    if args.status:
+        data = check_status(api_key, endpoint_id, args.status)
+        print(json.dumps(data, indent=2))
+        return
+
+    # Load and submit config
+    config_path = Path(args.json)
+    if not config_path.exists():
+        print(f"Error: Config file not found: {config_path}")
+        sys.exit(1)
+
+    with open(config_path) as f:
+        config = json.load(f)
+
+    job_id = submit_job(api_key, endpoint_id, config)
+
+    if args.poll:
+        poll_job(api_key, endpoint_id, job_id, interval=args.interval)
+
+
+if __name__ == "__main__":
+    main()

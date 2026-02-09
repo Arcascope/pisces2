@@ -48,12 +48,7 @@ COPY src/ src/
 COPY warning_grep.sh .
 
 # Configure git to use the token for GitHub authentication using secrets
-RUN --mount=type=secret,id=github_token \
-    GITHUB_TOKEN=$(cat /run/secrets/github_token) && \
-    git config --global url."https://oauth2:${GITHUB_TOKEN}@github.com/".insteadOf "ssh://git@github.com/" && \
-    pip install . && \
-    git config --global --unset url."https://oauth2:${GITHUB_TOKEN}@github.com/".insteadOf || true
-
+RUN pip install .
 # Switch to non-root user
 USER $USERNAME
 

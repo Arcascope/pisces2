@@ -33,7 +33,7 @@ dependencies = [
   "seaborn",
   "tqdm",
   "psutil",
-  "senpy @ git+ssh://git@github.com/Arcascope/sensor_preprocessing_cpp.git@main#subdirectory=senpy",
+  "senpy @ git+https://github.com/Arcascope/sensor_preprocessing_cpp.git@main#subdirectory=senpy",
   "ydf",
   "pytest",
   # HPO and configuration management

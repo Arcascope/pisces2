@@ -47,11 +47,13 @@ import pisces2.processing as proc
 # =============================================================================
 
 PISCES_DIR = Path(__file__).parent
-RESULTS_BASE_DIR = PISCES_DIR / "results"
+RESULTS_BASE_DIR = Path(os.environ.get("PISCES_RESULTS_DIR", PISCES_DIR / "results"))
+DATA_BASE_DIR = Path(os.environ.get("PISCES_DATA_DIR", PISCES_DIR / "data"))
+FEATURE_CACHE_DIR = Path(os.environ.get("PISCES_FEATURE_CACHE_DIR", PISCES_DIR / "feature_cache"))
 
 
 def expected_data_dir(data_set_name: str) -> Path:
-    return PISCES_DIR / "data" / data_set_name
+    return DATA_BASE_DIR / data_set_name
 
 DREAMT_NO_OSA = ["S015",
 "S016",
@@ -166,7 +168,7 @@ def run_from_json(json_dict: dict):
     if cv_config.run_extn is None:
         cv_config.run_extn = f"CV_{num_classes}_classes_{run_time_str}"
     cv_config.results_base_dir = RESULTS_BASE_DIR
-    cv_config.feature_cache_dir = PISCES_DIR / "feature_cache"
+    cv_config.feature_cache_dir = FEATURE_CACHE_DIR
 
     training_sets = cv_config.training_sets
     testing_sets = cv_config.testing_sets
