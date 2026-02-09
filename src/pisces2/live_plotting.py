@@ -571,12 +571,13 @@ class LiveCVPlotter:
                     )
             elif len(interpolated_prs) == 1:
                 # Single curve for this dataset
-                mean_tpr = interpolated_prs[0]
-                mean_fpr = common_pr
+                mean_pr = interpolated_prs[0]
+                mean_y = mean_pr if average_axis == "y" else common_pr
+                mean_x = common_pr if average_axis == "y" else mean_pr
                 mean_auc = aucs[0]
                 ax.plot(
-                    mean_fpr,
-                    mean_tpr,
+                    mean_x,
+                    mean_y,
                     color=dataset_color,
                     ls=data_set_style,
                     linewidth=3,
