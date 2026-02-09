@@ -147,6 +147,98 @@ class LocalMultiHeadAttention(layers.Layer):
         return config
 
 
+class BidirectionalMultiHeadAttention(layers.Layer):
+    """Bidirectional multi-head attention using causal masking.
+
+    Uses num_heads per direction (2x total), so the attention capacity is
+    doubled compared to a standard MHA with the same num_heads. Forward
+    heads use a causal mask (past/current only), backward heads use a
+    reverse-causal mask (future/current only). Outputs are concatenated
+    along the feature axis and projected back to the input dimension,
+    so the merge projection has access to both directions separately.
+
+    Analogous to Bidirectional(LSTM(..., merge_mode='concat')) but for
+    attention. Can optionally be combined with a local window constraint.
+    """
+
+    def __init__(
+        self,
+        num_heads: int,
+        key_dim: int,
+        window_size: int | None = None,
+        dropout: float = 0.0,
+        **kwargs,
+    ):
+        super().__init__(**kwargs)
+        self.num_heads = num_heads
+        self.key_dim = key_dim
+        self.window_size = window_size
+        self.dropout_rate = dropout
+
+    def build(self, input_shape):
+        hidden_dim = input_shape[-1]
+        self.forward_mha = layers.MultiHeadAttention(
+            num_heads=self.num_heads,
+            key_dim=self.key_dim,
+            dropout=self.dropout_rate,
+        )
+        self.backward_mha = layers.MultiHeadAttention(
+            num_heads=self.num_heads,
+            key_dim=self.key_dim,
+            dropout=self.dropout_rate,
+        )
+        # Linear projection from concat(forward, backward) back to hidden_dim.
+        # This layer sees both directions as separate features before mixing.
+        self.merge_projection = layers.Dense(hidden_dim, use_bias=False)
+        super().build(input_shape)
+
+    def _make_masks(self, seq_len):
+        positions = tf.range(seq_len)
+        query_pos = positions[:, tf.newaxis]  # (seq_len, 1)
+        key_pos = positions[tf.newaxis, :]  # (1, seq_len)
+
+        # Forward (causal): attend to positions <= current
+        forward_mask = key_pos <= query_pos
+        # Backward (reverse-causal): attend to positions >= current
+        backward_mask = key_pos >= query_pos
+
+        if self.window_size is not None:
+            distance = tf.abs(query_pos - key_pos)
+            window_mask = distance <= self.window_size
+            forward_mask = forward_mask & window_mask
+            backward_mask = backward_mask & window_mask
+
+        # (1, 1, seq_len, seq_len) for broadcasting over batch and heads
+        forward_mask = tf.cast(forward_mask, tf.bool)[tf.newaxis, tf.newaxis, :, :]
+        backward_mask = tf.cast(backward_mask, tf.bool)[tf.newaxis, tf.newaxis, :, :]
+
+        return forward_mask, backward_mask
+
+    def call(self, x, training=None):
+        seq_len = tf.shape(x)[1]
+        forward_mask, backward_mask = self._make_masks(seq_len)
+
+        forward_out = self.forward_mha(
+            x, x, attention_mask=forward_mask, training=training
+        )
+        backward_out = self.backward_mha(
+            x, x, attention_mask=backward_mask, training=training
+        )
+
+        combined = tf.concat([forward_out, backward_out], axis=-1)
+        return self.merge_projection(combined)
+
+    def get_config(self):
+        config = super().get_config()
+        config.update({
+            "num_heads": self.num_heads,
+            "key_dim": self.key_dim,
+            "window_size": self.window_size,
+            "dropout": self.dropout_rate,
+        })
+        return config
+
+
 class TransformerBlock(layers.Layer):
     """A single transformer block with pre-norm architecture.
 
@@ -161,6 +253,7 @@ class TransformerBlock(layers.Layer):
         ffn_expansion: int = 4,
         dropout: float = 0.1,
         local_window: int | None = None,
+        bidirectional: bool = False,
         kernel_regularizer: keras.regularizers.Regularizer | None = None,
         **kwargs,
     ):
@@ -170,13 +263,21 @@ class TransformerBlock(layers.Layer):
         self.ffn_expansion = ffn_expansion
         self.dropout_rate = dropout
         self.local_window = local_window
+        self.bidirectional = bidirectional
         self.kernel_regularizer = kernel_regularizer
 
     def build(self, input_shape):
         key_dim = self.hidden_dim // self.num_heads
 
-        # Attention layer (local or global)
-        if self.local_window is not None:
+        # Attention layer (bidirectional, local, or global)
+        if self.bidirectional:
+            self.attention = BidirectionalMultiHeadAttention(
+                num_heads=self.num_heads,
+                key_dim=key_dim,
+                window_size=self.local_window,  # None means no window constraint
+                dropout=self.dropout_rate,
+            )
+        elif self.local_window is not None:
             self.attention = LocalMultiHeadAttention(
                 num_heads=self.num_heads,
                 key_dim=key_dim,
@@ -218,7 +319,7 @@ class TransformerBlock(layers.Layer):
     def call(self, x, training=None):
         # Pre-norm attention block
         normed = self.norm1(x)
-        if self.local_window is not None:
+        if self.bidirectional or self.local_window is not None:
             attn_output = self.attention(normed, training=training)
         else:
             attn_output = self.attention(normed, normed, training=training)
@@ -239,6 +340,7 @@ class TransformerBlock(layers.Layer):
             "ffn_expansion": self.ffn_expansion,
             "dropout": self.dropout_rate,
             "local_window": self.local_window,
+            "bidirectional": self.bidirectional,
             "kernel_regularizer": keras.utils.serialize_keras_object(
                 self.kernel_regularizer
             ),
@@ -276,6 +378,7 @@ class TransformerModelConfig(ModelConfig):
     tvreg: float = 0.0
     fftreg: float = 0.0
     warmup_epochs: int = 10
+    bidirectional: bool = False
     pos_encoding: str = "conv"  # "conv", "sinusoidal", or "none"
     pos_encoding_kernel: int = 7
     regularizer: str = "l1l2"
@@ -417,6 +520,7 @@ class TransformerModel(CVKerasWrapper):
                 ffn_expansion=self.ffn_expansion,
                 dropout=self.dropout_rate,
                 local_window=self.local_window,
+                bidirectional=self.config.bidirectional,
                 kernel_regularizer=self._deep_regularizer,
                 name=f"local_transformer_{i}",
             )(x)
@@ -429,6 +533,7 @@ class TransformerModel(CVKerasWrapper):
                 ffn_expansion=self.ffn_expansion,
                 dropout=self.dropout_rate,
                 local_window=None,  # Full attention
+                bidirectional=self.config.bidirectional,
                 kernel_regularizer=self._deep_regularizer,
                 name=f"global_transformer_{i}",
             )(x)
