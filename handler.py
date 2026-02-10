@@ -17,11 +17,25 @@ import runpod
 
 
 def upload_to_s3(local_dir: str, s3_path: str):
-    """Upload a local directory to S3, preserving structure."""
+    """Upload a local directory to S3, preserving structure.
+
+    Uses RESULTS_AWS_ACCESS_KEY_ID / RESULTS_AWS_SECRET_ACCESS_KEY env vars
+    so that results uploads use real AWS credentials, independent of any
+    S3-compatible credentials used by RunPod network storage.
+    """
+    env = os.environ.copy()
+    # Override with results-specific AWS credentials if set
+    if os.environ.get("RESULTS_AWS_ACCESS_KEY_ID"):
+        env["AWS_ACCESS_KEY_ID"] = os.environ["RESULTS_AWS_ACCESS_KEY_ID"]
+        env["AWS_SECRET_ACCESS_KEY"] = os.environ["RESULTS_AWS_SECRET_ACCESS_KEY"]
+    if os.environ.get("RESULTS_AWS_DEFAULT_REGION"):
+        env["AWS_DEFAULT_REGION"] = os.environ["RESULTS_AWS_DEFAULT_REGION"]
+
     cmd = ["aws", "s3", "sync", local_dir, s3_path, "--quiet"]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, env=env)
     if result.returncode != 0:
-        raise RuntimeError(f"S3 upload failed: {result.stderr}")
+        error_detail = result.stderr or result.stdout or "(no output)"
+        raise RuntimeError(f"S3 upload failed (rc={result.returncode}): {error_detail}")
 
 
 def handler(job):
