@@ -82,6 +82,70 @@ class LiveCVPlotter:
         plt.rcParams["ytick.labelsize"] = 9
         plt.rcParams["legend.fontsize"] = 9
 
+    @staticmethod
+    def _ensure_waso_error_cols(df: pd.DataFrame) -> pd.DataFrame:
+        """Compute WASO error columns (pred - true) if not already present."""
+        copied = False
+        for suffix in ["_val_threshold", "_test_threshold"]:
+            pred_col = f"pred_waso_minutes{suffix}"
+            true_col = "true_waso_minutes"
+            error_col = f"waso_error{suffix}"
+            if pred_col in df.columns and true_col in df.columns and error_col not in df.columns:
+                if not copied:
+                    df = df.copy()
+                    copied = True
+                df[error_col] = df[pred_col] - df[true_col]
+        return df
+
+    @staticmethod
+    def _get_waso_error_col(df: pd.DataFrame) -> str | None:
+        for col in ["waso_error_val_threshold", "waso_error_test_threshold"]:
+            if col in df.columns:
+                return col
+        return None
+
+    @staticmethod
+    def _get_tst_error_col(df: pd.DataFrame) -> str | None:
+        for col in ["tst_error_val_threshold", "tst_error_test_threshold", "tst_error"]:
+            if col in df.columns:
+                return col
+        return None
+
+    def _add_metric_boxen_subplot(
+        self,
+        df: pd.DataFrame,
+        ax: plt.Axes,
+        y_col: str,
+        ylabel: str,
+        ref_line: float | None = None,
+        ylim: Tuple[float, float] | None = None,
+        legend: bool = False,
+    ) -> bool:
+        """Generic boxenplot subplot for any metric column."""
+        if y_col not in df.columns:
+            return False
+        x_col = self.x_col()
+        hue_col = self.hue_col()
+        df_enriched = self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col)
+        hue_datasets = df_enriched[hue_col].unique()
+        sns.boxenplot(
+            data=df_enriched,
+            x=x_col,
+            y=y_col,
+            hue=hue_col,
+            ax=ax,
+            **self._get_boxen_kws(hue_datasets),
+        )
+        ax.set_ylabel(ylabel, fontweight="bold")
+        ax.set_xlabel("Test Subject Data Set")
+        if ylim is not None:
+            ax.set_ylim(*ylim)
+        if ref_line is not None:
+            ax.axhline(y=ref_line, color="gray", linestyle="--", alpha=0.5)
+        self.adjust_legend(ax, legend)
+        plotting.make_plot_pretty(ax)
+        return True
+
     def plot_training_history(self, history, save_name: str = "latest"):
         """Plot all training metrics from a model.fit() history in a grid.
 
@@ -892,14 +956,17 @@ class LiveCVPlotter:
         fig = plt.figure(figsize=(16, 10))
         gs = fig.add_gridspec(2, 2, hspace=0.3, wspace=0.3)
 
-        # Top left: Wake accuracy boxenplot
+        # Top left: WASO error (preferred) or Wake accuracy boxenplot
         ax1 = fig.add_subplot(gs[0, 0])
-        # Top right: Sleep accuracy boxenplot
+        # Top right: TST error (preferred) or Sleep accuracy boxenplot
         ax2 = fig.add_subplot(gs[0, 1])
 
+        df_with_errors = self._ensure_waso_error_cols(df)
         try:
-            self._add_wake_accuracy_subplot(df, ax1)
-            self._add_sleep_accuracy_subplot(df, ax2)
+            if not self._add_waso_error_subplot(df_with_errors, ax1):
+                self._add_wake_accuracy_subplot(df, ax1)
+            if not self._add_tst_error_subplot(df_with_errors, ax2):
+                self._add_sleep_accuracy_subplot(df, ax2)
 
         except Exception as e:
             print(f"Error while making boxen: {e}")
@@ -911,10 +978,12 @@ class LiveCVPlotter:
         else:
             self._add_summary_stats(df, ax3)
 
-        # Bottom right: ROC or sleep-wake trade off.
+        # Bottom right: ROC or error tradeoff (preferred) or sleep-wake tradeoff
         ax4 = fig.add_subplot(gs[1, 1])
         if roc_curves is not None:
             self.plot_roc_curves(roc_curves=roc_curves, ax=ax4)
+        elif self._get_waso_error_col(df_with_errors) and self._get_tst_error_col(df_with_errors):
+            self._add_error_tradeoff_subplot(df_with_errors, ax4)
         else:
             self._add_tradeoff_subplot(df, ax4)
 
@@ -1004,13 +1073,24 @@ class LiveCVPlotter:
                 {"mildosa": "Mild", "modosa": "Moderate", "sevosa": "Severe"}
             )
 
-        wake_col = (
-            "wake_accuracy_val_threshold"
-            if "wake_accuracy_val_threshold" in df.columns
-            else "class_0_accuracy"
-        )
+        # Prefer WASO error, fall back to wake accuracy
+        df_with_diag = self._ensure_waso_error_cols(df_with_diag)
+        y_col = self._get_waso_error_col(df_with_diag)
+        if y_col is not None:
+            ylabel = "WASO Error (min)"
+            ref_line = 0
+            ylim = None
+        else:
+            y_col = (
+                "wake_accuracy_val_threshold"
+                if "wake_accuracy_val_threshold" in df.columns
+                else "class_0_accuracy"
+            )
+            ylabel = "Wake Accuracy"
+            ref_line = 0.95
+            ylim = (0, 1.05)
 
-        if osa_col not in df_with_diag.columns or wake_col not in df.columns:
+        if osa_col not in df_with_diag.columns or y_col not in df_with_diag.columns:
             return
 
         # Fill NA with "Healthy" label
@@ -1030,16 +1110,17 @@ class LiveCVPlotter:
             sns.boxenplot(
                 data=df_enriched,
                 x=osa_col,
-                y=wake_col,
+                y=y_col,
                 hue=hue_col,
                 ax=ax,
                 order=[ndiag_str, "Mild", "Moderate", "Severe"],
                 **self._get_boxen_kws(val_datasets),
             )
-            ax.set_ylabel("Wake Accuracy", fontweight="bold")
+            ax.set_ylabel(ylabel, fontweight="bold")
             ax.set_xlabel("OSA Status", fontweight="bold")
-            ax.set_ylim(0, 1.05)
-            ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5)
+            if ylim is not None:
+                ax.set_ylim(*ylim)
+            ax.axhline(y=ref_line, color="gray", linestyle="--", alpha=0.5)
             self.adjust_legend(ax, legend)
             plotting.make_plot_pretty(ax)
 
@@ -1056,28 +1137,10 @@ class LiveCVPlotter:
             if "wake_accuracy_val_threshold" in df.columns
             else "class_0_accuracy"
         )
-        if y_col not in df.columns:
-            return False
-        # Create plot
-        x_col = self.x_col()
-        hue_col = self.hue_col()
-        df_enriched = self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col)
-        hue_datasets = df_enriched[hue_col].unique()
-        sns.boxenplot(
-            data=df_enriched,
-            x=x_col,
-            y=y_col,
-            hue=hue_col,
-            ax=ax,
-            **self._get_boxen_kws(hue_datasets),
+        return self._add_metric_boxen_subplot(
+            df, ax, y_col=y_col, ylabel="Wake Accuracy",
+            ref_line=0.95, ylim=(0, 1.05), legend=legend,
         )
-        ax.set_ylabel("Wake Accuracy", fontweight="bold")
-        ax.set_xlabel("Test Subject Data Set")
-        ax.set_ylim(0, 1.05)
-        ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5)
-        self.adjust_legend(ax, legend)
-        plotting.make_plot_pretty(ax)
-        return True
 
     def _add_sleep_accuracy_subplot(
         self, df: pd.DataFrame, ax: plt.Axes, legend: bool = True
@@ -1088,29 +1151,35 @@ class LiveCVPlotter:
             if "sleep_accuracy_val_threshold" in df.columns
             else "class_1_accuracy"
         )
-        if y_col not in df.columns:
-            return False
-
-        # Create plot
-        x_col = self.x_col()
-        hue_col = self.hue_col()
-        df_enriched = self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col)
-        val_datasets = df_enriched[hue_col].unique()
-        sns.boxenplot(
-            data=df_enriched,
-            x=x_col,
-            y=y_col,
-            hue=hue_col,
-            ax=ax,
-            **self._get_boxen_kws(val_datasets),
+        return self._add_metric_boxen_subplot(
+            df, ax, y_col=y_col, ylabel="Sleep Accuracy",
+            ref_line=0.95, ylim=(0, 1.05), legend=legend,
         )
-        ax.set_ylabel("Sleep Accuracy", fontweight="bold")
-        ax.set_xlabel(x_col)
-        ax.set_ylim(0, 1.05)
-        ax.axhline(y=0.95, color="gray", linestyle="--", alpha=0.5)
-        plotting.make_plot_pretty(ax)
-        self.adjust_legend(ax, legend)
-        return True
+
+    def _add_waso_error_subplot(
+        self, df: pd.DataFrame, ax: plt.Axes, legend: bool = False
+    ) -> bool:
+        """Add WASO error boxenplot to existing axes."""
+        df = self._ensure_waso_error_cols(df)
+        y_col = self._get_waso_error_col(df)
+        if y_col is None:
+            return False
+        return self._add_metric_boxen_subplot(
+            df, ax, y_col=y_col, ylabel="WASO Error (min)",
+            ref_line=0, legend=legend,
+        )
+
+    def _add_tst_error_subplot(
+        self, df: pd.DataFrame, ax: plt.Axes, legend: bool = True
+    ) -> bool:
+        """Add TST error boxenplot to existing axes."""
+        y_col = self._get_tst_error_col(df)
+        if y_col is None:
+            return False
+        return self._add_metric_boxen_subplot(
+            df, ax, y_col=y_col, ylabel="TST Error (min)",
+            ref_line=0, legend=legend,
+        )
 
     def _add_tradeoff_subplot(self, df: pd.DataFrame, ax: plt.Axes):
         """Add sleep/wake tradeoff plot to existing axes."""
@@ -1151,6 +1220,39 @@ class LiveCVPlotter:
         ax.set_ylabel("Sleep Accuracy", fontweight="bold")
         ax.set_xlim(0, 1.05)
         ax.set_ylim(0, 1.05)
+        ax.legend(loc="lower right", fontsize=8)
+        ax.set_aspect("equal")
+        plotting.make_plot_pretty(ax)
+
+    def _add_error_tradeoff_subplot(self, df: pd.DataFrame, ax: plt.Axes):
+        """Add WASO error vs TST error scatter plot to existing axes."""
+        df = self._ensure_waso_error_cols(df)
+        waso_col = self._get_waso_error_col(df)
+        tst_col = self._get_tst_error_col(df)
+
+        if waso_col is None or tst_col is None:
+            return
+
+        dataset_col = "test_dataset" if "test_dataset" in df.columns else "dataset"
+
+        for dataset_name in df[dataset_col].unique():
+            subset = df[df[dataset_col] == dataset_name]
+            color = self.palette.get(dataset_name, "#333333")
+            ax.scatter(
+                subset[waso_col],
+                subset[tst_col],
+                alpha=0.6,
+                s=40,
+                color=color,
+                label=dataset_name,
+                edgecolors="white",
+                linewidth=0.5,
+            )
+
+        ax.axhline(y=0, color="gray", linestyle="--", alpha=0.3)
+        ax.axvline(x=0, color="gray", linestyle="--", alpha=0.3)
+        ax.set_xlabel("WASO Error (min)", fontweight="bold")
+        ax.set_ylabel("TST Error (min)", fontweight="bold")
         ax.legend(loc="lower right", fontsize=8)
         ax.set_aspect("equal")
         plotting.make_plot_pretty(ax)
@@ -1315,21 +1417,36 @@ class LiveCVPlotter:
         """Figure 1
 
         ROC curve in 2x2 grid, then 4x1 grid of
-        [wake acc at val threshold, wake acc at special threshold],
-        [sleep acc at val threshold, sleep acc at special threshold]
+        [metric_a at val threshold, metric_a at test threshold],
+        [metric_b at val threshold, metric_b at test threshold]
+
+        Prefers WASO error / TST error when present, falls back to
+        wake accuracy / sleep accuracy.
         """
         roc_key = "roc_curve"
-        wake_val = "wake_accuracy_val_threshold"
-        wake_special = "wake_accuracy_test_threshold"
-        sleep_val = "sleep_accuracy_val_threshold"
-        sleep_special = "sleep_accuracy_test_threshold"
+
+        df = self._ensure_waso_error_cols(df)
+        if self._get_waso_error_col(df):
+            metric_a_val = "waso_error_val_threshold"
+            metric_a_special = "waso_error_test_threshold"
+        else:
+            metric_a_val = "wake_accuracy_val_threshold"
+            metric_a_special = "wake_accuracy_test_threshold"
+
+        if self._get_tst_error_col(df):
+            metric_b_val = "tst_error_val_threshold"
+            metric_b_special = "tst_error_test_threshold"
+        else:
+            metric_b_val = "sleep_accuracy_val_threshold"
+            metric_b_special = "sleep_accuracy_test_threshold"
+
         x_col = self.x_col()
         hue_col = self.hue_col()
         df_enriched = self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col)
 
         mosaic = [
-            [roc_key, roc_key, wake_val, wake_special],
-            [roc_key, roc_key, sleep_val, sleep_special],
+            [roc_key, roc_key, metric_a_val, metric_a_special],
+            [roc_key, roc_key, metric_b_val, metric_b_special],
         ]
         fig, ax = plt.subplot_mosaic(
             mosaic=mosaic, figsize=(25, 10), width_ratios=[1.3 / 2, 1.3 / 2, 1.0, 1.0]
