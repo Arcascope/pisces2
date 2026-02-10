@@ -551,6 +551,9 @@ class TwoPathSleepModel(CVKerasWrapper):
         """
         if fit_seed is not None:
             print(f"Setting fit seed to {fit_seed} for reproducibility")
+            # Disable XLA to avoid conflicts with deterministic ops on GPU
+            # XLA doesn't have deterministic MaxPool gradient implementation yet
+            tf.config.optimizer.set_jit(False)
             tf.config.experimental.enable_op_determinism()
             keras.utils.set_random_seed(fit_seed)
 
