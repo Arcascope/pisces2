@@ -37,6 +37,9 @@ Once the experiments are complete, you can generate all the figures in the paper
 ## Run a specific experiment
 You can run a specific experiment by using `python run_config.py -j path/to/experiment_config.json` with your experiment defined in JSON. For example, the scripts above use `python run_config.py -j example_configs/LogReg_train_healthy_test_hc.json` to train a logistic regression model training on healthy subjects and evalute on SleepAccel (with LOO) and SleepAccel-Clinical and DREAMT subjects.
 
+## Adding a new model
+See [Adding a New Model](src/pisces2/models/docs/AddingANewModel.md) for a guide on implementing and registering new model architectures.
+
 ## Saving and loading models
 
 Pisces2 `CVModel` instances can be saved and loaded using the `.savez` and `.loadz` methods. The files end with `.pisces` by default; the save format is a zip archive with the following structure:

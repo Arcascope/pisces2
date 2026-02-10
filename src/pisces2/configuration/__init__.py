@@ -3,6 +3,7 @@ from pisces2.models.conv_models import LogRegConfig, TwoPathModelConfig
 from pisces2.models.easy_to_classify_wake import EasyToClassifyWakeConfig
 from pisces2.models.gp_kl import TimePCAClassifierConfig
 from pisces2.models.random_forests import RandomForestConfig
+from pisces2.models.se_unet import SEResUNetConfig
 from pisces2.models.transformer_model import TransformerModelConfig
 from pisces2.models.weaver_lstm import LocalGlobalLSTMConfig
 
@@ -29,6 +30,8 @@ def get_config_by_name(model_name: str):
         return RandomForestConfig
     if model_name == "transformer":
         return TransformerModelConfig
+    if model_name in ["se_unet", "se_resunet"]:
+        return SEResUNetConfig
     else:
         raise NotImplementedError(
             "This model is not understood at this time. To implement a new model, follow the example of TwoPathModelConfig"
