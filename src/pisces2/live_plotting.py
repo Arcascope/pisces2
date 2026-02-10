@@ -83,30 +83,43 @@ class LiveCVPlotter:
         plt.rcParams["legend.fontsize"] = 9
 
     @staticmethod
-    def _ensure_waso_error_cols(df: pd.DataFrame) -> pd.DataFrame:
-        """Compute WASO error columns (pred - true) if not already present."""
+    def _ensure_mape_cols(df: pd.DataFrame) -> pd.DataFrame:
+        """Compute WASO MAPE and TST MAPE columns if not already present."""
         copied = False
         for suffix in ["_val_threshold", "_test_threshold"]:
-            pred_col = f"pred_waso_minutes{suffix}"
-            true_col = "true_waso_minutes"
-            error_col = f"waso_error{suffix}"
-            if pred_col in df.columns and true_col in df.columns and error_col not in df.columns:
+            # WASO MAPE = |pred_waso - true_waso| / true_waso * 100
+            pred_waso = f"pred_waso_minutes{suffix}"
+            true_waso = "true_waso_minutes"
+            waso_mape = f"waso_mape{suffix}"
+            if pred_waso in df.columns and true_waso in df.columns and waso_mape not in df.columns:
                 if not copied:
                     df = df.copy()
                     copied = True
-                df[error_col] = df[pred_col] - df[true_col]
+                denom = df[true_waso].clip(lower=1e-6)
+                df[waso_mape] = (df[pred_waso] - df[true_waso]).abs() / denom * 100
+
+            # TST MAPE = |tst_error| / true_sleep * 100
+            tst_err = f"tst_error{suffix}"
+            true_sleep = "true_sleep_minutes"
+            tst_mape = f"tst_mape{suffix}"
+            if tst_err in df.columns and true_sleep in df.columns and tst_mape not in df.columns:
+                if not copied:
+                    df = df.copy()
+                    copied = True
+                denom = df[true_sleep].clip(lower=1e-6)
+                df[tst_mape] = df[tst_err].abs() / denom * 100
         return df
 
     @staticmethod
-    def _get_waso_error_col(df: pd.DataFrame) -> str | None:
-        for col in ["waso_error_val_threshold", "waso_error_test_threshold"]:
+    def _get_waso_mape_col(df: pd.DataFrame) -> str | None:
+        for col in ["waso_mape_val_threshold", "waso_mape_test_threshold"]:
             if col in df.columns:
                 return col
         return None
 
     @staticmethod
-    def _get_tst_error_col(df: pd.DataFrame) -> str | None:
-        for col in ["tst_error_val_threshold", "tst_error_test_threshold", "tst_error"]:
+    def _get_tst_mape_col(df: pd.DataFrame) -> str | None:
+        for col in ["tst_mape_val_threshold", "tst_mape_test_threshold"]:
             if col in df.columns:
                 return col
         return None
@@ -956,16 +969,16 @@ class LiveCVPlotter:
         fig = plt.figure(figsize=(16, 10))
         gs = fig.add_gridspec(2, 2, hspace=0.3, wspace=0.3)
 
-        # Top left: WASO error (preferred) or Wake accuracy boxenplot
+        # Top left: WASO MAPE (preferred) or Wake accuracy boxenplot
         ax1 = fig.add_subplot(gs[0, 0])
-        # Top right: TST error (preferred) or Sleep accuracy boxenplot
+        # Top right: TST MAPE (preferred) or Sleep accuracy boxenplot
         ax2 = fig.add_subplot(gs[0, 1])
 
-        df_with_errors = self._ensure_waso_error_cols(df)
+        df_with_mape = self._ensure_mape_cols(df)
         try:
-            if not self._add_waso_error_subplot(df_with_errors, ax1):
+            if not self._add_waso_mape_subplot(df_with_mape, ax1):
                 self._add_wake_accuracy_subplot(df, ax1)
-            if not self._add_tst_error_subplot(df_with_errors, ax2):
+            if not self._add_tst_mape_subplot(df_with_mape, ax2):
                 self._add_sleep_accuracy_subplot(df, ax2)
 
         except Exception as e:
@@ -978,12 +991,12 @@ class LiveCVPlotter:
         else:
             self._add_summary_stats(df, ax3)
 
-        # Bottom right: ROC or error tradeoff (preferred) or sleep-wake tradeoff
+        # Bottom right: ROC or MAPE tradeoff (preferred) or sleep-wake tradeoff
         ax4 = fig.add_subplot(gs[1, 1])
         if roc_curves is not None:
             self.plot_roc_curves(roc_curves=roc_curves, ax=ax4)
-        elif self._get_waso_error_col(df_with_errors) and self._get_tst_error_col(df_with_errors):
-            self._add_error_tradeoff_subplot(df_with_errors, ax4)
+        elif self._get_waso_mape_col(df_with_mape) and self._get_tst_mape_col(df_with_mape):
+            self._add_mape_tradeoff_subplot(df_with_mape, ax4)
         else:
             self._add_tradeoff_subplot(df, ax4)
 
@@ -1073,11 +1086,11 @@ class LiveCVPlotter:
                 {"mildosa": "Mild", "modosa": "Moderate", "sevosa": "Severe"}
             )
 
-        # Prefer WASO error, fall back to wake accuracy
-        df_with_diag = self._ensure_waso_error_cols(df_with_diag)
-        y_col = self._get_waso_error_col(df_with_diag)
+        # Prefer WASO MAPE, fall back to wake accuracy
+        df_with_diag = self._ensure_mape_cols(df_with_diag)
+        y_col = self._get_waso_mape_col(df_with_diag)
         if y_col is not None:
-            ylabel = "WASO Error (min)"
+            ylabel = "WASO MAPE (%)"
             ref_line = 0
             ylim = None
         else:
@@ -1156,28 +1169,29 @@ class LiveCVPlotter:
             ref_line=0.95, ylim=(0, 1.05), legend=legend,
         )
 
-    def _add_waso_error_subplot(
+    def _add_waso_mape_subplot(
         self, df: pd.DataFrame, ax: plt.Axes, legend: bool = False
     ) -> bool:
-        """Add WASO error boxenplot to existing axes."""
-        df = self._ensure_waso_error_cols(df)
-        y_col = self._get_waso_error_col(df)
+        """Add WASO MAPE boxenplot to existing axes."""
+        df = self._ensure_mape_cols(df)
+        y_col = self._get_waso_mape_col(df)
         if y_col is None:
             return False
         return self._add_metric_boxen_subplot(
-            df, ax, y_col=y_col, ylabel="WASO Error (min)",
+            df, ax, y_col=y_col, ylabel="WASO MAPE (%)",
             ref_line=0, legend=legend,
         )
 
-    def _add_tst_error_subplot(
+    def _add_tst_mape_subplot(
         self, df: pd.DataFrame, ax: plt.Axes, legend: bool = True
     ) -> bool:
-        """Add TST error boxenplot to existing axes."""
-        y_col = self._get_tst_error_col(df)
+        """Add TST MAPE boxenplot to existing axes."""
+        df = self._ensure_mape_cols(df)
+        y_col = self._get_tst_mape_col(df)
         if y_col is None:
             return False
         return self._add_metric_boxen_subplot(
-            df, ax, y_col=y_col, ylabel="TST Error (min)",
+            df, ax, y_col=y_col, ylabel="TST MAPE (%)",
             ref_line=0, legend=legend,
         )
 
@@ -1224,11 +1238,11 @@ class LiveCVPlotter:
         ax.set_aspect("equal")
         plotting.make_plot_pretty(ax)
 
-    def _add_error_tradeoff_subplot(self, df: pd.DataFrame, ax: plt.Axes):
-        """Add WASO error vs TST error scatter plot to existing axes."""
-        df = self._ensure_waso_error_cols(df)
-        waso_col = self._get_waso_error_col(df)
-        tst_col = self._get_tst_error_col(df)
+    def _add_mape_tradeoff_subplot(self, df: pd.DataFrame, ax: plt.Axes):
+        """Add WASO MAPE vs TST MAPE scatter plot to existing axes."""
+        df = self._ensure_mape_cols(df)
+        waso_col = self._get_waso_mape_col(df)
+        tst_col = self._get_tst_mape_col(df)
 
         if waso_col is None or tst_col is None:
             return
@@ -1249,11 +1263,9 @@ class LiveCVPlotter:
                 linewidth=0.5,
             )
 
-        ax.axhline(y=0, color="gray", linestyle="--", alpha=0.3)
-        ax.axvline(x=0, color="gray", linestyle="--", alpha=0.3)
-        ax.set_xlabel("WASO Error (min)", fontweight="bold")
-        ax.set_ylabel("TST Error (min)", fontweight="bold")
-        ax.legend(loc="lower right", fontsize=8)
+        ax.set_xlabel("WASO MAPE (%)", fontweight="bold")
+        ax.set_ylabel("TST MAPE (%)", fontweight="bold")
+        ax.legend(loc="upper right", fontsize=8)
         ax.set_aspect("equal")
         plotting.make_plot_pretty(ax)
 
@@ -1425,17 +1437,17 @@ class LiveCVPlotter:
         """
         roc_key = "roc_curve"
 
-        df = self._ensure_waso_error_cols(df)
-        if self._get_waso_error_col(df):
-            metric_a_val = "waso_error_val_threshold"
-            metric_a_special = "waso_error_test_threshold"
+        df = self._ensure_mape_cols(df)
+        if self._get_waso_mape_col(df):
+            metric_a_val = "waso_mape_val_threshold"
+            metric_a_special = "waso_mape_test_threshold"
         else:
             metric_a_val = "wake_accuracy_val_threshold"
             metric_a_special = "wake_accuracy_test_threshold"
 
-        if self._get_tst_error_col(df):
-            metric_b_val = "tst_error_val_threshold"
-            metric_b_special = "tst_error_test_threshold"
+        if self._get_tst_mape_col(df):
+            metric_b_val = "tst_mape_val_threshold"
+            metric_b_special = "tst_mape_test_threshold"
         else:
             metric_b_val = "sleep_accuracy_val_threshold"
             metric_b_special = "sleep_accuracy_test_threshold"

@@ -547,7 +547,6 @@ class SEResUNetModel(CVKerasWrapper):
     ):
         """Train model with callbacks."""
         if fit_seed is not None:
-            tf.config.optimizer.set_jit(False)
             tf.config.experimental.enable_op_determinism()
             keras.utils.set_random_seed(fit_seed)
         
