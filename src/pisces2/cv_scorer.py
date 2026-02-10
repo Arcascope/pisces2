@@ -172,6 +172,16 @@ class CrossValidationScorer(CSVLogger):
         if self.has_output_dir and filepath.exists():
             os.makedirs(self.output_dir / "training_artifacts", exist_ok=True)
             cached_results, cached_roc = load_results_from_dirs([output_dir])
+
+            # Align cached results schema with current fieldnames
+            # Add missing columns with NaN, reorder to match current schema
+            if not cached_results.empty:
+                for col in self.fieldnames:
+                    if col not in cached_results.columns:
+                        cached_results[col] = pd.NA
+                # Reorder columns to match current schema and drop any extra columns
+                cached_results = cached_results[self.fieldnames]
+
             self.results = cached_results
             if cached_roc is not None:
                 self.roc_curves = cached_roc
