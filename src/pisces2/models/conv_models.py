@@ -303,6 +303,33 @@ class MaxReduceLayer(layers.Layer):
         return super().get_config()
 
 
+@keras.saving.register_keras_serializable(package="pisces2")
+class ReshapeMaxPool1D(layers.Layer):
+    """Non-overlapping max pool via reshape + reduce_max.
+
+    Equivalent to MaxPool1D with pool_size == strides, but avoids the
+    XLA-incompatible MaxPoolGrad kernel on newer GPUs (e.g. Blackwell).
+    """
+
+    def __init__(self, pool_size: int, **kwargs):
+        super().__init__(**kwargs)
+        self.pool_size = pool_size
+
+    def call(self, inputs):
+        # inputs: (batch, time, channels)
+        shape = tf.shape(inputs)
+        b, t, c = shape[0], shape[1], shape[2]
+        # Reshape to (batch, time // pool_size, pool_size, channels)
+        x = tf.reshape(inputs, [b, t // self.pool_size, self.pool_size, c])
+        # Max over the pool window axis
+        return tf.reduce_max(x, axis=2)
+
+    def get_config(self):
+        config = super().get_config()
+        config["pool_size"] = self.pool_size
+        return config
+
+
 class TwoPathSleepModel(CVKerasWrapper):
     """Wrapper for TwoPathSleepModel.
 
@@ -462,10 +489,11 @@ class TwoPathSleepModel(CVKerasWrapper):
         x = final_block(x)
 
         # Time downsampling
+        # Uses reshape+reduce_max instead of MaxPool1D to avoid
+        # XLA-incompatible MaxPoolGrad on newer GPUs (Blackwell/CC 12.0)
         if self.time_downsample_rate > 1:
-            x = layers.MaxPool1D(
+            x = ReshapeMaxPool1D(
                 pool_size=self.time_downsample_rate,
-                strides=self.time_downsample_rate,
                 name="final_maxpool",
             )(x)
 
