@@ -30,7 +30,7 @@ class MaskedFocalLoss(keras.losses.Loss):
         # Set default alpha based on num_classes
         if focal_alpha is None:
             focal_alpha = np.ones(num_classes, dtype=np.float32)
-            # focal_alpha[0] *= 9.0  # Higher weight for wake class
+            focal_alpha[0] *= 5.0  # Higher weight for wake class
             # if num_classes > 2:
             #     focal_alpha[-1] *= 5.0  # Higher weight for REM
         self.focal_alpha = list(focal_alpha)

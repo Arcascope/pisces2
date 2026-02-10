@@ -124,6 +124,72 @@ class LiveCVPlotter:
                 return col
         return None
 
+    def _add_metric_bar_subplot(
+        self,
+        df: pd.DataFrame,
+        ax: plt.Axes,
+        y_col: str,
+        ylabel: str,
+        legend: bool = False,
+    ) -> bool:
+        """Bar plot with mean height, value label on top, and 95% CI error bars."""
+        if y_col not in df.columns:
+            return False
+        x_col = self.x_col()
+        hue_col = self.hue_col()
+        df_enriched = self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col)
+        hue_datasets = df_enriched[hue_col].unique()
+
+        # Compute mean and CI per (x, hue) group
+        grouped = df_enriched.groupby([x_col, hue_col])[y_col]
+        means = grouped.mean()
+        cis = grouped.apply(lambda g: quick_ci95(g.values) if len(g) > 1 else 0.0)
+
+        # Build a tidy summary for plotting
+        summary = means.rename("mean").to_frame()
+        summary["ci"] = cis
+        summary = summary.reset_index()
+
+        boxen_kws = self._get_boxen_kws(hue_datasets)
+        palette_used = boxen_kws["palette"]
+        hue_order = boxen_kws["hue_order"]
+        x_categories = sorted(summary[x_col].unique())
+
+        n_hue = len(hue_order)
+        n_x = len(x_categories)
+        bar_width = 0.8 / max(n_hue, 1)
+
+        for j, hue_val in enumerate(hue_order):
+            for i, x_val in enumerate(x_categories):
+                row = summary[(summary[x_col] == x_val) & (summary[hue_col] == hue_val)]
+                if row.empty:
+                    continue
+                mean_val = row["mean"].iloc[0]
+                ci_val = row["ci"].iloc[0]
+                x_pos = i + (j - (n_hue - 1) / 2) * bar_width
+                color = palette_used.get(hue_val, "#333333")
+                label = hue_val if i == 0 else None
+                ax.bar(
+                    x_pos, mean_val, width=bar_width, color=color,
+                    label=label, edgecolor="white", linewidth=0.5,
+                )
+                ax.errorbar(
+                    x_pos, mean_val, yerr=ci_val,
+                    fmt="none", ecolor="black", capsize=3, linewidth=1.2,
+                )
+                ax.text(
+                    x_pos, mean_val + ci_val + 0.3, f"{mean_val:.1f}%",
+                    ha="center", va="bottom", fontsize=8,
+                )
+
+        ax.set_xticks(range(n_x))
+        ax.set_xticklabels(x_categories)
+        ax.set_ylabel(ylabel, fontweight="bold")
+        ax.set_xlabel("Test Subject Data Set")
+        self.adjust_legend(ax, legend)
+        plotting.make_plot_pretty(ax)
+        return True
+
     def _add_metric_boxen_subplot(
         self,
         df: pd.DataFrame,
@@ -1172,27 +1238,27 @@ class LiveCVPlotter:
     def _add_waso_mape_subplot(
         self, df: pd.DataFrame, ax: plt.Axes, legend: bool = False
     ) -> bool:
-        """Add WASO MAPE boxenplot to existing axes."""
+        """Add WASO MAPE bar plot to existing axes."""
         df = self._ensure_mape_cols(df)
         y_col = self._get_waso_mape_col(df)
         if y_col is None:
             return False
-        return self._add_metric_boxen_subplot(
+        return self._add_metric_bar_subplot(
             df, ax, y_col=y_col, ylabel="WASO MAPE (%)",
-            ref_line=0, legend=legend,
+            legend=legend,
         )
 
     def _add_tst_mape_subplot(
         self, df: pd.DataFrame, ax: plt.Axes, legend: bool = True
     ) -> bool:
-        """Add TST MAPE boxenplot to existing axes."""
+        """Add TST MAPE bar plot to existing axes."""
         df = self._ensure_mape_cols(df)
         y_col = self._get_tst_mape_col(df)
         if y_col is None:
             return False
-        return self._add_metric_boxen_subplot(
+        return self._add_metric_bar_subplot(
             df, ax, y_col=y_col, ylabel="TST MAPE (%)",
-            ref_line=0, legend=legend,
+            legend=legend,
         )
 
     def _add_tradeoff_subplot(self, df: pd.DataFrame, ax: plt.Axes):
