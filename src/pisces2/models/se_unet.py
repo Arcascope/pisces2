@@ -13,7 +13,7 @@ from pisces2.masked_metrics import MaskedFocalLoss, MaskedClassAccuracy
 from pisces2.models.cv_keras_wrapper import CVKerasWrapper
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
-from pisces2.models.conv_models import ConvBlock
+from pisces2.models.conv_models import ConvBlock, ReshapeMaxPool1D
 
 
 @keras.saving.register_keras_serializable(package="pisces2")
@@ -147,7 +147,7 @@ class ResidualSEBlock(layers.Layer):
         
         # Downsampling layer
         if downsample:
-            self.pool = layers.MaxPool1D(pool_size=2, strides=2)
+            self.pool = ReshapeMaxPool1D(pool_size=2)
         
         # Final activation
         self.final_activation = layers.Activation('relu', name=f"{name}_relu")
@@ -384,11 +384,12 @@ class SEResUNetModel(CVKerasWrapper):
         inputs = keras.Input(shape=input_shape, name='input')
         
         # Initial convolution
+        # For spectrogram input (3D), set channels_in=False to reshape to 4D
         x = ConvBlock(
             filters=self.base_filters,
             kernel_size=self.kernel_size,
             regularizer=self.regularizer,
-            channels_in=bool(self.channels),
+            channels_in=False,
             channels_out=False,
             name='initial_conv'
         )(inputs)
@@ -396,9 +397,10 @@ class SEResUNetModel(CVKerasWrapper):
         # Encoder path with skip connections
         encoder_outputs = []
         filters = self.base_filters
-        
+
         for i in range(self.n_encoder_blocks):
             # Residual-SE block (no downsampling on first one)
+            # Keep channels_in=False since we work in 3D space throughout
             x = ResidualSEBlock(
                 filters=filters,
                 kernel_size=self.kernel_size,
@@ -409,14 +411,16 @@ class SEResUNetModel(CVKerasWrapper):
                 channels_out=False,
                 name=f'encoder_block_{i}_res1'
             )(x)
-            
-            # Save for skip connection
-            encoder_outputs.append(x)
-            
-            # Second block with downsampling (except last)
+
+            # Second block with downsampling and channel increase (except last)
             if i < self.n_encoder_blocks - 1:
+                # Save skip connection BEFORE downsampling
+                encoder_outputs.append(x)
+
+                # Downsample AND increase channels together
+                # downsample=True triggers skip projection automatically
                 x = ResidualSEBlock(
-                    filters=filters,
+                    filters=filters * 2,
                     kernel_size=self.kernel_size,
                     se_reduction_ratio=self.se_reduction_ratio,
                     regularizer=self.regularizer,
@@ -440,10 +444,11 @@ class SEResUNetModel(CVKerasWrapper):
         )(x)
         
         # Decoder path with skip connections
-        for i in range(self.n_encoder_blocks - 1, -1, -1):
+        # We have n_encoder_blocks-1 skip connections (saved before downsampling)
+        for i in range(self.n_encoder_blocks - 2, -1, -1):
             filters = self.base_filters * (2 ** i)
             skip = encoder_outputs[i]
-            
+
             # Upsample and concatenate with skip
             x = UpsampleBlock(
                 filters=filters,
@@ -451,7 +456,7 @@ class SEResUNetModel(CVKerasWrapper):
                 regularizer=self.regularizer,
                 name=f'decoder_block_{i}_upsample'
             )(x, skip_connection=skip)
-            
+
             # Residual-SE block
             x = ResidualSEBlock(
                 filters=filters,
@@ -477,11 +482,10 @@ class SEResUNetModel(CVKerasWrapper):
         if self.x_length != self.y_length:
             downsample_rate = self.x_length // self.y_length
             if self.x_length == self.y_length * downsample_rate:
-                x = layers.MaxPool1D(
+                x = ReshapeMaxPool1D(
                     pool_size=downsample_rate,
-                    strides=downsample_rate,
                     name='output_downsample'
-                )(x)
+                )
         
         # Output activation
         if self.softmax_output:
