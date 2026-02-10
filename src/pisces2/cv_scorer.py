@@ -105,6 +105,30 @@ class CrossValidationScorer(CSVLogger):
         ...                test_set_names=["dataset1"], test_ids=["subj1"])
     """
 
+    # --- Single source of truth for metric-to-column mapping ---
+    # These are raw keys as returned by evaluate_predictions() in scoring.py.
+    # Both _build_fieldnames() and evaluate_single_subject() derive from these.
+
+    HEADER_COLUMNS = (
+        "unique_key", "subject_id", "test_dataset", "train_dataset",
+        "val_threshold", "test_threshold", "auroc",
+    )
+
+    # Threshold-independent metrics (truth values, taken from val evaluation)
+    TRUTH_METRICS = (
+        TRUE_WAKE_COL, TRUE_SLEEP_COL,
+        "true_waso_minutes", "true_waso_count",
+    )
+
+    # Threshold-dependent metrics — each produces {key}_val_threshold and {key}_test_threshold
+    THRESHOLD_METRICS = (
+        "sleep_accuracy", "wake_accuracy", "overall_accuracy",
+        TST_ERROR_COL, PRED_SLEEP_COL, PRED_WAKE_COL,
+        "pred_waso_minutes", "pred_waso_count", "kappa",
+    )
+
+    THRESHOLD_SUFFIXES = ("_val_threshold", "_test_threshold")
+
     def __init__(
         self,
         output_dir: Path | str | None,
@@ -173,47 +197,27 @@ class CrossValidationScorer(CSVLogger):
         return class_info_map[self.config.num_classes]
 
     def _build_fieldnames(self) -> List[str]:
-        """Build the list of fieldnames for the CSV based on configuration."""
-        fieldnames = [
-            "unique_key",
-            "subject_id",
-            "test_dataset",
-            "train_dataset",
-            "val_threshold",  # Threshold achieving target sleep acc onval
-            "test_threshold",  # Threshold achieving target sleep acc on test
-            "auroc",
-        ]
+        """Build the list of fieldnames for the CSV based on configuration.
 
-        # Add per-class accuracy and count columns
+        Derived from HEADER_COLUMNS, per-class metrics, TRUTH_METRICS,
+        THRESHOLD_METRICS, and custom_metrics.
+        """
+        fieldnames = list(self.HEADER_COLUMNS)
+
+        # Per-class accuracy and count columns (from val threshold evaluation)
         for class_name in self.class_names:
             fieldnames.append(f"{class_name.lower()}_accuracy")
             fieldnames.append(f"{class_name.lower()}_count")
 
-        # Add sleep/wake aggregated metrics
-        fieldnames.extend(
-            [
-                "sleep_accuracy_val_threshold",  # Sleep acc on test using val threshold
-                "wake_accuracy_val_threshold",  # Wake acc on test using val threshold
-                "sleep_accuracy_test_threshold",  # Sleep acc on test using test threshold
-                "wake_accuracy_test_threshold",  # Wake acc on test using test threshold
-                "overall_accuracy_val_threshold",
-                "overall_accuracy_test_threshold",
-                TRUE_WAKE_COL,
-                TRUE_SLEEP_COL,
-                f"{TST_ERROR_COL}_val_threshold",
-                f"{PRED_SLEEP_COL}_val_threshold",
-                f"{PRED_WAKE_COL}_val_threshold",
-                f"{TST_ERROR_COL}_test_threshold",
-                f"{PRED_SLEEP_COL}_test_threshold",
-                f"{PRED_WAKE_COL}_test_threshold",
-                "true_waso_minutes",
-                "pred_waso_minutes",
-                "true_waso_count",
-                "pred_waso_count",
-            ]
-        )
+        # Threshold-independent metrics (truth values)
+        fieldnames.extend(self.TRUTH_METRICS)
 
-        # Add custom metrics
+        # Threshold-dependent metrics: one column per (metric, suffix) pair
+        for raw_key in self.THRESHOLD_METRICS:
+            for suffix in self.THRESHOLD_SUFFIXES:
+                fieldnames.append(f"{raw_key}{suffix}")
+
+        # Custom metrics
         for metric_spec in self.custom_metrics:
             fieldnames.append(metric_spec.name)
 
@@ -300,7 +304,7 @@ class CrossValidationScorer(CSVLogger):
         y_pred_proba: np.ndarray,
         val_threshold: float,
         test_threshold: float,
-    ) -> Tuple[Dict[str, float], roca.ROCResult]:
+    ) -> Dict[str, float]:
         """Evaluate a single subject with both validation and test thresholds.
 
         Args:
@@ -312,57 +316,30 @@ class CrossValidationScorer(CSVLogger):
         Returns:
             Dictionary of metrics including both threshold results
         """
-        # Evaluate with train threshold
-        print("!!!... on validation threshold")
-        metrics_val_thresh = self.evaluate_with_threshold(
-            y_true, y_pred_proba, val_threshold
-        )
+        metrics_val = self.evaluate_with_threshold(y_true, y_pred_proba, val_threshold)
+        metrics_test = self.evaluate_with_threshold(y_true, y_pred_proba, test_threshold)
 
-        # Evaluate with test threshold
-        print("!!!... on testing threshold")
-        metrics_test_thresh = self.evaluate_with_threshold(
-            y_true, y_pred_proba, test_threshold
-        )
+        by_threshold = {
+            self.THRESHOLD_SUFFIXES[0]: metrics_val,
+            self.THRESHOLD_SUFFIXES[1]: metrics_test,
+        }
 
-        # Combine metrics, renaming to distinguish threshold sources
-        metrics = {}
+        metrics: Dict[str, float] = {}
 
-        # Copy all per-class accuracies and counts from val_threshold evaluation
+        # Per-class accuracies and counts (from val threshold evaluation)
         for class_name in self.class_names:
-            key_acc = f"{class_name.lower()}_accuracy"
-            key_count = f"{class_name.lower()}_count"
-            metrics[key_acc] = metrics_val_thresh[key_acc]
-            metrics[key_count] = metrics_val_thresh[key_count]
+            for s in ("_accuracy", "_count"):
+                key = f"{class_name.lower()}{s}"
+                metrics[key] = metrics_val[key]
 
-        # Add sleep/wake with train threshold
-        metrics["sleep_accuracy_val_threshold"] = metrics_val_thresh["sleep_accuracy"]
-        metrics["wake_accuracy_val_threshold"] = metrics_val_thresh["wake_accuracy"]
+        # Threshold-independent metrics (truth values, same for both thresholds)
+        for raw_key in self.TRUTH_METRICS:
+            metrics[raw_key] = metrics_val[raw_key]
 
-        # Add sleep/wake with test threshold
-        metrics["sleep_accuracy_test_threshold"] = metrics_test_thresh["sleep_accuracy"]
-        metrics["wake_accuracy_test_threshold"] = metrics_test_thresh["wake_accuracy"]
-
-        # Use val threshold results for other metrics (primary)
-        metrics["overall_accuracy_val_threshold"] = metrics_val_thresh[
-            "overall_accuracy"
-        ]
-        metrics["overall_accuracy_test_threshold"] = metrics_test_thresh[
-            "overall_accuracy"
-        ]
-        metrics[TRUE_SLEEP_COL] = metrics_val_thresh[TRUE_SLEEP_COL]
-        metrics[TRUE_WAKE_COL] = metrics_val_thresh[TRUE_WAKE_COL]
-        metrics[f"{PRED_SLEEP_COL}_val_threshold"] = metrics_val_thresh[PRED_SLEEP_COL]
-        metrics[f"{TST_ERROR_COL}_val_threshold"] = metrics_val_thresh[TST_ERROR_COL]
-        metrics[f"{PRED_SLEEP_COL}_test_threshold"] = metrics_test_thresh[
-            PRED_SLEEP_COL
-        ]
-        metrics[f"{TST_ERROR_COL}_test_threshold"] = metrics_test_thresh[TST_ERROR_COL]
-        metrics[f"{PRED_WAKE_COL}_val_threshold"] = metrics_val_thresh[PRED_WAKE_COL]
-        metrics[f"{PRED_WAKE_COL}_test_threshold"] = metrics_val_thresh[PRED_WAKE_COL]
-        metrics["true_waso_minutes"] = metrics_val_thresh["true_waso_minutes"]
-        metrics["pred_waso_minutes_val"] = metrics_val_thresh["pred_waso_minutes"]
-        metrics["true_waso_count"] = metrics_val_thresh["true_waso_count"]
-        metrics["pred_waso_count_val"] = metrics_val_thresh["pred_waso_count"]
+        # Threshold-dependent metrics
+        for raw_key in self.THRESHOLD_METRICS:
+            for suffix, source in by_threshold.items():
+                metrics[f"{raw_key}{suffix}"] = source[raw_key]
 
         return metrics
 
