@@ -124,7 +124,7 @@ class CrossValidationScorer(CSVLogger):
     THRESHOLD_METRICS = (
         "sleep_accuracy", "wake_accuracy", "overall_accuracy",
         TST_ERROR_COL, PRED_SLEEP_COL, PRED_WAKE_COL,
-        "pred_waso_minutes", "pred_waso_count", "kappa",
+        "pred_waso_minutes", "pred_waso_count", "waso_mape", "kappa",
     )
 
     THRESHOLD_SUFFIXES = ("_val_threshold", "_test_threshold")
@@ -328,6 +328,15 @@ class CrossValidationScorer(CSVLogger):
         """
         metrics_val = self.evaluate_with_threshold(y_true, y_pred_proba, val_threshold)
         metrics_test = self.evaluate_with_threshold(y_true, y_pred_proba, test_threshold)
+
+        # Compute WASO MAPE for both thresholds
+        # MAPE = |pred_waso - true_waso| / true_waso * 100
+        for metrics in [metrics_val, metrics_test]:
+            true_waso = metrics.get("true_waso_minutes", 0.0)
+            pred_waso = metrics.get("pred_waso_minutes", 0.0)
+            # Avoid division by zero
+            denom = max(true_waso, 1e-6)
+            metrics["waso_mape"] = abs(pred_waso - true_waso) / denom * 100
 
         by_threshold = {
             self.THRESHOLD_SUFFIXES[0]: metrics_val,

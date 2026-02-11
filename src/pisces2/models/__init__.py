@@ -16,6 +16,10 @@ from pisces2.models.random_forests import RandomForest, RandomForestConfig
 from pisces2.models.weaver_lstm import LocalGlobalLSTM, LocalGlobalLSTMConfig
 from pisces2.models.gp_kl import TimePCAClassifier, TimePCAClassifierConfig
 from pisces2.models.transformer_model import TransformerModel, TransformerModelConfig
+from pisces2.models.spectral_unet_transformer import (
+    SpectralUNetTransformerModel,
+    SpectralUNetTransformerConfig,
+)
 from pisces2.saving import PiscesArchive
 
 
@@ -27,6 +31,7 @@ MODEL_REGISTRY: Dict[str, Type[CVModel]] = {
     "RandomForest": RandomForest,
     "TimePCAClassifier": TimePCAClassifier,
     "TransformerModel": TransformerModel,
+    "SpectralUNetTransformerModel": SpectralUNetTransformerModel,
 }
 
 
@@ -76,6 +81,9 @@ def get_model_factory_from_config(config: ModelConfig) -> Callable[[], CVModel]:
     elif isinstance(config, TransformerModelConfig):
         print("Transformer")
         ModelClass = TransformerModel
+    elif isinstance(config, SpectralUNetTransformerConfig):
+        print("Spectral U-Net Transformer")
+        ModelClass = SpectralUNetTransformerModel
     else:
         raise ValueError(f"Unknown model config type? {type(config)}")
 

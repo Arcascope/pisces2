@@ -84,10 +84,15 @@ class LiveCVPlotter:
 
     @staticmethod
     def _ensure_mape_cols(df: pd.DataFrame) -> pd.DataFrame:
-        """Compute WASO MAPE and TST MAPE columns if not already present."""
+        """Compute WASO MAPE and TST MAPE columns if not already present.
+
+        Note: WASO MAPE is now computed in cv_scorer.py, so this is primarily
+        for backward compatibility with older CSV files that don't have the column.
+        """
         copied = False
         for suffix in ["_val_threshold", "_test_threshold"]:
             # WASO MAPE = |pred_waso - true_waso| / true_waso * 100
+            # This computation matches the one in cv_scorer.py
             pred_waso = f"pred_waso_minutes{suffix}"
             true_waso = "true_waso_minutes"
             waso_mape = f"waso_mape{suffix}"
@@ -1808,14 +1813,17 @@ class LiveCVPlotter:
         #    - each class has a different color
         #    - wake on top, REM, then NREM/light, then deep on bottom (if applicable)
         #    - if 2 classes, only wake and sleep, but still use .fill_between.
-        # ax 4: true class labels, plotted as boxes of different heights as above.
+        # ax 4 (stages mode only): argmax predicted stage labels, plotted as boxes of different heights.
+        #    - only shown when num_classes > 2
+        #    - consistent coloring and heights with the stack plot above.
+        # ax 4/5: true class labels, plotted as boxes of different heights as above.
         #    - if 2 classes, this ends up being a duplicate of ax 2, but that's okay.
         #    - consistent coloring with the stack plot above.
         #    - if 4 classes:
         #    --- REM is a box of height 0.33, NREM light is 0.66, deep is 1.0, wake is 1.2
         #    - if 3 classes:
         #    --- REM is a box of height 0.5, NREM is 1.0, wake is 1.2
-        # ax 5 and onward: individual feature line plots, indexing test_x[i, :, f]
+        # ax 5/6 and onward: individual feature line plots, indexing test_x[i, :, f]
         def plot_sort_index(class_name):
             sort_order_map = {
                 "wake": 5,
@@ -1854,15 +1862,17 @@ class LiveCVPlotter:
         sleep_proba = 1 - y_pred_proba_subj[..., wake_class]
         pred_labels = (sleep_proba >= threshold).astype(int)
         sleep_class = 1 - wake_class
+        # Convert to binary: wake_class -> 0, all other classes -> 1 (sleep)
         true_labels = np.where(
-            y_true_subj == sleep_class, 1, y_true_subj
+            y_true_subj == wake_class, 0, 1
         )  # binary for plotting
         n_features = test_x.shape[-1]
-        n_rows = 5 + n_features
+        # Add extra row for argmax predicted stage in stages mode
+        n_rows = 5 + n_features + (1 if num_classes > 2 else 0)
         spectrogram_plot = False
         if n_rows > 10:
             spectrogram_plot = True
-            n_rows = 5 + 1  # + 1 for .imshow
+            n_rows = 5 + 1 + (1 if num_classes > 2 else 0)  # + 1 for .imshow
 
         fig, axes = plt.subplots(n_rows, 1, figsize=(15, 3 * n_rows), sharex=True)
         # Ax 0: predicted sleep probability
@@ -1960,7 +1970,46 @@ class LiveCVPlotter:
         axes[3].set_ylabel("Predicted Class Probabilities")
         axes[3].legend(loc="upper left")
 
-        # Ax 4: true class labels boxes
+        # Determine next axis index based on whether we add argmax stage plot
+        next_ax_idx = 4
+
+        # Ax 4 (optional): argmax predicted stage (only in stages mode)
+        if num_classes > 2:
+            pred_stage_labels = np.argmax(y_pred_proba_subj, axis=-1)
+            legend_added_pred = set()
+
+            for sort_idx, class_idx, class_name in indexed_items:
+                indices = np.where(pred_stage_labels == class_idx)[0]
+
+                height = class_box_height(class_idx, num_classes)
+                color = class_color(class_name)
+
+                if len(indices) > 0:
+                    gaps = np.where(np.diff(indices) > 1)[0]
+                    blocks = np.split(indices, gaps + 1)
+
+                    for block in blocks:
+                        # Only add label once per class
+                        label = class_name if class_name not in legend_added_pred else None
+                        if label:
+                            legend_added_pred.add(class_name)
+
+                        axes[next_ax_idx].axvspan(
+                            xmin=time_indices[block[0]],
+                            xmax=time_indices[block[-1]],
+                            ymin=0,
+                            ymax=height / 1.5,  # Normalize heights
+                            color=color,
+                            label=label,
+                            alpha=0.7,
+                        )
+
+            axes[next_ax_idx].set_ylim(0, 1.5)
+            axes[next_ax_idx].set_ylabel("Predicted Stage (Argmax)")
+            axes[next_ax_idx].legend(loc="upper left")
+            next_ax_idx += 1
+
+        # True class labels boxes
         # Track which classes we've added to legend
         legend_added = set()
 
@@ -1980,7 +2029,7 @@ class LiveCVPlotter:
                     if label:
                         legend_added.add(class_name)
 
-                    axes[4].axvspan(
+                    axes[next_ax_idx].axvspan(
                         xmin=time_indices[block[0]],
                         xmax=time_indices[block[-1]],
                         ymin=0,
@@ -1990,11 +2039,12 @@ class LiveCVPlotter:
                         alpha=0.7,
                     )
 
-        axes[4].set_ylim(0, 1.5)
-        axes[4].set_ylabel("True Class Labels")
-        axes[4].legend(loc="upper left")
+        axes[next_ax_idx].set_ylim(0, 1.5)
+        axes[next_ax_idx].set_ylabel("True Class Labels")
+        axes[next_ax_idx].legend(loc="upper left")
+        next_ax_idx += 1
 
-        # Ax 5 and onward: individual feature line plots
+        # Individual feature line plots or spectrogram
         # could have different time scale for inputs and outputs (15 second inputs, 30 second outputs)
         features_times = np.linspace(0, time_indices[-1], test_x.shape[1])
         feature_names = [
@@ -2010,14 +2060,14 @@ class LiveCVPlotter:
                 feature_name = (
                     feature_names[f] if f < len(feature_names) else f"Feature {f}"
                 )
-                axes[5 + f].plot(
+                axes[next_ax_idx + f].plot(
                     features_times,
                     test_x[test_x_idx, :, f],
                     color=feature_colors[f],
                     label=feature_name,
                 )
-                axes[5 + f].set_ylabel(feature_name)
-                axes[5 + f].legend(loc="upper left")
+                axes[next_ax_idx + f].set_ylabel(feature_name)
+                axes[next_ax_idx + f].legend(loc="upper left")
         else:
             denormalized_spec = test_x[test_x_idx].T.copy()
             # >= 0
@@ -2025,7 +2075,7 @@ class LiveCVPlotter:
             denormalized_spec /= denormalized_spec.max()
             # >= 1e-7
             denormalized_spec += 1e-8
-            axes[5].imshow(
+            axes[next_ax_idx].imshow(
                 10 * np.log10(10 * denormalized_spec[:, ::2]),
                 aspect="auto",
                 origin="lower",

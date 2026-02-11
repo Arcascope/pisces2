@@ -103,10 +103,12 @@ class ConvBlock(layers.Layer):
         filters: int,
         kernel_size: int,
         dilation_rate: int = 1,
+        strides: int = 1,
         channels_in: bool = True,
         channels_out: bool = True,
         regularizer: keras.regularizers.Regularizer | None = None,
         use_batchnorm: bool = True,
+        use_layernorm: bool = False,
         activation: str | None = "leaky_relu",
         name: str | None = None,
     ):
@@ -114,21 +116,26 @@ class ConvBlock(layers.Layer):
         self.uses_channels_in = channels_in
         self.uses_channels_out = channels_out
         self.use_batchnorm = use_batchnorm
+        self.use_layernorm = use_layernorm
         self.activation_name = activation
+        self.strides = strides
 
         # Store original values before modification for serialization
         self._orig_kernel_size = kernel_size
         self._orig_dilation_rate = dilation_rate
+        self._orig_strides = strides
 
         # Conv1D is equivalent to Conv2D with 2nd dimension = 1.
         if not self.uses_channels_in:
             kernel_size = (kernel_size, 1)
             dilation_rate = (dilation_rate, 1)
+            strides = (strides, 1)
         # Dilated convolutions are supported in Conv2D, but not Conv1D, in tensorflow lite.
         # Hence we upgraded to Conv2D and reshape the data accordingly.
         self.conv = layers.Conv2D(
             filters,
             kernel_size=kernel_size,
+            strides=strides,
             dilation_rate=dilation_rate,
             padding="same",
             activation=None,
@@ -136,12 +143,14 @@ class ConvBlock(layers.Layer):
             data_format="channels_last",
             name=f"conv_{name}",
         )
-        self.bn = (
-            layers.BatchNormalization(name=f"bn_{name}")
-            if use_batchnorm
-            else layers.Identity()
-        )
-        self.lky = (
+        # Choose normalization type
+        if use_layernorm:
+            self.norm = layers.LayerNormalization(epsilon=1e-6, name=f"ln_{name}")
+        elif use_batchnorm:
+            self.norm = layers.BatchNormalization(name=f"bn_{name}")
+        else:
+            self.norm = layers.Identity()
+        self.act = (
             layers.Activation(activation, name=f"{activation}_{name}")
             if activation is not None
             else layers.Identity()
@@ -164,8 +173,8 @@ class ConvBlock(layers.Layer):
     def call(self, inputs, training=False):
         x = self._input_reshaper(inputs)
         x = self.conv(x)
-        x = self.bn(x, training=training)
-        x = self.lky(x)
+        x = self.norm(x, training=training)
+        x = self.act(x)
         x = self._output_reshaper(x)
         return x
 
@@ -178,7 +187,9 @@ class ConvBlock(layers.Layer):
                 "filters": self.conv.filters,
                 "kernel_size": self._orig_kernel_size,
                 "dilation_rate": self._orig_dilation_rate,
+                "strides": self._orig_strides,
                 "use_batchnorm": self.use_batchnorm,
+                "use_layernorm": self.use_layernorm,
                 "activation": self.activation_name,
                 "regularizer": keras.utils.serialize_keras_object(
                     self.conv.kernel_regularizer
