@@ -13,7 +13,7 @@
     "num_classes": 4,
     "x_length": 1024,
     "y_length": 1024,
-    "d_model": 128,
+    "d_model": 32,
     "n_levels": 4,
     "layers_per_level": 2,
     "num_heads": 4,
@@ -26,7 +26,7 @@
     "returns_logits": true
   },
   "cv_config": {
-    "run_extn": "SpectralUNetTransformer-bidir-4class-100epochs",
+    "run_extn": "SpectralUNetTransformer-REVERT-bidir-4class-200epochs",
     "training_sets": [
       "walch_et_al"
     ],
@@ -42,7 +42,7 @@
   },
   "training_config": {
     "run_seed": 123,
-    "epochs": 100,
+    "epochs": 200,
     "batch_size": 8,
     "lr": 0.001,
     "weight_decay": 1e-05
