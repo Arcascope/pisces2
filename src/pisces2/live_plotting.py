@@ -1866,7 +1866,7 @@ class LiveCVPlotter:
         sleep_class = 1 - wake_class
         # Convert to binary: wake_class -> 0, all other classes -> 1 (sleep)
         true_labels = np.where(
-            y_true_subj >= 0 & y_true_subj != wake_class, 1,
+            (y_true_subj >= 0) & (y_true_subj != wake_class), 1,
             y_true_subj 
         )  # binary for plotting
         n_features = test_x.shape[-1]
