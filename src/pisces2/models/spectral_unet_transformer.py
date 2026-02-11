@@ -153,7 +153,7 @@ class SpectralEncoder(layers.Layer):
 
 @keras.saving.register_keras_serializable(package="pisces2")
 class TemporalDownsample(layers.Layer):
-    """Stride-2 Conv2D over time: (B, T, D) → (B, T//2, D')."""
+    """Stride-2 1D conv over time: (B, T, D) → (B, T//2, D')."""
 
     def __init__(
         self,
@@ -166,25 +166,23 @@ class TemporalDownsample(layers.Layer):
         self.regularizer = regularizer
 
     def build(self, input_shape):
-        # Use ConvBlock with stride=2 for downsampling
-        # channels_in=False: (B, T, D) → (B, T, 1, D)
-        # channels_out=False: (B, T//2, 1, d_out) → (B, T//2, d_out)
-        self.conv_block = ConvBlock(
-            filters=self.d_out,
+        self.conv = layers.Conv1D(
+            self.d_out,
             kernel_size=3,
             strides=2,
-            regularizer=self.regularizer,
-            channels_in=False,
-            channels_out=False,
-            use_batchnorm=False,
-            use_layernorm=True,
-            activation='gelu',
+            padding='same',
+            kernel_regularizer=self.regularizer,
             name=f'{self.name}_conv'
         )
+        self.norm = layers.LayerNormalization(epsilon=1e-6, name=f'{self.name}_norm')
+        self.act = layers.Activation('gelu', name=f'{self.name}_gelu')
         super().build(input_shape)
 
     def call(self, x, training=False):
-        return self.conv_block(x, training=training)
+        x = self.conv(x)
+        x = self.norm(x, training=training)
+        x = self.act(x)
+        return x
 
     def get_config(self):
         config = super().get_config()
@@ -206,7 +204,7 @@ class TemporalDownsample(layers.Layer):
 
 @keras.saving.register_keras_serializable(package="pisces2")
 class TemporalUpsample(layers.Layer):
-    """Stride-2 transposed Conv2D: (B, T, D) → (B, 2T, D')."""
+    """Stride-2 transposed conv: (B, T, D) → (B, 2T, D')."""
 
     def __init__(
         self,
@@ -219,16 +217,12 @@ class TemporalUpsample(layers.Layer):
         self.regularizer = regularizer
 
     def build(self, input_shape):
-        # Conv2DTranspose for upsampling
-        # Input will be reshaped: (B, T, D) → (B, T, 1, D)
-        # Output: (B, 2T, 1, d_out) → (B, 2T, d_out)
-        self.conv = layers.Conv2DTranspose(
+        self.conv = layers.Conv1DTranspose(
             self.d_out,
-            kernel_size=(4, 1),
-            strides=(2, 1),
+            kernel_size=4,
+            strides=2,
             padding='same',
             kernel_regularizer=self.regularizer,
-            data_format='channels_last',
             name=f'{self.name}_conv'
         )
         self.norm = layers.LayerNormalization(epsilon=1e-6, name=f'{self.name}_norm')
@@ -236,13 +230,7 @@ class TemporalUpsample(layers.Layer):
         super().build(input_shape)
 
     def call(self, x, training=False):
-        # Reshape (B, T, D) → (B, T, 1, D)
-        x = tf.expand_dims(x, axis=2)
-        # Conv2DTranspose: (B, T, 1, D) → (B, 2T, 1, d_out)
         x = self.conv(x)
-        # Reshape back: (B, 2T, 1, d_out) → (B, 2T, d_out)
-        x = tf.squeeze(x, axis=2)
-        # Normalize and activate
         x = self.norm(x, training=training)
         x = self.act(x)
         return x
