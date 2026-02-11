@@ -218,6 +218,7 @@ class CrossValidationScorer(CSVLogger):
         for class_name in self.class_names:
             fieldnames.append(f"{class_name.lower()}_accuracy")
             fieldnames.append(f"{class_name.lower()}_count")
+            fieldnames.append(f"{class_name.lower()}_pred_count")
 
         # Threshold-independent metrics (truth values)
         fieldnames.extend(self.TRUTH_METRICS)
@@ -513,6 +514,12 @@ class CrossValidationScorer(CSVLogger):
                     / "training_artifacts"
                     / f"{subject_id}_pred_from_{train_dataset_name}.csv",
                     y_pred_proba_subj.reshape(-1, n_classes),
+                )
+                np.savetxt(
+                    self.output_dir
+                    / "training_artifacts"
+                    / f"{subject_id}_true_from_{train_dataset_name}.csv",
+                    y_true_subj.reshape(-1, n_classes),
                 )
 
             # Evaluate with both thresholds

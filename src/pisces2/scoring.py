@@ -228,6 +228,8 @@ def evaluate_predictions(
             print("~~~~", class_name, "accuracy:", class_acc)
         else:
             metrics[f"{class_name.lower()}_accuracy"] = 0.0
+        class_pred_count = int(np.sum(y_pred_filtered == i))
+        metrics[f"{class_name.lower()}_pred_count"] = class_pred_count
 
     # compute a sleep accuracy by bundling all non-wake together
     # note we have already removed masked timestamps,

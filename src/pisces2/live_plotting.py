@@ -1561,6 +1561,7 @@ class LiveCVPlotter:
             plotting.make_plot_pretty(ax[box])
         fig.tight_layout()
         fig.savefig(self.output_dir / "live_figures" / "figure_1_revised.png", dpi=300)
+        plt.close(fig)
 
     def make_auroc_vs_etcwake(
         self,
@@ -1705,6 +1706,7 @@ class LiveCVPlotter:
         fig.text(0.5, 0.5, p_text, ha="center", va="bottom", fontsize=12)
 
         fig.savefig(self.output_dir / "auroc_etc.png", dpi=300)
+        plt.close(fig)
 
     def _plot_spectrogram_and_predictions(
         self,
@@ -1864,7 +1866,8 @@ class LiveCVPlotter:
         sleep_class = 1 - wake_class
         # Convert to binary: wake_class -> 0, all other classes -> 1 (sleep)
         true_labels = np.where(
-            y_true_subj == wake_class, 0, 1
+            y_true_subj >= 0 & y_true_subj != wake_class, 1,
+            y_true_subj 
         )  # binary for plotting
         n_features = test_x.shape[-1]
         # Add extra row for argmax predicted stage in stages mode
