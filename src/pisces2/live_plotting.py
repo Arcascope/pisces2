@@ -172,6 +172,7 @@ class LiveCVPlotter:
                 mean_val = row["mean"].iloc[0]
                 ci_val = row["ci"].iloc[0]
                 x_pos = i + (j - (n_hue - 1) / 2) * bar_width
+                x_start = i + (j - (n_hue - 1) / 2) * bar_width 
                 color = palette_used.get(hue_val, "#333333")
                 label = hue_val if i == 0 else None
                 ax.bar(
@@ -183,7 +184,7 @@ class LiveCVPlotter:
                     fmt="none", ecolor="black", capsize=3, linewidth=1.2,
                 )
                 ax.text(
-                    x_pos, mean_val + ci_val + 0.3, f"{mean_val:.1f}%",
+                    x_pos - bar_width/3, mean_val + 0.2, f"{mean_val:.1f}%",
                     ha="center", va="bottom", fontsize=8,
                 )
 
