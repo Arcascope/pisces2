@@ -335,9 +335,13 @@ class CrossValidationScorer(CSVLogger):
         for metrics in [metrics_val, metrics_test]:
             true_waso = metrics.get("true_waso_minutes", 0.0)
             pred_waso = metrics.get("pred_waso_minutes", 0.0)
-            # Avoid division by zero
-            denom = max(true_waso, 1e-6)
-            metrics["waso_mape"] = abs(pred_waso - true_waso) / denom * 100
+            if true_waso:
+                # Avoid division by zero
+                denom = max(true_waso, 1e-6)
+                metrics["waso_mape"] = abs(pred_waso - true_waso) / denom * 100
+            else:
+                metrics["waso_mape"] = np.nan
+
 
         by_threshold = {
             self.THRESHOLD_SUFFIXES[0]: metrics_val,

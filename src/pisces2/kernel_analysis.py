@@ -209,11 +209,13 @@ class LogRegAnalyzer(KernelAnalyzer):
             for layer in keras_model.layers:
                 if hasattr(layer, "get_weights"):
                     weights = layer.get_weights()
-                    if len(weights) >= 2 and "conv" in layer.name.lower():
+                    if len(weights) >= 2 and ("conv" in layer.name.lower() or "block" in layer.name.lower()):
                         # Found a conv layer with kernel and bias
                         self.weights = KernelWeights(kernel=weights[0], bias=weights[1])
                         self._compute_effective_kernel()
                         return True
+        else:
+            print("MOdel does not have .model")
 
         return False
 
@@ -344,6 +346,7 @@ class LogRegAnalyzer(KernelAnalyzer):
             if not analyzer.load_weights_from_pisces(mf):
                 continue
 
+            print(">> weights loaded")
             k = analyzer.weights.kernel
             b = analyzer.weights.bias
 

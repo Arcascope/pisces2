@@ -143,6 +143,7 @@ class LiveCVPlotter:
         x_col = self.x_col()
         hue_col = self.hue_col()
         df_enriched = self._enrich_df(df, pretty_x_col=x_col, pretty_hue_col=hue_col)
+        df_enriched.dropna(subset=y_col, inplace=True)
         hue_datasets = df_enriched[hue_col].unique()
 
         # Compute mean and CI per (x, hue) group
@@ -605,7 +606,7 @@ class LiveCVPlotter:
         average: str = "mean",
         mean_curves_only: bool = True,
         add_ci_shading: bool = False,
-        hue_attr: str = "train"
+        hue_attr: str = "train",
     ):
         curves_by_legend_key = defaultdict(list)
 
@@ -1066,7 +1067,7 @@ class LiveCVPlotter:
         # Bottom right: ROC or MAPE tradeoff (preferred) or sleep-wake tradeoff
         ax4 = fig.add_subplot(gs[1, 1])
         if roc_curves is not None:
-            self.plot_roc_curves(roc_curves=roc_curves, ax=ax4)
+            self.plot_roc_curves(roc_curves=roc_curves, ax=ax4, hue_attr="legend")
         elif self._get_waso_mape_col(df_with_mape) and self._get_tst_mape_col(df_with_mape):
             self._add_mape_tradeoff_subplot(df_with_mape, ax4)
         else:
