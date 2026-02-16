@@ -827,6 +827,117 @@ class LiveCVPlotter:
         print(f"Saved ROC grid to {save_path}")
         plt.close(fig)
 
+    def plot_roc_grid_heatmap(
+        self,
+        roc_curves: roca.ROCResultCollection,
+        etc_curves: roca.ROCResultCollection | None,
+    ):
+        """Create a heatmap version of the ROC grid showing MAE vs ETC.
+
+        Rows are legend_keys (models), columns are test_data_sets.
+        Values show diff between model AUROC and ETC AUROC.
+        Colormap is centered at 0.0 (perfect match with ETC).
+        """
+        if etc_curves is None:
+            etc_curves = roca.ROCResultCollection([])
+
+        # Get unique keys and test sets
+        legend_keys = sorted(list(set(r.legend_key for r in roc_curves.roc_list)))
+        test_sets = sorted(list(set(r.test_data_set for r in roc_curves.roc_list)))
+
+        if not legend_keys or not test_sets:
+            print("No ROC curves to plot in heatmap grid.")
+            return
+
+        # Build a dictionary of ETC AUROC values per test set
+        etc_auroc_by_test_set_and_id = defaultdict(dict)
+        for j, t_set in enumerate(test_sets):
+            cell_etc = [r for r in etc_curves.roc_list if r.test_data_set == t_set]
+            for cell in cell_etc:
+                etc_auroc_by_test_set_and_id[t_set][cell.test_id] = cell.auroc
+
+        # Build a matrix of diff values (AUROC: Model vs ETC)
+        model_diff_matrix = np.zeros((len(legend_keys), len(test_sets)))
+        model_diff_matrix[:] = np.nan  # Initialize with NaN for missing data
+
+        for i, l_key in enumerate(legend_keys):
+            for j, t_set in enumerate(test_sets):
+                # Filter curves for this cell and average if multiple
+                cell_curves = [
+                    r
+                    for r in roc_curves.roc_list
+                    if r.legend_key == l_key and r.test_data_set == t_set
+                ]
+                if cell_curves:
+                    if etc_auroc_by_test_set_and_id[t_set]:
+                        # Have both model and ETC data - compute diff
+                        aurocs = []
+                        for cc in cell_curves:
+                            test_id = cc.test_id
+                            etc = etc_auroc_by_test_set_and_id[t_set].get(test_id)
+                            if etc is not None:
+                                aurocs.append([etc, cc.auroc])
+                        if aurocs:  # Only compute if we found matching pairs
+                            aurocs = np.array(aurocs)
+                            # Compute absolute error
+                            model_diff_matrix[i, j] = np.mean(np.diff(aurocs, axis=1), axis=0)
+                    # If no ETC data for this test set, leave as NaN (for proper visualization)
+
+        # Calculate vmin and vmax centered at 0.0
+        valid_maes = model_diff_matrix[~np.isnan(model_diff_matrix)]
+        if len(valid_maes) > 0:
+            # Since MAE is always >= 0, we center at 0 and set vmax based on data
+            max_mae = np.max(valid_maes)
+            # Add a small margin for better visualization
+            vmax = max_mae * 1.1 + 0.01
+        else:
+            vmax = 0.1
+
+        vmin = 0.0  # MAE is always non-negative
+        center = 0.0  # Perfect match with ETC
+
+        # Create figure
+        figsize_width = max(8, len(test_sets) * 2)
+        figsize_height = max(6, len(legend_keys) * 0.8)
+        fig, ax = plt.subplots(figsize=(figsize_width, figsize_height))
+
+        # Create heatmap
+        sns.heatmap(
+            model_diff_matrix,
+            annot=True,
+            fmt=".3f",
+            cmap="RdYlGn",
+            ax=ax,
+            vmin=vmin,
+            vmax=vmax,
+            center=center,
+            cbar_kws={"label": "AUROC: Mean(Model - ETC)"},
+            xticklabels=[self.get_pretty_set_name(t) for t in test_sets],
+            yticklabels=legend_keys,
+            linewidths=0.5,
+            linecolor='gray',
+        )
+
+        ax.set_title(
+            "Model AUROC vs ETC",
+            fontweight="bold",
+            fontsize=14,
+        )
+        ax.set_xlabel("Test Dataset", fontweight="bold")
+        ax.set_ylabel("Model", fontweight="bold")
+
+        # Rotate x-axis labels for better readability
+        ax.tick_params(axis="x", rotation=45)
+        ax.tick_params(axis="y", rotation=0)
+
+        plotting.make_plot_pretty(ax)
+
+        plt.tight_layout()
+        save_path = self.fig_dir / "roc_grid_heatmap.png"
+        fig.savefig(save_path, dpi=200, bbox_inches="tight")
+        print(f"Saved ROC grid heatmap to {save_path}")
+        plt.close(fig)
+
     def per_test_roc_grid(
         self,
         roc_curves: roca.ROCResultCollection,
@@ -1660,8 +1771,10 @@ class LiveCVPlotter:
         # compute p-value for the overall fit and add bottom-center text
         p_value = np.nan
         if cvr_diag.shape[0] >= 2:
-            x = cvr_diag[x_col].to_numpy(dtype=float)
-            y = cvr_diag[y_col].to_numpy(dtype=float)
+            print(">>>>> computing p-value")
+            xy = cvr_diag[[x_col, y_col]].dropna().copy()
+            x = xy[x_col].to_numpy(dtype=float)
+            y = xy[y_col].to_numpy(dtype=float)
             lr = stats.linregress(x, y)
             p_value = lr.pvalue
 
@@ -1704,7 +1817,12 @@ class LiveCVPlotter:
         fig.tight_layout()
 
         # embed p-value text at bottom-center of the figure
-        p_text = f"p={p_value:.3g}" if not np.isnan(p_value) else "p=nan"
+        p_text = f"p={p_value:.3g}"
+        if np.isnan(p_value):
+            p_text = "p=nan"
+        if p_value < 0.01:
+            p_text = "p<0.01"
+
         fig.text(0.5, 0.5, p_text, ha="center", va="bottom", fontsize=12)
 
         fig.savefig(self.output_dir / "auroc_etc.png", dpi=300)
@@ -2292,6 +2410,7 @@ def main():
             )
     if not args.no_grid:
         plotter.plot_roc_grid(roc_concat, easy_roc)
+        plotter.plot_roc_grid_heatmap(roc_concat, easy_roc)
         plotter.per_test_roc_grid(roc_concat, easy_roc)
         plotter.auroc_heat_map(roc_concat, easy_roc)
         plotter.plot_auroc_ci_intervals(roc_concat, easy_roc)

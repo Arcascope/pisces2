@@ -90,12 +90,6 @@ class TwoPathModelConfig(ModelConfig):
         return TwoPathSleepModel(config=self)
 
 
-@dataclass
-class LogRegConfig(TwoPathModelConfig):
-    n_main_layers = 0
-    n_dilated_layers = 0
-
-
 @keras.saving.register_keras_serializable(package="pisces2")
 class ConvBlock(layers.Layer):
     def __init__(

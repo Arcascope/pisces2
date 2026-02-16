@@ -1,7 +1,8 @@
 
-from pisces2.models.conv_models import LogRegConfig, TwoPathModelConfig
+from pisces2.models.conv_models import TwoPathModelConfig
 from pisces2.models.easy_to_classify_wake import EasyToClassifyWakeConfig
 from pisces2.models.gp_kl import TimePCAClassifierConfig
+from pisces2.models.logistic_regression import LogisticRegressionConfig
 from pisces2.models.random_forests import RandomForestConfig
 from pisces2.models.se_unet import SEResUNetConfig
 from pisces2.models.spectral_unet_transformer import SpectralUNetTransformerConfig
@@ -20,7 +21,7 @@ def get_config_by_name(model_name: str):
     if model_name == "lstm":
         return LocalGlobalLSTMConfig
     if model_name == "logreg":
-        return LogRegConfig
+        return LogisticRegressionConfig
     if model_name == "tpca":
         return TimePCAClassifierConfig
     easy_to_classify_model = model_name.startswith("easy_to_classify")

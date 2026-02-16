@@ -11,6 +11,7 @@ from typing import Optional, Union, List, Dict
 import matplotlib.pyplot as plt
 from pisces2.models.weaver_lstm import LocalGlobalLSTM
 from pisces2.models import load_model
+from pisces2.models.easy_to_classify_wake import GaussianSmoothingLayer
 from scipy import stats
 
 
@@ -42,8 +43,6 @@ class ETCKernelParams:
     """Container for EasyToClassify kernel parameters."""
 
     kernel: np.ndarray
-    log_sigma: float
-    log_A: float
     sigma: float
     A: float
     t: np.ndarray
@@ -451,7 +450,7 @@ class LogRegAnalyzer(KernelAnalyzer):
 
 
 class ETCAnalyzer(KernelAnalyzer):
-    """Analyzer for EasyToClassify models with TrainableGaussianSmoother."""
+    """Analyzer for EasyToClassify models with GaussianSmoothingLayer."""
 
     def __init__(self, kernel_width: int = 71):
         self.kernel_width = kernel_width
@@ -470,33 +469,27 @@ class ETCAnalyzer(KernelAnalyzer):
         if hasattr(model, "model") and model.model is not None:
             keras_model = model.model
 
-            # Find the TrainableGaussianSmoother layer
+            # Find the GaussianSmoothingLayer layer
             for layer in keras_model.layers:
                 if (
                     "gaussian" in layer.name.lower()
-                    and "smoother" in layer.name.lower()
+                    or "smoother" in layer.name.lower()
                 ):
+                    layer: GaussianSmoothingLayer
                     weights = layer.get_weights()
                     if len(weights) >= 2:
-                        log_sigma = float(weights[0])
-                        log_A = float(weights[1])
+                        half_sigma = float(weights[0])
+                        a = float(weights[1])
 
                         # Compute the kernel from the learned parameters
-                        sigma_0 = self.kernel_width / 6.0
-                        t = np.linspace(
-                            -3 * sigma_0, 3 * sigma_0, self.kernel_width
-                        ).astype(np.float32)
-
-                        sigma = float(np.exp(log_sigma))
-                        A = float(np.exp(log_A))
-                        kernel = A * np.exp(-0.5 * (t / sigma) ** 2)
+                        sigma = GaussianSmoothingLayer._get_sigma(layer.kernel_width, half_sigma)
+                        t = GaussianSmoothingLayer._get_x(layer.kernel_width, half_sigma)
+                        kernel = GaussianSmoothingLayer._compute_gaussian_kernel(layer.kernel_width, half_sigma, a)
 
                         self.params = ETCKernelParams(
                             kernel=kernel,
-                            log_sigma=log_sigma,
-                            log_A=log_A,
                             sigma=sigma,
-                            A=A,
+                            A=a,
                             t=t,
                         )
                         return True
@@ -1358,8 +1351,7 @@ def plot_etc_kernel_analysis(
 
     # 3. Amplitude distribution
     ax3 = axes[1, 0]
-    initial_kernel_unnorm = np.exp(-0.5 * (t / sigma_0) ** 2)
-    initial_A = 1.0 / np.sum(initial_kernel_unnorm)
+    initial_A = 1.0
     ax3.hist(
         amplitudes,
         bins=max(10, len(amplitudes) // 2),
