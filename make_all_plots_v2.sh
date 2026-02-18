@@ -48,10 +48,14 @@ python ./src/pisces2/roc_analysis.py \
     -o ./results/combined/LSTM-c \
     -a legend_key "I. LSTM (tr: Clinical)"
 python ./src/pisces2/roc_analysis.py \
+    -d ./results/SpectralUNetTransformer-train-healthy \
+    -o ./results/combined/TrUNet-h \
+    -a legend_key "J. TrUNet (tr: Healthy)"
+python ./src/pisces2/roc_analysis.py \
     -d ./results/SpectralUNetTransformer-train-healthy-dreamt \
     -d ./results/SpectralUNetTransformer-train-healthy-dreamt-test-clinical \
     -o ./results/combined/TrUNet-hd \
-    -a legend_key "J. TrUNet (tr: Healty+Dreamt)"
+    -a legend_key "K. TrUNet (tr: Healthy+Dreamt)"
 
 
 ## Make ROC grid, saved in
@@ -67,6 +71,7 @@ python lp.py \
     -d ./results/combined/LogReg-hcd \
     -d ./results/combined/LogReg-w \
     -d ./results/combined/TrUNet-hd \
+    -d ./results/combined/TrUNet-h \
     -e ./results/ETC-combined \
     -o ./results/combined/
 
@@ -82,6 +87,7 @@ python lp.py \
     -d ./results/sk-LogReg-tr-weaver \
     -d ./results/LSTM-tr-healthy \
     -d ./results/LSTM-tr-clinical\
+    -d ./results/SpectralUNetTransformer-train-healthy \
     -d ./results/SpectralUNetTransformer-train-healthy-dreamt \
     -d ./results/SpectralUNetTransformer-train-healthy-dreamt-test-clinical \
     -e ./results/ETC-wake \

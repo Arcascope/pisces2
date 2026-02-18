@@ -879,8 +879,10 @@ class LiveCVPlotter:
                                 aurocs.append([etc, cc.auroc])
                         if aurocs:  # Only compute if we found matching pairs
                             aurocs = np.array(aurocs)
-                            # Compute absolute error
-                            model_diff_matrix[i, j] = np.mean(np.diff(aurocs, axis=1), axis=0)
+                            # Compute mean relative difference: (model - etc) / etc
+                            etc_vals = aurocs[:, 0]
+                            model_vals = aurocs[:, 1]
+                            model_diff_matrix[i, j] = np.mean((model_vals - etc_vals) / etc_vals)
                     # If no ETC data for this test set, leave as NaN (for proper visualization)
 
         # Calculate vmin and vmax centered at 0.0
@@ -936,6 +938,218 @@ class LiveCVPlotter:
         save_path = self.fig_dir / "roc_grid_heatmap.png"
         fig.savefig(save_path, dpi=200, bbox_inches="tight")
         print(f"Saved ROC grid heatmap to {save_path}")
+        plt.close(fig)
+
+    def plot_grid_heatmap(
+        self,
+        test_df: pd.DataFrame,
+        etc_df: pd.DataFrame | None,
+        heat: str = "auroc",
+        rows: str = "legend_key",
+        columns: str = "test_data_set",
+        join_on: list[str] | None = None,
+        mode: str = "relative_diff",
+        title: str | None = None,
+        cbar_label: str | None = None,
+        save_name: str = "grid_heatmap.png",
+        cmap: str = "RdYlGn",
+        fmt: str = ".3f",
+    ):
+        """Generalized grid heatmap from DataFrames.
+
+        Rows and columns of the heatmap are determined by unique values in
+        ``test_df[rows]`` and ``test_df[columns]`` respectively.  Cell values
+        come from ``test_df[heat]``, optionally compared against a baseline
+        ``etc_df[heat]`` via paired observations joined on ``join_on``.
+
+        Parameters
+        ----------
+        test_df : pd.DataFrame
+            Main data (e.g. model results).
+        etc_df : pd.DataFrame | None
+            Baseline data for comparison.  ``None`` forces ``mode="raw_mean"``.
+        heat : str
+            Column containing the numeric values to visualize.
+        rows : str
+            Column whose unique values become row labels.
+        columns : str
+            Column whose unique values become column labels.
+        join_on : list[str] | None
+            Columns to join ``test_df`` and ``etc_df`` on.  Required when
+            ``mode`` is ``"relative_diff"`` or ``"diff"``.
+        mode : str
+            ``"relative_diff"`` – mean((test − etc) / etc) per cell.
+            ``"diff"`` – mean(test − etc) per cell.
+            ``"raw_mean"`` – mean(test) per cell, no baseline needed.
+        title : str | None
+            Plot title.  Auto-generated when ``None``.
+        cbar_label : str | None
+            Colorbar label.  Auto-generated when ``None``.
+        save_name : str
+            Filename for saved figure.
+        cmap : str
+            Colormap name passed to ``sns.heatmap``.
+        fmt : str
+            Annotation format string.
+        """
+        valid_modes = ("relative_diff", "diff", "raw_mean")
+        if mode not in valid_modes:
+            raise ValueError(f"mode must be one of {valid_modes}, got {mode!r}")
+
+        # --- validate columns exist in test_df ---
+        for col, label in [(heat, "heat"), (rows, "rows"), (columns, "columns")]:
+            if col not in test_df.columns:
+                raise ValueError(f"{label}={col!r} is not a column in test_df")
+
+        # --- validate baseline requirements ---
+        if etc_df is None:
+            if mode != "raw_mean":
+                print(
+                    f"Warning: etc_df is None, forcing mode='raw_mean' "
+                    f"(was {mode!r})"
+                )
+                mode = "raw_mean"
+        else:
+            if mode != "raw_mean":
+                if join_on is None:
+                    raise ValueError(
+                        "join_on is required when etc_df is provided and "
+                        f"mode={mode!r}"
+                    )
+                if heat not in etc_df.columns:
+                    raise ValueError(
+                        f"heat={heat!r} is not a column in etc_df"
+                    )
+                for col in join_on:
+                    if col not in test_df.columns:
+                        raise ValueError(f"join_on column {col!r} not in test_df")
+                    if col not in etc_df.columns:
+                        raise ValueError(f"join_on column {col!r} not in etc_df")
+
+        # --- extract row / column labels ---
+        row_labels = sorted(test_df[rows].unique())
+        col_labels = sorted(test_df[columns].unique())
+
+        if not len(row_labels) or not len(col_labels):
+            print("No data to plot in grid heatmap.")
+            return
+
+        # --- build the value matrix ---
+        matrix = np.full((len(row_labels), len(col_labels)), np.nan)
+
+        if mode == "raw_mean":
+            grouped = test_df.groupby([rows, columns])[heat].mean()
+            for i, r_label in enumerate(row_labels):
+                for j, c_label in enumerate(col_labels):
+                    if (r_label, c_label) in grouped.index:
+                        matrix[i, j] = grouped[(r_label, c_label)]
+        else:
+            # merge test and baseline on join_on columns
+            merged = test_df.merge(
+                etc_df,
+                on=join_on,
+                suffixes=("_test", "_etc"),
+            )
+            # after merge, heat columns become heat_test and heat_etc
+            heat_test = f"{heat}_test"
+            heat_etc = f"{heat}_etc"
+            # rows column: if it existed in etc_df too, it will have been
+            # suffixed; we need the test side
+            rows_col = f"{rows}_test" if f"{rows}_test" in merged.columns else rows
+            cols_col = (
+                f"{columns}_test"
+                if f"{columns}_test" in merged.columns
+                else columns
+            )
+
+            for i, r_label in enumerate(row_labels):
+                for j, c_label in enumerate(col_labels):
+                    cell = merged[
+                        (merged[rows_col] == r_label)
+                        & (merged[cols_col] == c_label)
+                    ]
+                    if len(cell) == 0:
+                        continue
+                    test_vals = cell[heat_test].values
+                    etc_vals = cell[heat_etc].values
+                    if mode == "diff":
+                        matrix[i, j] = np.mean(test_vals - etc_vals)
+                    else:  # relative_diff
+                        # guard against division by zero
+                        safe = etc_vals != 0
+                        if safe.any():
+                            matrix[i, j] = np.mean(
+                                (test_vals[safe] - etc_vals[safe])
+                                / etc_vals[safe]
+                            )
+
+        # --- color scale ---
+        valid_vals = matrix[~np.isnan(matrix)]
+        if mode == "raw_mean":
+            # no centering
+            vmin = float(valid_vals.min()) if len(valid_vals) else 0.0
+            vmax = float(valid_vals.max()) if len(valid_vals) else 1.0
+            center = None
+        else:
+            # symmetric around 0
+            abs_max = (
+                float(np.max(np.abs(valid_vals))) if len(valid_vals) else 0.1
+            )
+            abs_max = abs_max * 1.1 + 0.01
+            vmin = -abs_max
+            vmax = abs_max
+            center = 0.0
+
+        # --- auto-generate title / cbar_label ---
+        if title is None:
+            title = {
+                "relative_diff": f"{heat}: Model vs Baseline (relative)",
+                "diff": f"{heat}: Model vs Baseline",
+                "raw_mean": f"Mean {heat}",
+            }[mode]
+        if cbar_label is None:
+            cbar_label = {
+                "relative_diff": "Mean((Model - Baseline) / Baseline)",
+                "diff": "Mean(Model - Baseline)",
+                "raw_mean": f"Mean {heat}",
+            }[mode]
+
+        # --- plot ---
+        figsize_width = max(8, len(col_labels) * 2)
+        figsize_height = max(6, len(row_labels) * 0.8)
+        fig, ax = plt.subplots(figsize=(figsize_width, figsize_height))
+
+        heatmap_kwargs = dict(
+            annot=True,
+            fmt=fmt,
+            cmap=cmap,
+            ax=ax,
+            vmin=vmin,
+            vmax=vmax,
+            cbar_kws={"label": cbar_label},
+            xticklabels=[self.get_pretty_set_name(str(c)) for c in col_labels],
+            yticklabels=row_labels,
+            linewidths=0.5,
+            linecolor="gray",
+        )
+        if center is not None:
+            heatmap_kwargs["center"] = center
+
+        sns.heatmap(matrix, **heatmap_kwargs)
+
+        ax.set_title(title, fontweight="bold", fontsize=14)
+        ax.set_xlabel(columns, fontweight="bold")
+        ax.set_ylabel(rows, fontweight="bold")
+
+        ax.tick_params(axis="x", rotation=45)
+        ax.tick_params(axis="y", rotation=0)
+
+        plotting.make_plot_pretty(ax)
+
+        plt.tight_layout()
+        save_path = self.fig_dir / save_name
+        fig.savefig(save_path, dpi=200, bbox_inches="tight")
+        print(f"Saved grid heatmap to {save_path}")
         plt.close(fig)
 
     def per_test_roc_grid(

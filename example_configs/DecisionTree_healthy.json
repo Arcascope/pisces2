@@ -1,25 +1,26 @@
 {
     "enable_plotting": true,
     "processing_config": {
-        "type": "frequency_sum,heart_rate"
+        "type": "frequency_sum"
     },
     "model_config": {
         "name": "random_forest",
         "num_classes": 2,
-        "x_length": 1024,
+        "x_length": 2048,
         "y_length": 1024,
-        "window": 19,
-        "num_trees": 1
+        "window": 39,
+        "num_trees": 50
     },
     "cv_config": {
-        "run_extn": "DecisionTree-healthy",
+        "run_extn": "DecisionTree-healthy-50",
         "training_sets": [
             "walch_et_al"
         ],
         "testing_sets": [
             "walch_et_al",
             "hf_cleaned",
-            "dreamt"
+            "dreamt",
+            "weaver"
         ],
         "validation_sets": [
             "hf_healthy"
