@@ -454,7 +454,6 @@ def plot_roc_curves(
 
             # Plot individual curve with lighter version of dataset color
             if not mean_curves_only:
-                print(f"Plotting ROC for {test_key} with AUC {auc:.3f}")
                 ax.plot(
                     fpr,
                     tpr,

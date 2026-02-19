@@ -673,7 +673,6 @@ class LiveCVPlotter:
 
                 # Plot individual curve with lighter version of dataset color
                 if not mean_curves_only:
-                    print(f"Plotting ROC for {roc_data.legend_key} with AUC {auc:.3f}")
                     ax.plot(
                         fpr,
                         tpr,
@@ -1392,7 +1391,9 @@ class LiveCVPlotter:
         # Bottom right: ROC or MAPE tradeoff (preferred) or sleep-wake tradeoff
         ax4 = fig.add_subplot(gs[1, 1])
         if roc_curves is not None:
-            self.plot_roc_curves(roc_curves=roc_curves, ax=ax4, hue_attr="legend")
+            self.plot_roc_curves(roc_curves=roc_curves, ax=ax4, hue_attr="test",
+                                 mean_curves_only=False,
+                                 add_ci_shading=True)
         elif self._get_waso_mape_col(df_with_mape) and self._get_tst_mape_col(df_with_mape):
             self._add_mape_tradeoff_subplot(df_with_mape, ax4)
         else:
@@ -1861,7 +1862,8 @@ class LiveCVPlotter:
         fig, ax = plt.subplot_mosaic(
             mosaic=mosaic, figsize=(25, 10), width_ratios=[1.3 / 2, 1.3 / 2, 1.0, 1.0]
         )
-        self.plot_roc_curves(ax=ax[roc_key], roc_curves=roc_curves, hue_attr="legend")
+        self.plot_roc_curves(ax=ax[roc_key], roc_curves=roc_curves, hue_attr="test",
+                             mean_curves_only=(len(roc_curves) < 10))
         plotting.make_plot_pretty(ax[roc_key])
         boxens = [*mosaic[0][2:], *mosaic[1][2:]]
         for box in boxens:
@@ -2416,8 +2418,24 @@ class LiveCVPlotter:
                 10 * np.log10(10 * denormalized_spec[:, ::2]),
                 aspect="auto",
                 origin="lower",
-                extent=[features_times[0], features_times[-1], 0, 1],
+                extent=[features_times[0], features_times[-1], 0, 3],
             )
+            
+
+        # Shade masked times (y_true < 0) on all axes with gray, alpha=0.4
+        masked_indices = np.where(y_true_subj < 0)[0]
+        if len(masked_indices) > 0:
+            masked_gaps = np.where(np.diff(masked_indices) > 1)[0]
+            masked_blocks = np.split(masked_indices, masked_gaps + 1)
+            for ax in axes:
+                for block in masked_blocks:
+                    ax.axvspan(
+                        xmin=time_indices[block[0]],
+                        xmax=time_indices[block[-1]],
+                        color="gray",
+                        alpha=0.4,
+                        zorder=10,
+                    )
 
         axes[-1].set_xlim(0, features_times[-1])
         axes[-1].set_xlabel("Time Index")
