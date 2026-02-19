@@ -164,7 +164,7 @@ def leave_one_out_with_scorer(
 
     # MARK: LOO
     # Optimization: Cache models for test datasets not in training sets
-    cached_models = {}  # key: (test_dataset, fit_seed), value: trained_model
+    cached_models = {}  # key: (train_data_set, fit_seed), value: trained_model
     n_subjects = len(X_data)
     training_times = []
     loop_iter_times = []
@@ -225,7 +225,7 @@ def leave_one_out_with_scorer(
         test_dataset_not_in_training = training_sets and data_set_i not in np.unique(
             training_sets
         )
-        cache_key = (data_set_i, fit_seed)
+        cache_key = (train_dataset_name, fit_seed)
 
         # Use cached model if available, otherwise train once for this dataset
         model: CVModel
@@ -234,7 +234,7 @@ def leave_one_out_with_scorer(
             and test_dataset_not_in_training
             and (cache_key in cached_models)
         ):
-            print(f"Using cached model for dataset {data_set_i} (seed {fit_seed})")
+            print(f"Using cached model for training dataset {data_set_i} (seed {fit_seed})")
             model = cached_models[cache_key]
         else:
             # Create and train model
@@ -250,36 +250,43 @@ def leave_one_out_with_scorer(
                 if checkpoint_path_factory is not None
                 else None
             )
-            train_start = time()
-            history = model.train_with_callbacks(
-                train_x=X_train,
-                train_y=y_train,
-                val_x=X_val,
-                val_y=y_val,
-                initial_lr=initial_lr,
-                weight_decay=weight_decay,
-                epochs=epochs,
-                batch_size=batch_size,
-                callbacks=callbacks,
-                checkpoint_path=checkpoint_path,
-                train_verbose=verbose,
-                fit_seed=fit_seed,
-            )
-            if hasattr(scorer, "plotter") and scorer.plotter is not None and history is not None:
-                try:
-                    scorer.plotter.plot_training_history(history, save_name=unique_run_id)
-                except Exception as e:
-                    print(f"Warning: Failed to plot training history: {e}")
+            pisces_path = None
             if checkpoint_path is not None:
                 checkpoint_extn = checkpoint_path.name.split(".")[-1]
                 final_name = checkpoint_path.name.replace(
                     f".{checkpoint_extn}", ".pisces"
                 )
-                model.savez(checkpoint_path.parent / final_name)
-            train_end = time()
+                pisces_path = checkpoint_path.parent / final_name
+            if pisces_path is not None and pisces_path.exists():
+                print(f"Loading trained model at {pisces_path}!")
+                model.loadz(pisces_path)
+            else:
+                train_start = time()
+                history = model.train_with_callbacks(
+                    train_x=X_train,
+                    train_y=y_train,
+                    val_x=X_val,
+                    val_y=y_val,
+                    initial_lr=initial_lr,
+                    weight_decay=weight_decay,
+                    epochs=epochs,
+                    batch_size=batch_size,
+                    callbacks=callbacks,
+                    checkpoint_path=checkpoint_path,
+                    train_verbose=verbose,
+                    fit_seed=fit_seed,
+                )
+                if hasattr(scorer, "plotter") and scorer.plotter is not None and history is not None:
+                    try:
+                        scorer.plotter.plot_training_history(history, save_name=unique_run_id)
+                    except Exception as e:
+                        print(f"Warning: Failed to plot training history: {e}")
+                    if pisces_path is not None:
+                        model.savez(pisces_path)
+                train_end = time()
 
-            training_times.append(train_end - train_start)
-            print_timing_report(training_times, "TRAINING")
+                training_times.append(train_end - train_start)
+                print_timing_report(training_times, "TRAINING")
 
             if allow_cache and test_dataset_not_in_training:
                 print(

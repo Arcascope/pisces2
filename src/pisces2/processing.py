@@ -465,7 +465,9 @@ def load_data(
             if "dreamt" in data_set.name:
                 psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_DREAMT)
                 accel_df.iloc[:, 1:] /= 64.0
-            if "hf" in data_set.name:
+            if ("hf" in data_set.name
+                or "SURF" in data_set.name 
+                or "Somerset" in data_set.name):
                 psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_NO_N4)
             if "weaver" in data_set.name:
                 psg_df = pds.psg_map(psg_df, pds.PSG_MAPPING_WEAVER)
@@ -581,6 +583,9 @@ def prepare_io(
     target_y_length: int | None = None,
     processing_kwargs: dict = {},
 ) -> ModelIOBundle:
+    if (kwarg_fs := processing_kwargs.get("fs")) is not None:
+        print(f"!!! Overriding fs to {kwarg_fs}")
+        fs = kwarg_fs
     
     overlap_seconds = window_seconds - window_step_seconds
     window_length = int(fs * window_seconds)
