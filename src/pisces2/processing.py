@@ -586,7 +586,12 @@ def prepare_io(
     if (kwarg_fs := processing_kwargs.get("fs")) is not None:
         print(f"!!! Overriding fs to {kwarg_fs}")
         fs = kwarg_fs
-    
+
+    # Include fs in the cache subdirectory so runs at different sampling
+    # frequencies never share cached feature files.
+    if feature_cache_dir is not None:
+        feature_cache_dir = feature_cache_dir / f"{fs}Hz"
+
     overlap_seconds = window_seconds - window_step_seconds
     window_length = int(fs * window_seconds)
     window_hop = int(fs * window_step_seconds)
