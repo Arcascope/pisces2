@@ -5,6 +5,7 @@ from time import time
 from typing import ClassVar, Dict, Optional
 import numpy as np
 import ydf
+from sklearn.ensemble import RandomForestClassifier as SkRandomForestClassifier
 from pisces2 import constants
 from pisces2.configuration.model_configuration import ModelConfig
 from pisces2.models.cv_model import CVModel
@@ -26,6 +27,9 @@ class RandomForestConfig(ModelConfig):
     num_candidate_attributes_ratio: float = 1.0
     growing_strategy: str = "LOCAL"
     split_axis: str = "AXIS_ALIGNED"
+
+    # backend
+    backend: str = "ydf"
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -73,7 +77,7 @@ class RandomForest(CVModel):
         super().__init__(config=config)
         self.config: RandomForestConfig
 
-        self.forest: ydf.GenericModel | None = None
+        self.forest: ydf.GenericModel | SkRandomForestClassifier | None = None
 
     def returns_logits(self):
         return False
