@@ -2258,4 +2258,222 @@ def plot_lstm_kernel_analysis(
         print(f"  Window half-width: {rf.window_half_width}")
         print(f"  Total Jacobian energy: {total_energy:.6f}")
         print(f"  Center sensitivity: {center_sens:.6f}")
-        print(f"  Output times sampled: {len(rf.output_times)}")
+
+
+# =============================================================================
+# Sklearn LogisticRegression Analyzer
+# =============================================================================
+
+
+class SklearnLogRegAnalyzer:
+    """
+    Analyzer for sklearn-backed LogisticRegression models saved as .pisces archives.
+
+    Extracts coef_ from the sklearn pipeline and provides kernel plotting.
+    """
+
+    def __init__(self):
+        self.coef: Optional[np.ndarray] = None  # Shape: (n_classes, n_features)
+        self.intercept: Optional[np.ndarray] = None
+        self.config = None
+
+    def load_weights_from_pisces(self, filepath: str | Path) -> bool:
+        """
+        Load sklearn LogisticRegression weights from a .pisces archive.
+
+        Args:
+            filepath: Path to .pisces archive containing a LogisticRegression model
+
+        Returns:
+            True if weights were successfully loaded, False otherwise
+        """
+        from pisces2.models.logistic_regression import (
+            LogisticRegression as PiscesLogReg,
+        )
+        from pisces2.saving import PiscesArchive
+
+        filepath = Path(filepath)
+        try:
+            model = PiscesArchive.load(filepath, PiscesLogReg)
+            if model.pipeline is None:
+                print(f"  WARNING: {filepath.name} has no fitted pipeline")
+                return False
+
+            # Extract the sklearn LogisticRegression (last step in pipeline)
+            lr = model.pipeline.steps[-1][1]
+            self.coef = lr.coef_.copy()  # (n_classes, n_features)
+            self.intercept = lr.intercept_.copy()
+            self.config = model.config
+            return True
+        except Exception as e:
+            print(f"  WARNING: Failed to load {filepath.name}: {e}")
+            return False
+
+    def get_kernels(self) -> np.ndarray:
+        """
+        Return the squeezed coefficient matrix.
+
+        Returns:
+            (n_features,) for binary, (n_classes, n_features) for multiclass
+        """
+        if self.coef is None:
+            raise ValueError("Weights not loaded.")
+        return np.squeeze(self.coef)
+
+    @classmethod
+    def analyze_model_directory(
+        cls, model_dir: Path
+    ) -> List[tuple]:
+        """
+        Load all .pisces models in a directory and extract their kernels.
+
+        Args:
+            model_dir: Path to directory containing .pisces model files
+
+        Returns:
+            List of (name, squeezed_coef) tuples, one per successfully loaded model
+        """
+        model_path = Path(model_dir)
+        if not model_path.exists():
+            raise FileNotFoundError(f"Directory {model_dir} does not exist.")
+
+        model_files = sorted(model_path.glob("*.pisces"))
+        if not model_files:
+            raise FileNotFoundError(f"No .pisces files found in {model_dir}")
+
+        print(f"Found {len(model_files)} model files in {model_dir}")
+
+        results = []
+        for mf in model_files:
+            analyzer = cls()
+            if analyzer.load_weights_from_pisces(mf):
+                kernels = analyzer.get_kernels()
+                results.append((mf.stem, kernels))
+                print(f"  {mf.name}: coef shape={kernels.shape}")
+
+        if not results:
+            raise ValueError("No sklearn LogReg kernels could be extracted.")
+
+        return results
+
+
+def plot_sklearn_logreg_kernels(
+    kernels: List[tuple],
+    output_path: Path,
+    title: str = "Sklearn LogReg Kernels",
+    class_names: Optional[List[str]] = None,
+) -> None:
+    """
+    Plot sklearn logistic regression coef_ kernels with summary statistics.
+
+    Layout mirrors plot_kernel_analysis: 3 rows × n_classes columns.
+      Row 0 – individual model traces (faint) + mean ± 1 std band (time domain)
+      Row 1 – mean ± 1 std FFT magnitude (log scale)
+      Row 2 – weight distribution histogram with fitted normal
+
+    Args:
+        kernels: List of (label, squeezed_coef) from
+                 SklearnLogRegAnalyzer.analyze_model_directory.
+                 Each coef is (n_features,) for binary or
+                 (n_classes, n_features) for multiclass.
+        output_path: Where to save the figure
+        title: Figure super-title
+        class_names: Optional list of class label strings
+    """
+    # Normalise all kernels to (n_classes, n_features)
+    all_kernels = []
+    for _, k in kernels:
+        if k.ndim == 1:
+            k = k[np.newaxis, :]
+        all_kernels.append(-k)
+    all_kernels = np.array(all_kernels)  # (n_models, n_classes, n_features)
+
+    n_models, n_classes, n_features = all_kernels.shape
+    x = np.arange(n_features)
+
+    if class_names is None:
+        if n_classes == 1:
+            class_names = ["Wake"]
+        else:
+            class_names = [f"Class {c}" for c in range(n_classes)]
+
+    fig, axes = plt.subplots(3, n_classes, figsize=(6 * n_classes, 12), squeeze=False)
+
+    for c in range(n_classes):
+        class_label = class_names[c]
+        kc = all_kernels[:, c, :]  # (n_models, n_features)
+        mean_k = np.mean(kc, axis=0)
+        std_k = np.std(kc, axis=0)
+
+        # --- Row 0: time-domain kernels ---
+        ax = axes[0, c]
+        for k in kc:
+            ax.plot(x, k, color="steelblue", alpha=0.2, lw=0.8)
+        ax.plot(x, mean_k, color="steelblue", lw=2, label="Mean")
+        ax.fill_between(
+            x,
+            mean_k - std_k,
+            mean_k + std_k,
+            alpha=0.3,
+            color="steelblue",
+            label="±1 std",
+        )
+        ax.axhline(0, color="k", lw=0.5, ls="--", alpha=0.4)
+        ax.set_title(f"{class_label}: Kernel Weights")
+        ax.set_xlabel("Feature index")
+        ax.set_ylabel("Coefficient")
+        ax.legend(fontsize=8)
+        ax.grid(True, alpha=0.3)
+
+        # --- Row 1: frequency domain ---
+        ax = axes[1, c]
+        freqs = np.fft.rfftfreq(n_features)
+        fft_mags = np.array([np.abs(np.fft.rfft(k)) for k in kc])
+        mean_fft = np.mean(fft_mags, axis=0)
+        std_fft = np.std(fft_mags, axis=0)
+        ax.plot(freqs, mean_fft, color="steelblue", lw=2)
+        ax.fill_between(
+            freqs,
+            np.maximum(mean_fft - std_fft, 1e-10),
+            mean_fft + std_fft,
+            alpha=0.3,
+            color="steelblue",
+        )
+        ax.set_title(f"{class_label}: Frequency Domain")
+        ax.set_xlabel("Frequency")
+        ax.set_ylabel("Magnitude")
+        ax.set_yscale("log")
+        ax.grid(True, alpha=0.3)
+
+        # --- Row 2: weight distribution ---
+        ax = axes[2, c]
+        flat = kc.flatten()
+        ax.hist(flat, bins=80, density=True, alpha=0.6, color="steelblue",
+                label=f"n={n_models} models")
+        mu, sigma_dist = stats.norm.fit(flat)
+        x_dist = np.linspace(flat.min(), flat.max(), 500)
+        ax.plot(
+            x_dist,
+            stats.norm.pdf(x_dist, mu, sigma_dist),
+            color="steelblue",
+            lw=2,
+            label=f"Fit ($\\mu$={mu:.3f}, $\\sigma$={sigma_dist:.3f})",
+        )
+        ax.set_title(f"{class_label}: Weight Distribution")
+        ax.set_xlabel("Coefficient value")
+        ax.legend(fontsize=8)
+        ax.grid(True, alpha=0.3)
+
+    fig.suptitle(f"{title}  (n={n_models} models)", fontsize=14)
+    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    fig.savefig(output_path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Saved sklearn LogReg kernel plot to: {output_path}")
+
+    # Print textual summary
+    print(f"\n--- Sklearn LogReg Kernel Summary ---")
+    print(f"Models: {n_models}  |  Classes: {n_classes}  |  Features: {n_features}")
+    for c in range(n_classes):
+        flat = all_kernels[:, c, :].flatten()
+        print(f"  {class_names[c]}: mean={np.mean(flat):.4f}, std={np.std(flat):.4f}, "
+              f"max_abs={np.max(np.abs(flat)):.4f}")

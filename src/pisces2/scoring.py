@@ -225,7 +225,6 @@ def evaluate_predictions(
         if np.sum(class_mask) > 0:
             class_acc = np.mean(y_pred_filtered[class_mask] == i)
             metrics[f"{class_name.lower()}_accuracy"] = class_acc
-            print("~~~~", class_name, "accuracy:", class_acc)
         else:
             metrics[f"{class_name.lower()}_accuracy"] = 0.0
         class_pred_count = int(np.sum(y_pred_filtered == i))

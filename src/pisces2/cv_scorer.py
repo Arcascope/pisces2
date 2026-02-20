@@ -523,7 +523,7 @@ class CrossValidationScorer(CSVLogger):
                     self.output_dir
                     / "training_artifacts"
                     / f"{subject_id}_true_from_{train_dataset_name}.csv",
-                    y_true_subj.reshape(-1, n_classes),
+                    y_true_subj.reshape(-1),
                 )
 
             # Evaluate with both thresholds
@@ -597,7 +597,7 @@ class CrossValidationScorer(CSVLogger):
         for row in results:
             self.results.loc[len(self.results)] = row
         if self.plotter is not None:
-            self.plotter.create_summary_figure(
+            self.plotter.create_accuracy_plots(
                 df=self.results, roc_curves=self.roc_curves
             )
             self.plotter.make_roc_two_boxen_story(

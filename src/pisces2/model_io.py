@@ -115,7 +115,7 @@ class ModelIOBundle:
             
             normalization_region = unbatched_X[:, feature_index] < normalize_below
             features_mean = np.mean(unbatched_X[normalization_region], axis=0)
-            features_std = np.std(unbatched_X[normalization_region], axis=0)
+            features_std = np.mean(unbatched_X[normalization_region], axis=0)
             set_stats[name] = {
                 "mean": features_mean,
                 "std": features_std

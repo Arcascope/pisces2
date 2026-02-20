@@ -354,7 +354,7 @@ class LiveCVPlotter:
 
         # Generate each plot type
         try:
-            self.create_summary_figure(df, roc_curves)
+            self.create_accuracy_plots(df, roc_curves)
             print(f"  Plots saved to {self.fig_dir}")
 
         except Exception as e:
@@ -1343,9 +1343,9 @@ class LiveCVPlotter:
             return
 
         df = pd.read_csv(csv_path)
-        self.create_summary_figure(df)
+        self.create_accuracy_plots(df)
 
-    def create_summary_figure(
+    def create_accuracy_plots(
         self,
         df: pd.DataFrame,
         roc_curves: roca.ROCResultCollection | None = None,
@@ -1392,8 +1392,8 @@ class LiveCVPlotter:
         ax4 = fig.add_subplot(gs[1, 1])
         if roc_curves is not None:
             self.plot_roc_curves(roc_curves=roc_curves, ax=ax4, hue_attr="test",
-                                 mean_curves_only=False,
-                                 add_ci_shading=True)
+                                 mean_curves_only=True,
+                                 add_ci_shading=False)
         elif self._get_waso_mape_col(df_with_mape) and self._get_tst_mape_col(df_with_mape):
             self._add_mape_tradeoff_subplot(df_with_mape, ax4)
         else:
@@ -2656,7 +2656,7 @@ def main():
     #     [r for r in roc_concat.roc_list if r.test_data_set != "DREAMT"]
     # )
     # df_filt = df_concat[df_concat["test_dataset"] != "DREAMT"]
-    plotter.create_summary_figure(df_filt, roc_filt)
+    plotter.create_accuracy_plots(df_filt, roc_filt)
     plotter.make_roc_two_boxen_story(df_filt, roc_filt)
     if args.triplot:
         plotter.create_tri_plot_histograms(df_filt)

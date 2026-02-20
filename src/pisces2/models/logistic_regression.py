@@ -166,6 +166,8 @@ class LogisticRegression(CVModel):
             training_input[self.label_name],
             logisticregression__sample_weight=training_input[self.mask_name],
         )
+        if checkpoint_path is not None:
+            self.savez(checkpoint_path.with_suffix('.pisces'))
 
     def _pad_x(self, input_x: np.ndarray) -> np.ndarray:
         """Pad input symmetrically to accommodate windowing."""

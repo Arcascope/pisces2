@@ -252,11 +252,8 @@ def leave_one_out_with_scorer(
             )
             pisces_path = None
             if checkpoint_path is not None:
-                checkpoint_extn = checkpoint_path.name.split(".")[-1]
-                final_name = checkpoint_path.name.replace(
-                    f".{checkpoint_extn}", ".pisces"
-                )
-                pisces_path = checkpoint_path.parent / final_name
+                pisces_path = checkpoint_path.with_suffix(".pisces")
+
             if pisces_path is not None and pisces_path.exists():
                 print(f"Loading trained model at {pisces_path}!")
                 model.loadz(pisces_path)
@@ -281,8 +278,8 @@ def leave_one_out_with_scorer(
                         scorer.plotter.plot_training_history(history, save_name=unique_run_id)
                     except Exception as e:
                         print(f"Warning: Failed to plot training history: {e}")
-                    if pisces_path is not None:
-                        model.savez(pisces_path)
+                if pisces_path is not None:
+                    model.savez(pisces_path)
                 train_end = time()
 
                 training_times.append(train_end - train_start)
