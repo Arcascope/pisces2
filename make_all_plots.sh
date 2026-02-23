@@ -12,14 +12,16 @@ python ./src/pisces2/roc_analysis.py \
     -o ./results/ETC-combined \
     -a legend_key "ETC"
 python ./src/pisces2/roc_analysis.py \
-    -d ./results/LogReg-tr-clinical \
-    -d ./results/LogReg-tr-healthy \
-    -o ./results/LogReg-combined \
+    -d ./results/sk-LogReg-tr-clinical \
+    -d ./results/sk-LogReg-tr-healthy \
+    -d ./results/sk-LogReg-tr-hcd \
+    -o ./results/sk-LogReg-combined \
     -a legend_key "A. Log Reg (Activity Proxy)"
 python ./src/pisces2/roc_analysis.py \
-    -d ./results/HR/LogReg-tr-clinical \
-    -d ./results/HR/LogReg-tr-healthy \
-    -o ./results/LogReg-HR-combined \
+    -d ./results/sk-LogReg-HR-tr-clinical \
+    -d ./results/sk-LogReg-HR-tr-healthy \
+    -d ./results/sk-LogReg-HR-tr-hcd \
+    -o ./results/sk-LogReg-HR-combined \
     -a legend_key "B. Log Reg (Activity+HR Proxy)"
 python ./src/pisces2/roc_analysis.py \
     -d ./results/RandomForest-FS-tr-clinical \
@@ -32,11 +34,6 @@ python ./src/pisces2/roc_analysis.py \
     -o ./results/RandomForest-FS-HR-combined \
     -a legend_key "D. Random Forest (Activity+HR Proxy)"
 python ./src/pisces2/roc_analysis.py \
-    -d ./results/RandomForest-tr-clinical \
-    -d ./results/RandomForest-tr-healthy \
-    -o ./results/RandomForest-spec-combined \
-    -a legend_key "E. Random Forest (Spectrogram)"
-python ./src/pisces2/roc_analysis.py \
     -d ./results/LSTM-tr-clinical \
     -d ./results/LSTM-tr-healthy \
     -o ./results/LSTM-combined \
@@ -46,9 +43,8 @@ python ./src/pisces2/roc_analysis.py \
 # results/CV-grid/roc_grid.png
 python lp.py \
     --grid-only \
-    -d ./results/LogReg-combined \
-    -d ./results/LogReg-HR-combined \
-    -d ./results/RandomForest-spec-combined \
+    -d ./results/sk-LogReg-combined \
+    -d ./results/sk-LogReg-HR-combined \
     -d ./results/RandomForest-FS-combined \
     -d ./results/RandomForest-FS-HR-combined \
     -d ./results/LSTM-combined \
@@ -60,8 +56,12 @@ python lp.py \
     -ng \
     -d ./results/LSTM-tr-healthy \
     -d ./results/LSTM-tr-clinical \
-    -d ./results/LogReg-tr-healthy \
-    -d ./results/LogReg-tr-clinical \
+    -d ./results/sk-LogReg-tr-healthy \
+    -d ./results/sk-LogReg-tr-clinical \
+    -d ./results/sk-LogReg-tr-hcd \
+    -d ./results/sk-LogReg-HR-tr-healthy \
+    -d ./results/sk-LogReg-HR-tr-clinical \
+    -d ./results/sk-LogReg-HR-tr-hcd \
     -e ./results/ETC-wake \
     -o ./final_figures
 
