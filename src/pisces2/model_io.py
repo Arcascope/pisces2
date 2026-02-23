@@ -77,7 +77,8 @@ class ModelIOBundle:
                               target_X_length: int,
                               target_y_length: int,
                               y_padding_value: int = -2,
-                              nan_to: float = 0.0
+                              nan_to: float = 0.0,
+                              stats_path: Path | None = None
                               ) -> "ModelIOBundle":
         """Combines a list of bundles after normalizing the bundles[i].bundle.X[j] that all come from the same data set to be centered and have unit variance, based on times where the features on the given channel are below the given threshold.
 
@@ -98,11 +99,12 @@ class ModelIOBundle:
                 if np.any(bundle_from_data_set):
                     data_by_data_set[dataset_name].append(bundle[bundle_from_data_set])
         
-        set_stats = {}
+        set_stats = []
         x_padding = np.zeros_like(bundles[0].X[0, 0])
         x_padding[feature_index] = normalize_below
 
         normalized_bundles: List[ModelIOBundle] = []
+
 
         for name, set_bundles in data_by_data_set.items():
             # unbatch each set bundle, 
@@ -115,11 +117,12 @@ class ModelIOBundle:
             
             normalization_region = unbatched_X[:, feature_index] < normalize_below
             features_mean = np.mean(unbatched_X[normalization_region], axis=0)
-            features_std = np.mean(unbatched_X[normalization_region], axis=0)
-            set_stats[name] = {
+            features_std = np.std(unbatched_X[normalization_region], axis=0)
+            set_stats.append({
+                "name": name,
                 "mean": features_mean,
                 "std": features_std
-            }
+            })
 
             for i, bundle in enumerate(set_bundles):
                 bundle.X[np.isnan(bundle.X)] = nan_to
@@ -134,6 +137,16 @@ class ModelIOBundle:
                                                  pad_value=y_padding_value,
                                                  axis=1)
                 normalized_bundles.append(bundle)
+        
+        if stats_path is not None:
+            import csv
+            with open(stats_path, "w") as f:
+                csvw = csv.DictWriter(f, 
+                                    fieldnames=["name", "mean", "std"],
+                                    )
+                csvw.writeheader()
+                csvw.writerows(set_stats)
+                print(f"Per-dataset statistics written to {stats_path.absolute()}")
         
 
         return ModelIOBundle.combine(normalized_bundles)

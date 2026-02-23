@@ -11,11 +11,14 @@
         "window": 39
     },
     "cv_config": {
-        "run_extn": "RandomForest-FS-tr-healthy-weaver",
+        "run_extn": "RandomForest-FS-tr-healthy",
         "training_sets": [
             "walch_et_al"
         ],
         "testing_sets": [
+            "walch_et_al",
+            "hf_cleaned",
+            "dreamt",
             "weaver"
         ],
         "validation_sets": [

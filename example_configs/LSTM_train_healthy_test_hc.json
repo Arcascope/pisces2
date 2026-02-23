@@ -25,7 +25,8 @@
     "testing_sets": [
       "walch_et_al",
       "hf_cleaned",
-      "dreamt"
+      "dreamt",
+      "weaver"
     ],
     "validation_sets": [
       "hf_healthy"

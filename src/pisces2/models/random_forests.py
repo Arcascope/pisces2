@@ -1,5 +1,6 @@
 from dataclasses import asdict, dataclass
 import json
+import pickle
 from pathlib import Path
 from time import time
 from typing import ClassVar, Dict, Optional
@@ -30,6 +31,9 @@ class RandomForestConfig(ModelConfig):
 
     # backend
     backend: str = "ydf"
+
+    # sklearn-specific
+    n_jobs: int = -1
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -87,24 +91,45 @@ class RandomForest(CVModel):
         """Check if the random forest has been trained."""
         return self.forest is not None
 
+    @property
+    def _is_sklearn(self) -> bool:
+        return isinstance(self.forest, SkRandomForestClassifier)
+
+    @property
+    def _is_ydf(self) -> bool:
+        return isinstance(self.forest, ydf.GenericModel)
+
     def save_weights_to_directory(self, weights_dir: Path) -> None:
-        """Save YDF model to the weights directory.
+        """Save model to the weights directory.
+
+        sklearn models are pickled; YDF models use the native YDF format.
 
         Args:
             weights_dir: Directory to save weights to
         """
-        if self.forest is not None:
+        if self.forest is None:
+            return
+        if self._is_sklearn:
+            with open(weights_dir / "model.pkl", "wb") as f:
+                pickle.dump(self.forest, f)
+        elif self._is_ydf:
             self.forest.save(str(weights_dir / "model"))
 
     def load_weights_from_directory(self, weights_dir: Path) -> None:
-        """Load YDF model from the weights directory.
+        """Load model from the weights directory.
+
+        Detects sklearn (model.pkl) or YDF (model/) automatically.
 
         Args:
             weights_dir: Directory containing saved weights
         """
-        model_path = weights_dir / "model"
-        if model_path.exists():
-            self.forest = ydf.load_model(str(model_path))
+        pkl_path = weights_dir / "model.pkl"
+        ydf_path = weights_dir / "model"
+        if pkl_path.exists():
+            with open(pkl_path, "rb") as f:
+                self.forest = pickle.load(f)
+        elif ydf_path.exists():
+            self.forest = ydf.load_model(str(ydf_path))
 
     @property
     def label_name(self) -> str:
@@ -121,6 +146,28 @@ class RandomForest(CVModel):
     @property
     def y_len(self) -> int:
         return self.config.y_length
+
+    def _make_sklearn_forest(self, fit_seed: int | None = None) -> SkRandomForestClassifier:
+        """Create a sklearn RandomForestClassifier from the current config.
+
+        Maps shared config fields: num_trees → n_estimators, max_depth → max_depth,
+        min_examples → min_samples_leaf, bootstrap_size_ratio → max_samples,
+        num_candidate_attributes_ratio → max_features.
+        """
+        max_samples = (
+            None
+            if self.config.bootstrap_size_ratio >= 1.0
+            else self.config.bootstrap_size_ratio
+        )
+        return SkRandomForestClassifier(
+            n_estimators=self.config.num_trees,
+            max_depth=self.config.max_depth,
+            min_samples_leaf=self.config.min_examples,
+            max_samples=max_samples,
+            max_features=self.config.num_candidate_attributes_ratio,
+            random_state=fit_seed,
+            n_jobs=self.config.n_jobs,
+        )
 
     def _make_learner(self, fit_seed: int | None = None) -> ydf.RandomForestLearner:
         if self.config.num_trees > 1:
@@ -174,11 +221,17 @@ class RandomForest(CVModel):
         train_verbose=1,
         fit_seed=None,
     ):
-        learner = self._make_learner(fit_seed=fit_seed)
-        training_ds = self.make_input(train_x, train_y)
-        self.forest = learner.train(
-            ds=training_ds,
-        )
+        training_input = self.make_input(train_x, train_y)
+        if self.config.backend == "sklearn":
+            self.forest = self._make_sklearn_forest(fit_seed=fit_seed)
+            self.forest.fit(
+                training_input[self.input_name],
+                training_input[self.label_name],
+                sample_weight=training_input[self.mask_name],
+            )
+        else:
+            learner = self._make_learner(fit_seed=fit_seed)
+            self.forest = learner.train(ds=training_input)
 
     def _pad_x(self, input_x: np.ndarray) -> np.ndarray:
         padded_x = pad_or_truncate(
@@ -191,7 +244,16 @@ class RandomForest(CVModel):
 
     def infer(self, input_x: np.ndarray) -> np.ndarray:
         x_b = input_x.shape[0]
-        pred = self.forest.predict({self.input_name: self._unbatch_x(input_x)})
+        x_2d = self._unbatch_x(input_x)
+
+        if self._is_sklearn:
+            # predict_proba always returns (n_samples, n_classes)
+            pred = self.forest.predict_proba(x_2d)
+        else:
+            # YDF returns (n_samples, n_classes) for multiclass,
+            # or (n_samples,) probabilities for binary
+            pred = self.forest.predict({self.input_name: x_2d})
+
         pred_b = pred.reshape(x_b, self.y_len, -1)
         if self.config.window > 1:
             # adjust output length to match expected
@@ -199,7 +261,8 @@ class RandomForest(CVModel):
             pred_b = pad_or_truncate(
                 pred_b, target_length=self.config.y_length, axis=1, mode="sym"
             )
-        if self.config.num_classes < 3:
+        if self.config.num_classes < 3 and self._is_ydf:
+            # YDF binary returns P(class=1); prepend P(class=0)
             pred_b = np.concatenate([1 - pred_b, pred_b], axis=-1)
         return pred_b
 
