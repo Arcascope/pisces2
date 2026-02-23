@@ -1,0 +1,36 @@
+{
+  "enable_plotting": true,
+  "processing_config": {
+    "type": "frequency_sum,heart_rate"
+  },
+  "model_config": {
+    "name": "logreg",
+    "num_classes": 2,
+    "window": 101,
+    "x_length": 3000,
+    "y_length": 1500
+  },
+  "cv_config": {
+    "run_extn": "sk-LogReg-HR-tr-hcd",
+    "training_sets": [
+      "walch_et_al",
+      "hf_cleaned",
+      "dreamt"
+    ],
+    "testing_sets": [
+      "walch_et_al",
+      "hf_cleaned",
+      "dreamt",
+      "weaver"
+    ],
+    "validation_sets": [
+      "hf_healthy"
+    ],
+    "cv_type": "LOO",
+    "leave_k_out": null,
+    "mc_iterations": 3
+  },
+  "training_config": {
+    "run_seed": 123
+  }
+}
