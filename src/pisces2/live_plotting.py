@@ -887,14 +887,15 @@ class LiveCVPlotter:
         # Calculate vmin and vmax centered at 0.0
         valid_maes = model_diff_matrix[~np.isnan(model_diff_matrix)]
         if len(valid_maes) > 0:
-            # Since MAE is always >= 0, we center at 0 and set vmax based on data
             max_mae = np.max(valid_maes)
             # Add a small margin for better visualization
             vmax = max_mae * 1.1 + 0.01
+            min_mae = np.min(valid_maes)
+            vmin = min_mae - 0.01
         else:
             vmax = 0.1
+            vmin = 0.0
 
-        vmin = 0.0  # MAE is always non-negative
         center = 0.0  # Perfect match with ETC
 
         # Create figure
