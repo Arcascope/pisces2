@@ -1,0 +1,6 @@
+{
+  "type": "frequency_sum",
+  "kwargs": {
+    "time_downsample_rate": 2
+  }
+}
