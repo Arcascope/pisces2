@@ -136,6 +136,8 @@ class LiveCVPlotter:
         y_col: str,
         ylabel: str,
         legend: bool = False,
+        label_fmt: str = "{:.1f}%",
+        label_offset: float = 0.2,
     ) -> bool:
         """Bar plot with mean height, value label on top, and 95% CI error bars."""
         if y_col not in df.columns:
@@ -173,7 +175,6 @@ class LiveCVPlotter:
                 mean_val = row["mean"].iloc[0]
                 ci_val = row["ci"].iloc[0]
                 x_pos = i + (j - (n_hue - 1) / 2) * bar_width
-                x_start = i + (j - (n_hue - 1) / 2) * bar_width 
                 color = palette_used.get(hue_val, "#333333")
                 label = hue_val if i == 0 else None
                 ax.bar(
@@ -185,7 +186,8 @@ class LiveCVPlotter:
                     fmt="none", ecolor="black", capsize=3, linewidth=1.2,
                 )
                 ax.text(
-                    x_pos - bar_width/3, mean_val + 0.2, f"{mean_val:.1f}%",
+                    x_pos - bar_width/3, mean_val + label_offset,
+                    label_fmt.format(mean_val),
                     ha="center", va="bottom", fontsize=8,
                 )
 
@@ -943,6 +945,85 @@ class LiveCVPlotter:
         print(f"Saved ROC grid heatmap to {save_path}")
         plt.close(fig)
 
+    def plot_stages_roc_grid(
+        self,
+        stages_roc: dict,  # Dict[int, roca.ROCResultCollection]
+        class_info: dict,  # Dict[int, str]  e.g. {0: "Wake", 1: "NREM", 2: "REM"}
+    ):
+        """Per-stage 1-vs-rest ROC grid.
+
+        One panel per class; within each panel the mean ROC curve is plotted
+        per test dataset following the same conventions as the main ROC plot.
+        Saves to ``live_figures/stages_roc.png``.
+        """
+        if not stages_roc:
+            return
+
+        class_indices = sorted(stages_roc.keys())
+        n_classes = len(class_indices)
+
+        if n_classes == 0:
+            return
+
+        # Layout: 1 row for ≤3 classes, 2×2 for 4 classes
+        if n_classes <= 3:
+            nrows, ncols = 1, n_classes
+        else:
+            nrows, ncols = 2, (n_classes + 1) // 2
+
+        fig, axes = plt.subplots(
+            nrows=nrows,
+            ncols=ncols,
+            figsize=(5 * ncols, 5 * nrows),
+            sharex=True,
+            sharey=True,
+            squeeze=False,
+        )
+
+        for plot_idx, class_idx in enumerate(class_indices):
+            row, col = divmod(plot_idx, ncols)
+            ax = axes[row][col]
+            class_name = class_info.get(class_idx, str(class_idx))
+            collection = stages_roc[class_idx]
+
+            if len(collection.roc_list) == 0:
+                ax.text(0.5, 0.5, "No Data", ha="center", va="center",
+                        transform=ax.transAxes)
+            else:
+                self.plot_roc_curves(
+                    collection,
+                    ax=ax,
+                    hue_attr="test",
+                    mean_curves_only=True,
+                    add_ci_shading=False,
+                )
+                # Override axis labels set by plot_roc_curves
+                ax.set_xlabel(f"FPR (not {class_name})", fontweight="bold")
+                ax.set_ylabel(f"TPR ({class_name})", fontweight="bold")
+
+            ax.set_title(f"{class_name} vs Rest", fontweight="bold")
+            ax.plot([0, 1], [0, 1], "k--", alpha=0.4, linewidth=1, label=None)
+            ax.set_xlim(0, 1)
+            ax.set_ylim(0, 1)
+            plotting.make_plot_pretty(ax)
+
+        # Hide any unused panels (only possible when ncols*nrows > n_classes)
+        for plot_idx in range(n_classes, nrows * ncols):
+            row, col = divmod(plot_idx, ncols)
+            axes[row][col].set_visible(False)
+
+        fig.suptitle(
+            f"Per-Stage ROC Curves (1-vs-Rest)"
+            f"{f' — {self.title_tag}' if self.title_tag else ''}",
+            fontsize=14,
+            fontweight="bold",
+        )
+        fig.tight_layout()
+        save_path = self.fig_dir / "stages_roc.png"
+        fig.savefig(save_path, dpi=200, bbox_inches="tight")
+        plt.close(fig)
+        print(f"Saved stages ROC grid to {save_path}")
+
     def plot_grid_heatmap(
         self,
         test_df: pd.DataFrame,
@@ -1385,11 +1466,11 @@ class LiveCVPlotter:
         except Exception as e:
             print(f"Error while making boxen: {e}")
 
-        # Bottom left: diagnosis subplot or summary stats
+        # Bottom left: diagnosis subplot, F1 bar chart, or summary stats fallback
         ax3 = fig.add_subplot(gs[1, 0])
         if self.diagnosis_df is not None:
             self._add_diagnosis_subplot(df, ax3)
-        else:
+        elif not self._add_f1_bar_subplot(df_with_mape, ax3):
             self._add_summary_stats(df, ax3)
 
         # Bottom right: ROC or MAPE tradeoff (preferred) or sleep-wake tradeoff
@@ -1456,6 +1537,130 @@ class LiveCVPlotter:
             self.fig_dir / "stages_histograms.png", dpi=250, bbox_inches="tight"
         )
         plt.close(fig)
+
+    def create_f1_plots(self, df: pd.DataFrame):
+        """Create F1 score bar charts and heatmaps, saved as separate figures.
+
+        Produces two figures:
+          - f1_bar_charts.png: mean ± 95% CI bar charts per test dataset
+          - f1_heatmap.png:    train × test dataset heatmap of mean F1
+        """
+        if len(df) == 0:
+            return
+
+        # Collect (column, display label) pairs for all available F1 metrics
+        available_f1: List[Tuple[str, str]] = []
+        sw_col = "f1_sleep_wake_val_threshold"
+        if sw_col in df.columns and not df[sw_col].isna().all():
+            available_f1.append((sw_col, "Sleep-Wake F1"))
+
+        per_class_f1_cols = [
+            c for c in df.columns
+            if c.endswith("_f1") and not c.startswith("f1_") and not df[c].isna().all()
+        ]
+        for c in per_class_f1_cols:
+            class_label = c.replace("_f1", "").title()
+            available_f1.append((c, f"{class_label} F1 (1-vs-rest)"))
+
+        if not available_f1:
+            return
+
+        n_metrics = len(available_f1)
+
+        # ── Bar chart figure ──────────────────────────────────────────────────
+        try:
+            fig_bar, axes_bar = plt.subplots(
+                1, n_metrics, figsize=(5 * n_metrics, 5), squeeze=False
+            )
+            for ax, (col, label) in zip(axes_bar[0], available_f1):
+                self._add_metric_bar_subplot(
+                    df, ax, y_col=col, ylabel=label,
+                    legend=False, label_fmt="{:.3f}", label_offset=0.01,
+                )
+            fig_bar.suptitle(
+                f"F1 Scores{f' — {self.title_tag}' if self.title_tag else ''}",
+                fontsize=12, fontweight="bold",
+            )
+            fig_bar.tight_layout()
+            bar_path = self.fig_dir / "f1_bar_charts.png"
+            fig_bar.savefig(bar_path, dpi=200, bbox_inches="tight")
+            plt.close(fig_bar)
+            print(f"Saved F1 bar charts to {bar_path}")
+        except Exception as e:
+            print(f"Warning: Failed to create F1 bar charts: {e}")
+
+        # ── Heatmap figure ────────────────────────────────────────────────────
+        try:
+            train_datasets = (
+                sorted(df["train_dataset"].unique())
+                if "train_dataset" in df.columns else []
+            )
+            test_datasets = (
+                sorted(df["test_dataset"].unique())
+                if "test_dataset" in df.columns else []
+            )
+            if not train_datasets or not test_datasets:
+                return
+
+            figsize_w = max(8, len(test_datasets) * 2)
+            figsize_h = max(4, len(train_datasets) * 1.2)
+
+            fig_heat, axes_heat = plt.subplots(
+                1, n_metrics,
+                figsize=(figsize_w * n_metrics, figsize_h),
+                squeeze=False,
+            )
+
+            for ax, (col, label) in zip(axes_heat[0], available_f1):
+                if col not in df.columns:
+                    ax.axis("off")
+                    continue
+
+                matrix = np.full(
+                    (len(train_datasets), len(test_datasets)), np.nan
+                )
+                grouped = df.groupby(["train_dataset", "test_dataset"])[col].mean()
+                for i, train in enumerate(train_datasets):
+                    for j, test in enumerate(test_datasets):
+                        if (train, test) in grouped.index:
+                            matrix[i, j] = grouped[(train, test)]
+
+                valid_vals = matrix[~np.isnan(matrix)]
+                vmin = float(valid_vals.min()) - 0.02 if len(valid_vals) else 0.0
+                vmax = float(valid_vals.max()) + 0.02 if len(valid_vals) else 1.0
+
+                sns.heatmap(
+                    matrix,
+                    annot=True,
+                    fmt=".3f",
+                    cmap="RdYlGn",
+                    ax=ax,
+                    vmin=vmin,
+                    vmax=vmax,
+                    xticklabels=[self.get_pretty_set_name(t) for t in test_datasets],
+                    yticklabels=train_datasets,
+                    linewidths=0.5,
+                    linecolor="gray",
+                    cbar_kws={"label": label},
+                )
+                ax.set_title(label, fontweight="bold")
+                ax.set_xlabel("Test Dataset", fontweight="bold")
+                ax.set_ylabel("Train Dataset", fontweight="bold")
+                ax.tick_params(axis="x", rotation=45)
+                ax.tick_params(axis="y", rotation=0)
+                plotting.make_plot_pretty(ax)
+
+            fig_heat.suptitle(
+                f"F1 Score Heatmaps{f' — {self.title_tag}' if self.title_tag else ''}",
+                fontsize=12, fontweight="bold",
+            )
+            fig_heat.tight_layout()
+            heat_path = self.fig_dir / "f1_heatmap.png"
+            fig_heat.savefig(heat_path, dpi=200, bbox_inches="tight")
+            plt.close(fig_heat)
+            print(f"Saved F1 heatmap to {heat_path}")
+        except Exception as e:
+            print(f"Warning: Failed to create F1 heatmap: {e}")
 
     def _get_boxen_kws(self, all_sets: List[str]):
         palette_used = {ds: self.palette.get(ds, "#333333") for ds in all_sets}
@@ -1596,6 +1801,18 @@ class LiveCVPlotter:
         return self._add_metric_bar_subplot(
             df, ax, y_col=y_col, ylabel="TST MAPE (%)",
             legend=legend,
+        )
+
+    def _add_f1_bar_subplot(
+        self, df: pd.DataFrame, ax: plt.Axes, legend: bool = False
+    ) -> bool:
+        """Add sleep-wake binary F1 bar chart to existing axes."""
+        f1_col = "f1_sleep_wake_val_threshold"
+        if f1_col not in df.columns or df[f1_col].isna().all():
+            return False
+        return self._add_metric_bar_subplot(
+            df, ax, y_col=f1_col, ylabel="Sleep-Wake F1",
+            legend=legend, label_fmt="{:.3f}", label_offset=0.01,
         )
 
     def _add_tradeoff_subplot(self, df: pd.DataFrame, ax: plt.Axes):
@@ -1866,7 +2083,7 @@ class LiveCVPlotter:
         fig, ax = plt.subplot_mosaic(
             mosaic=mosaic, figsize=(25, 10), width_ratios=[1.3 / 2, 1.3 / 2, 1.0, 1.0]
         )
-        self.plot_roc_curves(ax=ax[roc_key], roc_curves=roc_curves, hue_attr="test",
+        self.plot_roc_curves(ax=ax[roc_key], roc_curves=roc_curves, hue_attr="legend",
                              mean_curves_only=(len(roc_curves) > 10))
         plotting.make_plot_pretty(ax[roc_key])
         boxens = [*mosaic[0][2:], *mosaic[1][2:]]

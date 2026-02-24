@@ -1190,15 +1190,16 @@ def plot_kernel_analysis(
     mc1_1 = mean_ch1.reshape(-1, 1)
     p = np.linspace(0, 1, 500)
     grad = p * (1 - p) * (mc0_1 - mc1_1)
+    ax2.plot(t, mc0_1 - mc1_1, color="blue")
 
-    for i in range(grad.shape[1]):
-        ax2.plot(t, grad[:, i], color="blue")
-        ax2.plot(
-            t,
-            (p * (1 - p) * fixed_k.reshape(-1, 1))[:, i],
-            color="red",
-            alpha=0.5,
-        )
+    # for i in range(grad.shape[1]):
+    #     ax2.plot(t, grad[:, i], color="blue")
+        # ax2.plot(
+        #     t,
+        #     (p * (1 - p) * fixed_k.reshape(-1, 1))[:, i],
+        #     color="red",
+        #     alpha=0.5,
+        # )
     ax2.set_title("Activity-Gradient of Softmax Kernel (Index-wise)")
     ax2.set_xlabel("Time/Index (centered)")
     ax2.grid(True, alpha=0.3)

@@ -5,7 +5,7 @@ from typing import List, Tuple, Dict
 import numpy as np
 import tensorflow as tf
 
-from sklearn.metrics import balanced_accuracy_score, cohen_kappa_score
+from sklearn.metrics import balanced_accuracy_score, cohen_kappa_score, f1_score
 
 from pisces2.utils import to_numpy
 
@@ -289,6 +289,19 @@ def evaluate_predictions(
         if len(sleep_mask) > 0
         else 0.0
     )
+
+    # 1-vs-rest F1 for each class
+    for i, class_name in enumerate(class_names):
+        y_true_i = (y_true_filtered == i).astype(int)
+        y_pred_i = (y_pred_filtered == i).astype(int)
+        metrics[f"{class_name.lower()}_f1"] = float(
+            f1_score(y_true_i, y_pred_i, zero_division=0)
+        )
+
+    # Binary sleep-wake F1 (all non-wake = sleep)
+    y_true_sw = (y_true_filtered != wake_class_label).astype(int)
+    y_pred_sw = (y_pred_filtered != wake_class_label).astype(int)
+    metrics["f1_sleep_wake"] = float(f1_score(y_true_sw, y_pred_sw, zero_division=0))
 
     return y_pred_class, y_pred_prob, metrics
 

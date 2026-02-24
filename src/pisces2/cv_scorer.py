@@ -125,6 +125,7 @@ class CrossValidationScorer(CSVLogger):
         "sleep_accuracy", "wake_accuracy", "overall_accuracy",
         TST_ERROR_COL, PRED_SLEEP_COL, PRED_WAKE_COL,
         "pred_waso_minutes", "pred_waso_count", "waso_mape", "kappa",
+        "f1_sleep_wake",
     )
 
     THRESHOLD_SUFFIXES = ("_val_threshold", "_test_threshold")
@@ -168,6 +169,7 @@ class CrossValidationScorer(CSVLogger):
 
         self.results: pd.DataFrame = pd.DataFrame(columns=self.fieldnames)
         self.roc_curves: roca.ROCResultCollection = roca.ROCResultCollection([])
+        self.stages_roc_curves: dict = {}  # Dict[int, roca.ROCResultCollection]
 
         if self.has_output_dir and filepath.exists():
             os.makedirs(self.output_dir / "training_artifacts", exist_ok=True)
@@ -185,6 +187,14 @@ class CrossValidationScorer(CSVLogger):
             self.results = cached_results
             if cached_roc is not None:
                 self.roc_curves = cached_roc
+
+            stages_npz = output_dir / "stages_roc_curves.npz"
+            if stages_npz.exists():
+                try:
+                    self.stages_roc_curves = roca.stages_roc_from_npz(stages_npz)
+                except Exception as e:
+                    print(f"Warning: could not load stages ROC curves: {e}")
+
             print(
                 f"Loaded {len(cached_results)} existing split records and {len(self.roc_curves.roc_list)} ROC curves"
             )
@@ -214,11 +224,12 @@ class CrossValidationScorer(CSVLogger):
         """
         fieldnames = list(self.HEADER_COLUMNS)
 
-        # Per-class accuracy and count columns (from val threshold evaluation)
+        # Per-class accuracy, count, and F1 columns (from val threshold evaluation)
         for class_name in self.class_names:
             fieldnames.append(f"{class_name.lower()}_accuracy")
             fieldnames.append(f"{class_name.lower()}_count")
             fieldnames.append(f"{class_name.lower()}_pred_count")
+            fieldnames.append(f"{class_name.lower()}_f1")
 
         # Threshold-independent metrics (truth values)
         fieldnames.extend(self.TRUTH_METRICS)
@@ -350,9 +361,9 @@ class CrossValidationScorer(CSVLogger):
 
         metrics: Dict[str, float] = {}
 
-        # Per-class accuracies and counts (from val threshold evaluation)
+        # Per-class accuracies, counts, and F1 (from val threshold evaluation)
         for class_name in self.class_names:
-            for s in ("_accuracy", "_count"):
+            for s in ("_accuracy", "_count", "_f1"):
                 key = f"{class_name.lower()}{s}"
                 metrics[key] = metrics_val[key]
 
@@ -569,12 +580,32 @@ class CrossValidationScorer(CSVLogger):
                 **metrics,
             }
 
+            # 1-vs-rest ROC for each stage
+            for class_idx, class_name in self.class_info.items():
+                roc_ovr = roca.ROCResult.from_predictions_ovr(
+                    y_true=y_true_subj,
+                    y_proba=y_pred_proba_subj,
+                    class_idx=class_idx,
+                    unique_id=f"{unique_key}_c{class_idx}",
+                    test_id=subject_id,
+                    test_data_set=dataset_name,
+                    train_data_set=train_dataset_name,
+                    legend_key=legend_key,
+                )
+                if class_idx not in self.stages_roc_curves:
+                    self.stages_roc_curves[class_idx] = roca.ROCResultCollection([])
+                self.stages_roc_curves[class_idx].add(roc_ovr)
+
             # Log individual result
             self.log(row_data)
             results.append(row_data)
             self.roc_curves.add(roc_result)
             if self.has_output_dir:
                 self.roc_curves.to_npz(self.output_dir / "roc_curves.npz")
+                roca.stages_roc_to_npz(
+                    self.stages_roc_curves,
+                    self.output_dir / "stages_roc_curves.npz",
+                )
 
             if verbose:
                 print(f"Logged results for {subject_id} from {dataset_name}")
@@ -607,6 +638,10 @@ class CrossValidationScorer(CSVLogger):
                                                etc_curves=None)
             if self.config.num_classes > 2:
                 self.plotter.create_stages_accuracy(df=self.results)
+            self.plotter.create_f1_plots(df=self.results)
+            self.plotter.plot_stages_roc_grid(
+                self.stages_roc_curves, self.class_info
+            )
         return results
 
     @property

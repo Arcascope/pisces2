@@ -681,7 +681,44 @@ Examples:
         help="Run batch of experiments from YAML"
     )
 
+    # Separate config file inputs
+    parser.add_argument(
+        "--processing-config", "-pc",
+        type=str,
+        metavar="JSON_FILE",
+        help="Path to processing config JSON file (combine with -mc, -cvc, -tc)"
+    )
+    parser.add_argument(
+        "--model-config", "-mc",
+        type=str,
+        metavar="JSON_FILE",
+        help="Path to model config JSON file"
+    )
+    parser.add_argument(
+        "--cv-config", "-cvc",
+        type=str,
+        metavar="JSON_FILE",
+        help="Path to CV config JSON file"
+    )
+    parser.add_argument(
+        "--training-config", "-tc",
+        type=str,
+        metavar="JSON_FILE",
+        help="Path to training config JSON file"
+    )
+
     # Additional options
+    parser.add_argument(
+        "--enable-plotting", "-ep",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Enable/disable live plotting (default: True)"
+    )
+    parser.add_argument(
+        "--run-extn", "-extn",
+        type=str,
+        help="Override cv_config run_extn (output directory name)"
+    )
     parser.add_argument(
         "--diagnosis-csv",
         type=str,
@@ -744,12 +781,34 @@ Examples:
                 print("❌ Error: --batch requires YAML with 'experiments' key")
                 exit(1)
 
+    elif any([args.processing_config, args.model_config, args.cv_config, args.training_config]):
+        json_dict = {}
+        for key, path_str in [
+            ("processing_config", args.processing_config),
+            ("model_config", args.model_config),
+            ("cv_config", args.cv_config),
+            ("training_config", args.training_config),
+        ]:
+            if path_str:
+                p = Path(path_str)
+                if not p.exists():
+                    raise FileNotFoundError(f"Config file not found: {p}")
+                print(f"Loading {key} from: {p}")
+                json_dict[key] = ConfigLoader.load_config(p)
+        json_dict["enable_plotting"] = True if args.enable_plotting is None else args.enable_plotting
+
     else:
         parser.print_help()
-        print("\n❌ Error: Must specify one of: --json, --yaml, --template, --generate, or --list-templates")
+        print("\n❌ Error: Must specify one of: --json, --yaml, --template, --generate, --list-templates, or separate configs (-mc, -cvc, -tc [-pc] [-ep])")
         exit(1)
 
     # Inject CLI overrides into config
+    if args.run_extn:
+        json_dict.setdefault("cv_config", {})["run_extn"] = args.run_extn
+
+    if args.enable_plotting is not None:
+        json_dict["enable_plotting"] = args.enable_plotting
+
     if args.diagnosis_csv:
         json_dict["diagnosis_csv"] = Path(args.diagnosis_csv)
 

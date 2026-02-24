@@ -174,6 +174,9 @@ class SpectrogramFeature(FrequencyFeature):
 class FrequencySum(FrequencyFeature):
     """Sum the spectrogram across frequencies."""
 
+    def __init__(self, time_downsample_rate: int = 1, **kwargs):
+        self.time_downsample_rate = int(time_downsample_rate)
+
     @property
     def name(self):
         return "frequency_sum"
@@ -182,15 +185,16 @@ class FrequencySum(FrequencyFeature):
         self, spectrogram_result: senpy.SpectrogramResult, **kwargs
     ) -> np.ndarray:
         # Sum across frequency axis (axis=1)
-        return np.sum(spectrogram_result.Sxx, axis=1)
+        return np.sum(spectrogram_result.Sxx[:: self.time_downsample_rate], axis=1)
 
 
 class FrequencyBandAverage(FrequencyFeature):
     """Average the spectrogram across a specified frequency band."""
 
-    def __init__(self, fmin: float, fmax: float, **kwargs):
+    def __init__(self, fmin: float, fmax: float, time_downsample_rate: int = 1, **kwargs):
         self.fmin = fmin
         self.fmax = fmax
+        self.time_downsample_rate = int(time_downsample_rate)
 
     @property
     def name(self):
@@ -203,14 +207,15 @@ class FrequencyBandAverage(FrequencyFeature):
             & (spectrogram_result.frequencies <= self.fmax)
         )[0]
         # Average across the selected frequency band (axis=1)
-        return np.mean(spectrogram_result.spectrogram[:, freq_indices], axis=1)
+        return np.mean(spectrogram_result.spectrogram[:: self.time_downsample_rate, freq_indices], axis=1)
 
 
 class FrequencyIndex(FrequencyFeature):
     """Extract a specific frequency index from the spectrogram."""
 
-    def __init__(self, index: int, **kwargs):
+    def __init__(self, index: int, time_downsample_rate: int = 1, **kwargs):
         self.index = index
+        self.time_downsample_rate = int(time_downsample_rate)
 
     @property
     def name(self):
@@ -218,16 +223,17 @@ class FrequencyIndex(FrequencyFeature):
 
     def compute(self, spectrogram_result: senpy.SpectrogramResult) -> np.ndarray:
         # Extract the specified frequency index
-        return spectrogram_result.Sxx[:, self.index]
+        return spectrogram_result.Sxx[:: self.time_downsample_rate, self.index]
 
 
 class FrequencyBandPeaks(FrequencyFeature):
     """Find the peak frequency within a specified band for each epoch."""
 
-    def __init__(self, fmin: float, fmax: float, peak_scalar: float = 1.0, **kwargs):
+    def __init__(self, fmin: float, fmax: float, peak_scalar: float = 1.0, time_downsample_rate: int = 1, **kwargs):
         self.fmin = fmin
         self.fmax = fmax
         self.peak_scalar = peak_scalar
+        self.time_downsample_rate = int(time_downsample_rate)
 
     @property
     def name(self):
@@ -252,7 +258,7 @@ class FrequencyBandPeaks(FrequencyFeature):
         import os
         import time
 
-        sxx_search = spectrogram_result.Sxx[:, freq_select]
+        sxx_search = spectrogram_result.Sxx[:: self.time_downsample_rate, freq_select]
         sxx_max = np.max(sxx_search, axis=1, keepdims=True)
         # sxx_min = np.min(spectrogram_result.Sxx[:, freq_select], axis=1)
         sxx_max[sxx_max == 0.0] = 1.0

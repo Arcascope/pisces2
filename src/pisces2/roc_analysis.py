@@ -38,6 +38,45 @@ class ROCResult:
     auroc: float
 
     @staticmethod
+    def from_predictions_ovr(
+        y_true,
+        y_proba,
+        class_idx: int,
+        unique_id: str,
+        test_id: str,
+        test_data_set: str,
+        train_data_set: str,
+        legend_key: str,
+    ) -> "ROCResult":
+        """Compute 1-vs-rest ROC curve for a single class."""
+        y_true_flat = np.asarray(y_true).flatten()
+        mask = y_true_flat >= 0  # exclude masked (-1) values
+        y_true_filtered = y_true_flat[mask]
+
+        n_classes = y_proba.shape[-1]
+        y_score = y_proba.reshape(-1, n_classes)[mask, class_idx]
+
+        y_true_ovr = (y_true_filtered == class_idx).astype(int)
+        fpr, tpr, thresholds = sklearn.metrics.roc_curve(
+            y_true=y_true_ovr,
+            y_score=y_score,
+            pos_label=1,
+        )
+        auroc = float(scipy.integrate.trapezoid(y=tpr, x=fpr))
+
+        return ROCResult(
+            unique_id=unique_id,
+            test_id=test_id,
+            test_data_set=test_data_set,
+            train_data_set=train_data_set,
+            legend_key=legend_key,
+            fpr=fpr,
+            tpr=tpr,
+            thresholds=thresholds,
+            auroc=auroc,
+        )
+
+    @staticmethod
     def from_predictions(
         y_true,
         y_proba,
@@ -104,6 +143,36 @@ class ROCResultCollection:
 
     def __len__(self):
         return len(self.roc_list)
+
+
+def stages_roc_to_npz(
+    stages_roc: dict,  # Dict[int, ROCResultCollection]
+    saveto: "Path | str",
+) -> None:
+    """Save a per-class ROC dict to a single .npz file.
+
+    Each class is stored under the key ``class_<idx>``.
+    """
+    saveto = Path(saveto)
+    data = {
+        f"class_{class_idx}": collection.roc_list
+        for class_idx, collection in stages_roc.items()
+    }
+    np.savez(saveto, **data)
+
+
+def stages_roc_from_npz(
+    path: "Path | str",
+) -> dict:  # Dict[int, ROCResultCollection]
+    """Load a per-class ROC dict previously saved with ``stages_roc_to_npz``."""
+    path = Path(path)
+    dataz = np.load(path, allow_pickle=True)
+    result = {}
+    for key in dataz.files:
+        if key.startswith("class_"):
+            class_idx = int(key.split("_", 1)[1])
+            result[class_idx] = ROCResultCollection(list(dataz[key]))
+    return result
 
 
 def load_roc(result_dirs: List[Path]) -> ROCResultCollection:

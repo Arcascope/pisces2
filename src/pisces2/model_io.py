@@ -78,76 +78,108 @@ class ModelIOBundle:
                               target_y_length: int,
                               y_padding_value: int = -2,
                               nan_to: float = 0.0,
-                              stats_path: Path | None = None
+                              stats_path: Path | None = None,
+                              normalization_mode: str = "znorm_axis0",
                               ) -> "ModelIOBundle":
         """Combines a list of bundles after normalizing the bundles[i].bundle.X[j] that all come from the same data set to be centered and have unit variance, based on times where the features on the given channel are below the given threshold.
 
-        We apply standard normalization, but only to the indices where: 
+        We apply standard normalization, but only to the indices where:
         ```
         .X[:, feature_channel_to_check] < normalize_below
         ```
+
+        Args:
+            normalization_mode: One of:
+                - "znorm_axis0" (default): Per-dataset Z-norm using the normalization region (axis=0).
+                - "std_bug": Same as "znorm_axis0" but std is computed as np.mean (replicates a historical bug).
+                - "znorm_axis1": Per-sample (per-time-step) normalization; each time step is
+                  normalized by its own mean and std over the feature dimension. Does not use
+                  the normalization region.
+                - "znorm_global": Z-norm using global stats computed across all datasets combined.
         """
         if len(bundles) == 0:
             raise ValueError("No bundles to combine")
-        
+
         unique_data_sets = np.unique(np.concatenate([b.datasets for b in bundles]))
 
         data_by_data_set: Dict[str, List[ModelIOBundle]] = defaultdict(list)
         for bundle in bundles:
-            for dataset_name in unique_data_sets :
+            for dataset_name in unique_data_sets:
                 bundle_from_data_set = bundle.datasets == dataset_name
                 if np.any(bundle_from_data_set):
                     data_by_data_set[dataset_name].append(bundle[bundle_from_data_set])
-        
+
         set_stats = []
         x_padding = np.zeros_like(bundles[0].X[0, 0])
         x_padding[feature_index] = normalize_below
 
         normalized_bundles: List[ModelIOBundle] = []
 
+        if normalization_mode == "znorm_global":
+            # Replace NaNs first so global stats are computed on clean data
+            for set_bundles in data_by_data_set.values():
+                for b in set_bundles:
+                    b.X[np.isnan(b.X)] = nan_to
 
-        for name, set_bundles in data_by_data_set.items():
-            # unbatch each set bundle, 
-            # (B_i, T_i, F_0, F_1, ....)
-            #   => (B_i * T_i, F_0, F_1, ...)
-            unbatched_X = np.concatenate(
-                [b._unbatched_X() for b in set_bundles], axis=0)
-            
-            unbatched_X[np.isnan(unbatched_X)] = nan_to
-            
-            normalization_region = unbatched_X[:, feature_index] < normalize_below
-            features_mean = np.mean(unbatched_X[normalization_region], axis=0)
-            features_std = np.std(unbatched_X[normalization_region], axis=0)
-            set_stats.append({
-                "name": name,
-                "mean": features_mean,
-                "std": features_std
-            })
+            all_unbatched_X = np.concatenate(
+                [b._unbatched_X()
+                 for set_bundles in data_by_data_set.values()
+                 for b in set_bundles],
+                axis=0,
+            )
+            normalization_region = all_unbatched_X[:, feature_index] < normalize_below
+            global_mean = np.mean(all_unbatched_X[normalization_region], axis=0)
+            global_std = np.std(all_unbatched_X[normalization_region], axis=0)
 
-            for i, bundle in enumerate(set_bundles):
-                bundle.X[np.isnan(bundle.X)] = nan_to
-                bundle.X -= features_mean
-                bundle.X /= features_std + 1e-7
-                bundle.X = utils.pad_or_truncate(bundle.X,
-                                                 target_length=target_X_length,
-                                                 pad_value=x_padding,
-                                                 axis=1)
-                bundle.y = utils.pad_or_truncate(bundle.y,
-                                                 target_length=target_y_length,
-                                                 pad_value=y_padding_value,
-                                                 axis=1)
-                normalized_bundles.append(bundle)
-        
+            for set_bundles in data_by_data_set.values():
+                for bundle in set_bundles:
+                    cls._apply_znorm(bundle, global_mean, global_std, nan_to)
+                    cls._pad_bundle(bundle, target_X_length, x_padding, target_y_length, y_padding_value)
+                    normalized_bundles.append(bundle)
+
+        elif normalization_mode == "znorm_axis1":
+            # Per-sample normalization: each time step normalized by its own
+            # mean and std over the feature dimension (axis=2 on bundle.X).
+            for set_bundles in data_by_data_set.values():
+                for bundle in set_bundles:
+                    bundle.X[np.isnan(bundle.X)] = nan_to
+                    # bundle.X shape: (B, T, F)
+                    sample_mean = np.mean(bundle.X, axis=2, keepdims=True)
+                    sample_std = np.std(bundle.X, axis=2, keepdims=True)
+                    bundle.X = (bundle.X - sample_mean) / (sample_std + 1e-7)
+                    cls._pad_bundle(bundle, target_X_length, x_padding, target_y_length, y_padding_value)
+                    normalized_bundles.append(bundle)
+
+        else:
+            # Per-dataset normalization using the normalization region (znorm_axis0 or std_bug)
+            for name, set_bundles in data_by_data_set.items():
+                # unbatch each set bundle,
+                # (B_i, T_i, F_0, F_1, ....)
+                #   => (B_i * T_i, F_0, F_1, ...)
+                unbatched_X = np.concatenate(
+                    [b._unbatched_X() for b in set_bundles], axis=0)
+                unbatched_X[np.isnan(unbatched_X)] = nan_to
+
+                normalization_region = unbatched_X[:, feature_index] < normalize_below
+                features_mean = np.mean(unbatched_X[normalization_region], axis=0)
+                if normalization_mode == "std_bug":
+                    features_std = np.mean(unbatched_X[normalization_region], axis=0)
+                else:  # znorm_axis0
+                    features_std = np.std(unbatched_X[normalization_region], axis=0)
+                set_stats.append({"name": name, "mean": features_mean, "std": features_std})
+
+                for bundle in set_bundles:
+                    cls._apply_znorm(bundle, features_mean, features_std, nan_to)
+                    cls._pad_bundle(bundle, target_X_length, x_padding, target_y_length, y_padding_value)
+                    normalized_bundles.append(bundle)
+
         if stats_path is not None:
             import csv
             with open(stats_path, "w") as f:
-                csvw = csv.DictWriter(f, 
-                                    fieldnames=["name", "mean", "std"],
-                                    )
+                csvw = csv.DictWriter(f, fieldnames=["name", "mean", "std"])
                 csvw.writeheader()
                 csvw.writerows(set_stats)
                 print(f"Per-dataset statistics written to {stats_path.absolute()}")
-        
 
         return ModelIOBundle.combine(normalized_bundles)
 
@@ -156,6 +188,18 @@ class ModelIOBundle:
         reshaped = self.X.reshape(shapeX[0] * shapeX[1], *shapeX[2:])
 
         return reshaped
+
+    @staticmethod
+    def _apply_znorm(bundle: 'ModelIOBundle', mean: np.ndarray, std: np.ndarray, nan_to: float) -> None:
+        bundle.X[np.isnan(bundle.X)] = nan_to
+        bundle.X -= mean
+        bundle.X /= std + 1e-7
+
+    @staticmethod
+    def _pad_bundle(bundle: 'ModelIOBundle', target_X_length: int, x_padding: np.ndarray,
+                    target_y_length: int, y_padding_value: int) -> None:
+        bundle.X = utils.pad_or_truncate(bundle.X, target_length=target_X_length, pad_value=x_padding, axis=1)
+        bundle.y = utils.pad_or_truncate(bundle.y, target_length=target_y_length, pad_value=y_padding_value, axis=1)
 
 
     def plot(self, index: int, saveto: Path, spectrogram: bool = False):
