@@ -1806,7 +1806,13 @@ class LiveCVPlotter:
     def _add_f1_bar_subplot(
         self, df: pd.DataFrame, ax: plt.Axes, legend: bool = False
     ) -> bool:
-        """Add sleep-wake binary F1 bar chart to existing axes."""
+        """Add wake (1-vs-rest) F1 bar chart to existing axes."""
+        wake_col = "wake_f1"
+        if wake_col in df.columns and not df[wake_col].isna().all():
+            return self._add_metric_bar_subplot(
+                df, ax, y_col=wake_col, ylabel="Wake F1 (1-vs-rest)",
+                legend=legend, label_fmt="{:.3f}", label_offset=0.01,
+            )
         f1_col = "f1_sleep_wake_val_threshold"
         if f1_col not in df.columns or df[f1_col].isna().all():
             return False

@@ -1,8 +1,18 @@
 """CLI tool for submitting pisces2 training jobs to RunPod Serverless.
 
 Usage:
+    # Single JSON config
     python scripts/runpod_submit.py --json example_configs/my_config.json
     python scripts/runpod_submit.py --json example_configs/my_config.json --poll
+
+    # Separate spec files (mirrors run_config.py -mc/-cvc/-tc/-pc)
+    python scripts/runpod_submit.py -pc config/processing/spectrogram.json \\
+        -mc config/models/lstm.json \\
+        -cvc config/cv/tr_h_test_hcdw_mc3.json \\
+        -tc config/training/lstm.json \\
+        -extn LSTM-tr-healthy
+
+    # Check job status
     python scripts/runpod_submit.py --status <job_id>
 """
 
@@ -103,17 +113,61 @@ def poll_job(api_key: str, endpoint_id: str, job_id: str, interval: int = 30):
         time.sleep(interval)
 
 
+def load_json_file(path_str: str, label: str) -> dict:
+    """Load a JSON file, exiting with an error message on failure."""
+    p = Path(path_str)
+    if not p.exists():
+        print(f"Error: {label} file not found: {p}")
+        sys.exit(1)
+    with open(p) as f:
+        return json.load(f)
+
+
+def build_config_from_specs(args) -> dict:
+    """Merge separate spec files into a single config dict (mirrors run_config.py -mc/-cvc/-tc/-pc logic)."""
+    config = {}
+    for key, path_str in [
+        ("processing_config", args.processing_config),
+        ("model_config", args.model_config),
+        ("cv_config", args.cv_config),
+        ("training_config", args.training_config),
+    ]:
+        if path_str:
+            print(f"Loading {key} from: {path_str}")
+            config[key] = load_json_file(path_str, key)
+
+    if args.run_extn:
+        config.setdefault("cv_config", {})["run_extn"] = args.run_extn
+
+    return config
+
+
 def main():
     parser = argparse.ArgumentParser(description="Submit pisces2 jobs to RunPod Serverless")
     parser.add_argument("--json", "-j", type=str, help="Path to JSON config file to submit")
     parser.add_argument("--poll", action="store_true", help="Poll until job completes")
     parser.add_argument("--status", type=str, metavar="JOB_ID", help="Check status of an existing job")
     parser.add_argument("--interval", type=int, default=30, help="Poll interval in seconds (default: 30)")
+
+    # Separate spec file args (mirrors run_config.py)
+    parser.add_argument("--processing-config", "-pc", type=str, metavar="JSON_FILE",
+                        help="Path to processing config JSON file")
+    parser.add_argument("--model-config", "-mc", type=str, metavar="JSON_FILE",
+                        help="Path to model config JSON file")
+    parser.add_argument("--cv-config", "-cvc", type=str, metavar="JSON_FILE",
+                        help="Path to CV config JSON file")
+    parser.add_argument("--training-config", "-tc", type=str, metavar="JSON_FILE",
+                        help="Path to training config JSON file")
+    parser.add_argument("--run-extn", "-extn", type=str,
+                        help="Override cv_config run_extn (output directory name)")
+
     args = parser.parse_args()
 
-    if not args.json and not args.status:
+    has_specs = any([args.processing_config, args.model_config, args.cv_config, args.training_config])
+
+    if not args.json and not args.status and not has_specs:
         parser.print_help()
-        print("\nError: Must specify --json or --status")
+        print("\nError: Must specify --json, --status, or separate config files (-mc, -cvc, -tc [-pc])")
         sys.exit(1)
 
     api_key, endpoint_id = load_env()
@@ -123,14 +177,13 @@ def main():
         print(json.dumps(data, indent=2))
         return
 
-    # Load and submit config
-    config_path = Path(args.json)
-    if not config_path.exists():
-        print(f"Error: Config file not found: {config_path}")
-        sys.exit(1)
-
-    with open(config_path) as f:
-        config = json.load(f)
+    # Build config from either a single JSON or merged spec files
+    if args.json:
+        config = load_json_file(args.json, "config")
+        if args.run_extn:
+            config.setdefault("cv_config", {})["run_extn"] = args.run_extn
+    else:
+        config = build_config_from_specs(args)
 
     job_id = submit_job(api_key, endpoint_id, config)
 

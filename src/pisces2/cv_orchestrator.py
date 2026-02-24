@@ -197,9 +197,18 @@ class CVOrchestrator:
 
         io_bundle: ModelIOBundle
 
+        # prepare_io appends "{fs}Hz/" to feature_cache_dir before writing/reading
+        # cache files. Pass the same resolved path to load_data so it can skip
+        # CSV loading for subjects that are already cached.
+        fs = self.processing_kwargs.get("fs", 32.0)
+        load_cache_dir = (
+            self.feature_cache_dir / f"{fs}Hz"
+            if self.feature_cache_dir is not None
+            else None
+        )
         loaded_sets = proc.load_data(
             self.data_sets,
-            cache_dir=self.feature_cache_dir,
+            cache_dir=load_cache_dir,
         )
 
         io_bundle = proc.prepare_io(

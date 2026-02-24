@@ -433,13 +433,13 @@ def load_data(
     for data_set in data_sets:
         for subject_id in data_set.ids:
             if cache_dir is not None:
-                cache_name = cache_dir / get_features_cache_name(data_set, subject_id)
+                cache_name = cache_dir / get_features_cache_name(data_set.name, subject_id)
                 if cache_name.exists():
                     print("Cached features found at:", str(cache_name.resolve()))
                     loaded_data.append(
                         NamedDF(
                             subject_id=subject_id,
-                            data_set_name=data_set,
+                            data_set_name=data_set.name,
                             accel_df=None,
                             psg_df=None,
                         )

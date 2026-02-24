@@ -31,7 +31,7 @@ class EasyToClassifyWakeConfig(ModelConfig):
     kernel_width: int = 31
     half_sigma_per_kernel: int = 3
     mean_cutoff_scalar: float = 1.0
-    x_length: int = constants.MAX_INPUT_LEN
+    x_length: int = constants.MAX_INPUT_LEN // 2
     y_length: int = constants.MAX_INPUT_LEN // 2
     returns_logits: bool = True
     trainable: bool = False

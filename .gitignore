@@ -30,5 +30,9 @@ kernel-analysis/lstm_receptor_field.*
 kernel-analysis/lstm_receptor_field_expansion.*
 .env
 config/**
+!config/processing/
+!config/cv/
+!config/models/
+!config/training/
 example_configs/*
 CLAUDE.md

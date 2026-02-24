@@ -1,6 +1,7 @@
 {
   "type": "frequency_sum,heart_rate",
   "kwargs": {
-    "time_downsample_rate": 2
+    "time_downsample_rate": 2,
+    "normalization_mode": "znorm_global"
   }
 }
