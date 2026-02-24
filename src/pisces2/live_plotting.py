@@ -831,13 +831,15 @@ class LiveCVPlotter:
         roc_curves: roca.ROCResultCollection,
         etc_curves: roca.ROCResultCollection | None,
     ):
-        """Create a heatmap version of the ROC grid showing MAE vs ETC.
+        """Create a heatmap version of the ROC grid.
 
         Rows are legend_keys (models), columns are test_data_sets.
-        Values show diff between model AUROC and ETC AUROC.
-        Colormap is centered at 0.0 (perfect match with ETC).
+        When etc_curves is provided, values show relative diff vs ETC AUROC,
+        centered at 0.0.  When etc_curves is None, values show mean AUROC
+        directly.
         """
-        if etc_curves is None:
+        have_etc = etc_curves is not None and len(etc_curves.roc_list) > 0
+        if not have_etc:
             etc_curves = roca.ROCResultCollection([])
 
         # Get unique keys and test sets
@@ -848,83 +850,84 @@ class LiveCVPlotter:
             print("No ROC curves to plot in heatmap grid.")
             return
 
-        # Build a dictionary of ETC AUROC values per test set
-        etc_auroc_by_test_set_and_id = defaultdict(dict)
-        for j, t_set in enumerate(test_sets):
-            cell_etc = [r for r in etc_curves.roc_list if r.test_data_set == t_set]
-            for cell in cell_etc:
-                etc_auroc_by_test_set_and_id[t_set][cell.test_id] = cell.auroc
+        matrix = np.full((len(legend_keys), len(test_sets)), np.nan)
 
-        # Build a matrix of diff values (AUROC: Model vs ETC)
-        model_diff_matrix = np.zeros((len(legend_keys), len(test_sets)))
-        model_diff_matrix[:] = np.nan  # Initialize with NaN for missing data
+        if have_etc:
+            # Build a dictionary of ETC AUROC values per test set
+            etc_auroc_by_test_set_and_id = defaultdict(dict)
+            for t_set in test_sets:
+                cell_etc = [r for r in etc_curves.roc_list if r.test_data_set == t_set]
+                for cell in cell_etc:
+                    etc_auroc_by_test_set_and_id[t_set][cell.test_id] = cell.auroc
 
-        for i, l_key in enumerate(legend_keys):
-            for j, t_set in enumerate(test_sets):
-                # Filter curves for this cell and average if multiple
-                cell_curves = [
-                    r
-                    for r in roc_curves.roc_list
-                    if r.legend_key == l_key and r.test_data_set == t_set
-                ]
-                if cell_curves:
-                    if etc_auroc_by_test_set_and_id[t_set]:
-                        # Have both model and ETC data - compute diff
+            for i, l_key in enumerate(legend_keys):
+                for j, t_set in enumerate(test_sets):
+                    cell_curves = [
+                        r
+                        for r in roc_curves.roc_list
+                        if r.legend_key == l_key and r.test_data_set == t_set
+                    ]
+                    if cell_curves and etc_auroc_by_test_set_and_id[t_set]:
                         aurocs = []
                         for cc in cell_curves:
-                            test_id = cc.test_id
-                            etc = etc_auroc_by_test_set_and_id[t_set].get(test_id)
+                            etc = etc_auroc_by_test_set_and_id[t_set].get(cc.test_id)
                             if etc is not None:
                                 aurocs.append([etc, cc.auroc])
-                        if aurocs:  # Only compute if we found matching pairs
+                        if aurocs:
                             aurocs = np.array(aurocs)
-                            # Compute mean relative difference: (model - etc) / etc
                             etc_vals = aurocs[:, 0]
                             model_vals = aurocs[:, 1]
-                            model_diff_matrix[i, j] = np.mean((model_vals - etc_vals) / etc_vals)
-                    # If no ETC data for this test set, leave as NaN (for proper visualization)
-
-        # Calculate vmin and vmax centered at 0.0
-        valid_maes = model_diff_matrix[~np.isnan(model_diff_matrix)]
-        if len(valid_maes) > 0:
-            max_mae = np.max(valid_maes)
-            # Add a small margin for better visualization
-            vmax = max_mae * 1.1 + 0.01
-            min_mae = np.min(valid_maes)
-            vmin = min_mae - 0.01
+                            matrix[i, j] = np.mean((model_vals - etc_vals) / etc_vals)
         else:
-            vmax = 0.1
-            vmin = 0.0
+            # No ETC baseline — show absolute mean AUROC per cell
+            for i, l_key in enumerate(legend_keys):
+                for j, t_set in enumerate(test_sets):
+                    cell_curves = [
+                        r
+                        for r in roc_curves.roc_list
+                        if r.legend_key == l_key and r.test_data_set == t_set
+                    ]
+                    if cell_curves:
+                        matrix[i, j] = np.mean([c.auroc for c in cell_curves])
 
-        center = 0.0  # Perfect match with ETC
+        # Color scale
+        valid_vals = matrix[~np.isnan(matrix)]
+        if have_etc:
+            abs_max = float(np.max(np.abs(valid_vals))) * 1.1 + 0.01 if len(valid_vals) else 0.1
+            vmin, vmax, center = -abs_max, abs_max, 0.0
+            cbar_label = "AUROC: Mean((Model − ETC) / ETC)"
+            title = "Model AUROC vs ETC"
+        else:
+            vmin = float(valid_vals.min()) - 0.01 if len(valid_vals) else 0.0
+            vmax = float(valid_vals.max()) + 0.01 if len(valid_vals) else 1.0
+            center = None
+            cbar_label = "Mean AUROC"
+            title = "Model AUROC"
 
         # Create figure
         figsize_width = max(8, len(test_sets) * 2)
         figsize_height = max(6, len(legend_keys) * 0.8)
         fig, ax = plt.subplots(figsize=(figsize_width, figsize_height))
 
-        # Create heatmap
-        sns.heatmap(
-            model_diff_matrix,
+        heatmap_kwargs = dict(
             annot=True,
             fmt=".3f",
             cmap="RdYlGn",
             ax=ax,
             vmin=vmin,
             vmax=vmax,
-            center=center,
-            cbar_kws={"label": "AUROC: Mean(Model - ETC)"},
+            cbar_kws={"label": cbar_label},
             xticklabels=[self.get_pretty_set_name(t) for t in test_sets],
             yticklabels=legend_keys,
             linewidths=0.5,
-            linecolor='gray',
+            linecolor="gray",
         )
+        if center is not None:
+            heatmap_kwargs["center"] = center
 
-        ax.set_title(
-            "Model AUROC vs ETC",
-            fontweight="bold",
-            fontsize=14,
-        )
+        sns.heatmap(matrix, **heatmap_kwargs)
+
+        ax.set_title(title, fontweight="bold", fontsize=14)
         ax.set_xlabel("Test Dataset", fontweight="bold")
         ax.set_ylabel("Model", fontweight="bold")
 
@@ -1864,7 +1867,7 @@ class LiveCVPlotter:
             mosaic=mosaic, figsize=(25, 10), width_ratios=[1.3 / 2, 1.3 / 2, 1.0, 1.0]
         )
         self.plot_roc_curves(ax=ax[roc_key], roc_curves=roc_curves, hue_attr="test",
-                             mean_curves_only=(len(roc_curves) < 10))
+                             mean_curves_only=(len(roc_curves) > 10))
         plotting.make_plot_pretty(ax[roc_key])
         boxens = [*mosaic[0][2:], *mosaic[1][2:]]
         for box in boxens:

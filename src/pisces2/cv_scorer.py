@@ -603,6 +603,8 @@ class CrossValidationScorer(CSVLogger):
             self.plotter.make_roc_two_boxen_story(
                 df=self.results, roc_curves=self.roc_curves
             )
+            self.plotter.plot_roc_grid_heatmap(self.roc_curves,
+                                               etc_curves=None)
             if self.config.num_classes > 2:
                 self.plotter.create_stages_accuracy(df=self.results)
         return results
