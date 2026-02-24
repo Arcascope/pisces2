@@ -6,8 +6,7 @@
     "model_config": {
         "name": "random_forest",
         "num_classes": 2,
-        "num_trees": 300,
-        "window": 41,
+        "window": 39,
         "x_length": 2048,
         "y_length": 1024
     },
