@@ -504,6 +504,7 @@ def tuple_processing_with_caching(
     plots: bool = True,
     target_x_length: int = constants.MAX_INPUT_LEN,
     target_y_length: int | None = None,
+    normalization_mode: str = "original_norm",
 ) -> ModelIOBundle:
     use_caching = feature_cache_dir is not None
     if use_caching:
@@ -567,6 +568,7 @@ def tuple_processing_with_caching(
         normalize_below=4.0,
         target_X_length=target_x_length,
         target_y_length=target_y_length,
+        normalization_mode=normalization_mode,
     )
     return combined_ios
 
@@ -621,6 +623,7 @@ def prepare_io(
     # the Dict output (flattening it) inside tuple_processing_with_caching 
     # or add a FlattenDictStep to the end of the pipeline.
 
+    normalization_mode = processing_kwargs.get("normalization_mode", "original_norm")
     io_bundle = tuple_processing_with_caching(
         data_tuples=data_tuples,
         feature_cache_dir=feature_cache_dir,
@@ -628,6 +631,7 @@ def prepare_io(
         plots=plots,
         target_x_length=target_x_length,
         target_y_length=target_y_length,
+        normalization_mode=normalization_mode,
     )
 
     return io_bundle

@@ -91,7 +91,7 @@ class ModelIOBundle:
         Args:
             normalization_mode: One of:
                 - "znorm_axis0" (default): Per-dataset Z-norm using the normalization region (axis=0).
-                - "std_bug": Same as "znorm_axis0" but std is computed as np.mean (replicates a historical bug).
+                - "original_norm": Same as "znorm_axis0" but std is computed as np.mean (replicates a historical bug).
                 - "znorm_axis1": Per-sample (per-time-step) normalization; each time step is
                   normalized by its own mean and std over the feature dimension. Does not use
                   the normalization region.
@@ -151,7 +151,7 @@ class ModelIOBundle:
                     normalized_bundles.append(bundle)
 
         else:
-            # Per-dataset normalization using the normalization region (znorm_axis0 or std_bug)
+            # Per-dataset normalization using the normalization region (znorm_axis0 or original_norm)
             for name, set_bundles in data_by_data_set.items():
                 # unbatch each set bundle,
                 # (B_i, T_i, F_0, F_1, ....)
@@ -162,7 +162,7 @@ class ModelIOBundle:
 
                 normalization_region = unbatched_X[:, feature_index] < normalize_below
                 features_mean = np.mean(unbatched_X[normalization_region], axis=0)
-                if normalization_mode == "std_bug":
+                if normalization_mode == "original_norm":
                     features_std = np.mean(unbatched_X[normalization_region], axis=0)
                 else:  # znorm_axis0
                     features_std = np.std(unbatched_X[normalization_region], axis=0)
