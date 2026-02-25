@@ -27,7 +27,7 @@ def main():
     ROOT_DIR = Path(__file__).parent.parent
     # 1. Load the cached data
     data_path = (
-        ROOT_DIR / "feature_cache/frequency_sum/dreamt_subject_S003_features.npz"
+        ROOT_DIR / "feature_cache/frequency_sum/32.0Hz/dreamt_subject_S003_features.npz"
     )
     data = ModelIOBundle.from_npz(data_path)
     X = data.X

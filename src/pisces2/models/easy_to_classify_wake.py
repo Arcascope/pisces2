@@ -29,12 +29,14 @@ class EasyToClassifyWakeConfig(ModelConfig):
 
     num_classes: int = 2
     kernel_width: int = 31
-    half_sigma_per_kernel: int = 3
     mean_cutoff_scalar: float = 1.0
     x_length: int = constants.MAX_INPUT_LEN // 2
     y_length: int = constants.MAX_INPUT_LEN // 2
     returns_logits: bool = True
     trainable: bool = False
+
+    half_sigma_per_kernel: float = 3.0
+    norm_constant: float = 0.6
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -85,13 +87,13 @@ class GaussianSmoothingLayer(keras.layers.Layer):
     trainable parameters, and the Gaussian kernel is recomputed on each forward pass.
     """
 
-    def __init__(self, kernel_width: int = 31, half_sigma_per_kernel: float = 3.0, trainable: bool = False, **kwargs):
+    def __init__(self, kernel_width: int = 31, half_sigma_per_kernel: float = 3.0, norm_constant: float = 0.6, trainable: bool = False, **kwargs):
         super().__init__(**kwargs)
         self.kernel_width = kernel_width
         self.init_half_sigma_per_kernel = half_sigma_per_kernel
         self.is_trainable = trainable
-        self.half_sigma_param = None
-        self.norm_constant = None
+        self.half_sigma_param = half_sigma_per_kernel
+        self.norm_constant = norm_constant
         self._kernel = None
 
     @property
@@ -99,7 +101,7 @@ class GaussianSmoothingLayer(keras.layers.Layer):
         return 2.0 * self.init_half_sigma_per_kernel
 
     @staticmethod
-    def _compute_gaussian_kernel(kernel_width, half_sigma_per_kernel, norm_constant=1.0):
+    def _compute_gaussian_kernel(kernel_width, half_sigma_per_kernel, norm_constant):
         """Compute Gaussian kernel.
 
         Uses the established formula for sigma and x computation.
@@ -107,9 +109,20 @@ class GaussianSmoothingLayer(keras.layers.Layer):
         sigma = GaussianSmoothingLayer._get_sigma(kernel_width, half_sigma_per_kernel)
         x = GaussianSmoothingLayer._get_x(kernel_width, half_sigma_per_kernel)
         gaussian_kernel = tf.exp(-0.5 * (x / sigma) ** 2)
-        gaussian_kernel = gaussian_kernel / tf.reduce_sum(gaussian_kernel)  # Normalize
+        # gaussian_kernel = gaussian_kernel / tf.reduce_sum(gaussian_kernel)  # Normalize
         gaussian_kernel = gaussian_kernel * norm_constant  # Apply normalization constant
         return gaussian_kernel
+
+    def _current_gaussian_kernel(self):
+        """Returns the Gaussian kernel given current values of `self` parameters.
+
+        Uses the established formula for sigma and x computation.
+        """
+        return self._compute_gaussian_kernel(
+            kernel_width=self.kernel_width,
+            half_sigma_per_kernel=tf.constant(self.half_sigma_param, dtype=tf.float32),
+            norm_constant=tf.constant(self.norm_constant, dtype=tf.float32)
+        )
     
     @staticmethod
     def _get_sigma(kernel_width, half_sigma_per_kernel) -> float:
@@ -137,10 +150,7 @@ class GaussianSmoothingLayer(keras.layers.Layer):
             )
         else:
             # Fixed kernel - compute once
-            gaussian_kernel = self._compute_gaussian_kernel(
-                self.kernel_width,
-                tf.constant(self.init_half_sigma_per_kernel, dtype=tf.float32)
-            )
+            gaussian_kernel = self._current_gaussian_kernel()
             gaussian_kernel_np = gaussian_kernel.numpy()
 
             # Reshape to fit Conv1D weight shape (kernel_size, input_channels, output_channels)
@@ -343,6 +353,7 @@ class EasyToClassifyWakeClassifier(CVKerasWrapper):
         self.smoother = GaussianSmoothingLayer(
             kernel_width=self.kernel_width,
             half_sigma_per_kernel=self.config.half_sigma_per_kernel,
+            norm_constant=self.config.norm_constant,
             trainable=self._trainable,
             name="gaussian_smooth"
         )

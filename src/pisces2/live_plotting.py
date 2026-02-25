@@ -2885,6 +2885,7 @@ def main():
     # df_filt = df_concat[df_concat["test_dataset"] != "DREAMT"]
     plotter.create_accuracy_plots(df_filt, roc_filt)
     plotter.make_roc_two_boxen_story(df_filt, roc_filt)
+    plotter.create_f1_plots(df_filt)
     if args.triplot:
         plotter.create_tri_plot_histograms(df_filt)
     if "rem_accuracy" in df_filt.columns:
