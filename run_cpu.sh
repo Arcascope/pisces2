@@ -29,77 +29,31 @@ python run_config.py \
     -extn ETC-wake
 
 # 2. Random Forest
+CVC_H="config/cv/tr_h_test_hcdw_mc3.json"
+CVC_C="config/cv/tr_c_test_hcdw_mc3.json"
 python run_config.py \
     -pc config/processing/frequency_sum.json \
-    -mc config/models/random_forest.json \
-    -cvc config/cv/tr_h_test_hcdw_mc3.json \
+    -mc config/models/sk_random_forest.json \
+    -cvc $CVC_H \
     -tc config/training/default.json \
-    -extn RandomForest-FS-tr-healthy
+    -extn RandomForest-tr-healthy
 python run_config.py \
     -pc config/processing/frequency_sum.json \
-    -mc config/models/random_forest.json \
-    -cvc config/cv/tr_c_test_hcdw_mc3.json \
+    -mc config/models/sk_random_forest.json \
+    -cvc $CVC_C \
     -tc config/training/default.json \
-    -extn RandomForest-FS-tr-clinical
-python run_config.py \
-    -pc config/processing/frequency_sum_heart_rate.json \
-    -mc config/models/random_forest.json \
-    -cvc config/cv/tr_h_test_hcdw_mc3.json \
-    -tc config/training/default.json \
-    -extn RandomForest-FS-HR-tr-healthy
-python run_config.py \
-    -pc config/processing/frequency_sum_heart_rate.json \
-    -mc config/models/random_forest.json \
-    -cvc config/cv/tr_c_test_hcdw_mc3.json \
-    -tc config/training/default.json \
-    -extn RandomForest-FS-HR-tr-clinical
-python run_config.py \
-    -pc config/processing/frequency_sum.json \
-    -mc config/models/random_forest.json \
-    -cvc config/cv/tr_hcd_test_hcdw_mc3.json \
-    -tc config/training/default.json \
-    -extn RandomForest-FS-tr-hcd
-python run_config.py \
-    -pc config/processing/frequency_sum_heart_rate.json \
-    -mc config/models/random_forest.json \
-    -cvc config/cv/tr_hcd_test_hcdw_mc3.json \
-    -tc config/training/default.json \
-    -extn RandomForest-FS-HR-tr-hcd
+    -extn RandomForest-tr-clinical
 
 # 3. Logistic Regression
 python run_config.py \
     -pc config/processing/frequency_sum.json \
     -mc config/models/logreg.json \
-    -cvc config/cv/tr_h_test_hcdw_mc3.json \
+    -cvc $CVC_H \
     -tc config/training/default.json \
     -extn sk-LogReg-tr-healthy
 python run_config.py \
     -pc config/processing/frequency_sum.json \
     -mc config/models/logreg.json \
-    -cvc config/cv/tr_c_test_hcdw_mc3.json \
+    -cvc $CVC_C \
     -tc config/training/default.json \
     -extn sk-LogReg-tr-clinical
-python run_config.py \
-    -pc config/processing/frequency_sum_heart_rate.json \
-    -mc config/models/logreg.json \
-    -cvc config/cv/tr_h_test_hcdw_mc3.json \
-    -tc config/training/default.json \
-    -extn sk-LogReg-HR-tr-healthy
-python run_config.py \
-    -pc config/processing/frequency_sum_heart_rate.json \
-    -mc config/models/logreg.json \
-    -cvc config/cv/tr_c_test_hcdw_mc3.json \
-    -tc config/training/default.json \
-    -extn sk-LogReg-HR-tr-clinical
-python run_config.py \
-    -pc config/processing/frequency_sum.json \
-    -mc config/models/logreg.json \
-    -cvc config/cv/tr_hcd_test_hcdw_mc3.json \
-    -tc config/training/default.json \
-    -extn sk-LogReg-tr-hcd
-python run_config.py \
-    -pc config/processing/frequency_sum_heart_rate.json \
-    -mc config/models/logreg.json \
-    -cvc config/cv/tr_hcd_test_hcdw_mc3.json \
-    -tc config/training/default.json \
-    -extn sk-LogReg-HR-tr-hcd
