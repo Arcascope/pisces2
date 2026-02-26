@@ -35,9 +35,23 @@ echo "=== Step 1: Build and push container image ==="
 
 echo ""
 echo "=== Step 2: SAM deploy ==="
+
+# Pull parameter_overrides out of samconfig.toml so they aren't wiped out when
+# we pass --parameter-overrides on the CLI (SAM replaces, not merges).
+SAMCONFIG="${SCRIPT_DIR}/../samconfig.toml"
+TOML_PARAMS=""
+if [ -f "$SAMCONFIG" ]; then
+    TOML_PARAMS=$(awk '/parameter_overrides/,/\]/' "$SAMCONFIG" | grep -oP '"[^"]+"' | tr -d '"' | xargs)
+fi
+
+# ECRImageUri appended last so it wins over any stale value in the toml.
+PARAM_OVERRIDES="${TOML_PARAMS:+${TOML_PARAMS} }ECRImageUri=${ECR_URI}"
+
 sam deploy \
     --template-file template.yaml \
-    --parameter-overrides "ECRImageUri=${ECR_URI}" \
+    --capabilities CAPABILITY_NAMED_IAM \
+    --parameter-overrides $PARAM_OVERRIDES \
+    --image-repository "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPO}" \
     "$@"
 
 echo ""

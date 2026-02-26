@@ -14,10 +14,10 @@
 # Push to ECR and deploy as a Lambda container image function with handler:
 #   aws_handler.handler
 
-FROM --platform=linux/amd64 public.ecr.aws/lambda/python:3.12
+FROM public.ecr.aws/lambda/python:3.12
 
 # git is needed in case any pip deps are fetched from git URLs
-RUN dnf install -y git && dnf clean all
+RUN dnf install -y git gcc-c++ && dnf clean all
 
 WORKDIR ${LAMBDA_TASK_ROOT}
 
