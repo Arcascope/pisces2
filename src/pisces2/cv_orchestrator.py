@@ -51,6 +51,8 @@ class CVOrchestrator:
         diagnosis_csv: str | Path | None = None,
         processing_type: Optional[str] = None,
         processing_kwargs: dict = {},
+        shard_residue: Optional[int] = None,
+        shard_mod: Optional[int] = None,
     ):
         """Initialize the orchestrator.
 
@@ -69,6 +71,8 @@ class CVOrchestrator:
         self.ignore_ids = ignore_ids or {}
         self.processing_type = processing_type or constants.DEFAULT_FEATURES
         self.processing_kwargs = processing_kwargs
+        self.shard_residue = shard_residue
+        self.shard_mod = shard_mod
 
         # Set up directories
         self._setup_directories()
@@ -76,8 +80,9 @@ class CVOrchestrator:
         # Optionally set up live plotting
         self.plotter = None
         if make_plots:
+            self.shard_output_dir.mkdir(parents=True, exist_ok=True)
             self.plotter = LiveCVPlotter(
-                output_dir=self.output_dir,
+                output_dir=self.shard_output_dir,
                 diagnosis_csv=diagnosis_csv,
                 title_tag=title_tag,
             )
@@ -90,6 +95,17 @@ class CVOrchestrator:
         if self.cv_config.feature_cache_dir is None:
             return None
         return self.cv_config.feature_cache_dir / self.processing_type
+
+    @property
+    def shard_output_dir(self) -> Path:
+        """Per-shard output directory for scorer and plotter artifacts.
+
+        Returns output_dir unchanged when not sharding, or
+        output_dir/shards/<R>_of_<N>/ when both shard params are set.
+        """
+        if self.shard_mod is not None and self.shard_residue is not None:
+            return self.output_dir / "shards" / f"{self.shard_residue}_of_{self.shard_mod}"
+        return self.output_dir
 
     def _setup_directories(self):
         """Create output directories based on configuration."""
@@ -131,12 +147,13 @@ class CVOrchestrator:
             target_sleep_accuracy=self.cv_config.target_sleep_accuracy,
         )
 
-        csv_path = (
-            self.output_dir / f"cv_results_{self.model_config.num_classes}_stages.csv"
-        )
+        scorer_output_dir = self.shard_output_dir
+        scorer_output_dir.mkdir(parents=True, exist_ok=True)
+
+        csv_path = scorer_output_dir / f"cv_results_{self.model_config.num_classes}_stages.csv"
 
         self.scorer = CrossValidationScorer(
-            output_dir=self.plotter.output_dir,
+            output_dir=scorer_output_dir,
             config=scorer_config,
             custom_metrics=[],
             plotter=self.plotter,
@@ -309,6 +326,8 @@ class CVOrchestrator:
             checkpoint_path_factory=self._get_checkpoint_path,
             verbose=1,
             fit_seed=fit_seed,
+            shard_residue=self.shard_residue,
+            shard_mod=self.shard_mod,
         )
 
     def _run_lko(self, X, y, subject_ids, dataset_names):

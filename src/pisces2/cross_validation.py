@@ -91,6 +91,173 @@ def lr_adjust_and_early_stopping_callbacks(
     return callbacks
 
 
+def run_single_loo_fold(
+    i: int,
+    n_subjects: int,
+    X_data: np.ndarray,
+    y_data: np.ndarray,
+    X_val: np.ndarray | None,
+    y_val: np.ndarray | None,
+    subject_ids: np.ndarray,
+    dataset_names: np.ndarray,
+    scorer: CrossValidationScorer,
+    model_factory: Callable[[], CVModel],
+    training_sets: List[str] | None,
+    testing_sets: List[str] | None,
+    initial_lr: float,
+    weight_decay: float,
+    epochs: int,
+    batch_size: int,
+    callbacks_factory: Callable[[str], List[keras.callbacks.Callback]] | None,
+    checkpoint_path_factory: Callable[[str], Path] | None,
+    verbose: int,
+    allow_cache: bool,
+    fit_seed: int,
+    cached_models: dict,
+    training_times: list,
+    loop_iter_times: list,
+) -> list | None:
+    """Run a single LOO fold iteration.
+
+    Returns list of results if the fold was run, None if skipped.
+    Mutates cached_models, training_times, and loop_iter_times in place.
+    """
+    loop_start = time()
+    subject_id = subject_ids[i]
+    data_set_i = dataset_names[i]
+
+    id_str = f"{subject_id} ({data_set_i})"
+    if testing_sets is not None and data_set_i not in testing_sets:
+        print(f"Skipping {id_str} (not in testing_sets)")
+        return None
+    print(f"\nLeave-one-out iteration {i+1}/{n_subjects}: Testing {id_str}")
+    fold_0_padded = str(i).zfill(3)
+    unique_run_id = (
+        f"LOO_{data_set_i}_{subject_id}_fold_{fold_0_padded}_seed_{fit_seed}"
+    )
+    unique_key_suffix = unique_run_id
+    pretty_test_set = constants.SET_NAMES_PRETTY.get(data_set_i, data_set_i)
+
+    if scorer.has_split_records(
+        dataset_name=pretty_test_set,
+        subject_id=subject_id,
+        unique_suffix=unique_key_suffix,
+    ):
+        print(f"Records found for this split. Skipping!")
+        return None
+
+    # Create train/test split
+    test_idx = i
+    train_idx = [j for j in range(n_subjects) if j != i]
+
+    if training_sets is not None:
+        train_idx = [j for j in train_idx if dataset_names[j] in training_sets]
+        train_idx = [j for j in train_idx if subject_ids[j] != subject_id]
+
+    if len(train_idx) == 0:
+        print(f"Warning: No training data for {subject_id}, skipping")
+        return None
+
+    X_train = X_data.copy()[train_idx]
+    y_train = y_data.copy()[train_idx]
+    X_test = X_data.copy()[test_idx : test_idx + 1]
+    y_test = y_data.copy()[test_idx : test_idx + 1]
+
+    train_datasets = sorted(set([dataset_names[j] for j in train_idx]))
+    train_datasets_pretty = [
+        constants.SET_NAMES_PRETTY.get(s, s) for s in train_datasets
+    ]
+    train_dataset_name = "+".join(train_datasets_pretty)
+
+    test_dataset_not_in_training = training_sets and data_set_i not in np.unique(
+        training_sets
+    )
+    cache_key = (train_dataset_name, fit_seed)
+
+    model: CVModel
+    if (
+        allow_cache
+        and test_dataset_not_in_training
+        and (cache_key in cached_models)
+    ):
+        print(f"Using cached model for training dataset {data_set_i} (seed {fit_seed})")
+        model = cached_models[cache_key]
+    else:
+        print(f"Training on {len(train_idx)} subjects...")
+        model = model_factory()
+        callbacks = (
+            callbacks_factory(unique_run_id)
+            if callbacks_factory is not None
+            else []
+        )
+        checkpoint_path = (
+            checkpoint_path_factory(unique_run_id)
+            if checkpoint_path_factory is not None
+            else None
+        )
+        pisces_path = None
+        if checkpoint_path is not None:
+            pisces_path = checkpoint_path.with_suffix(".pisces")
+
+        if pisces_path is not None and pisces_path.exists():
+            print(f"Loading trained model at {pisces_path}!")
+            model.loadz(pisces_path)
+        else:
+            train_start = time()
+            history = model.train_with_callbacks(
+                train_x=X_train,
+                train_y=y_train,
+                val_x=X_val,
+                val_y=y_val,
+                initial_lr=initial_lr,
+                weight_decay=weight_decay,
+                epochs=epochs,
+                batch_size=batch_size,
+                callbacks=callbacks,
+                checkpoint_path=checkpoint_path,
+                train_verbose=verbose,
+                fit_seed=fit_seed,
+            )
+            if hasattr(scorer, "plotter") and scorer.plotter is not None and history is not None:
+                try:
+                    scorer.plotter.plot_training_history(history, save_name=unique_run_id)
+                except Exception as e:
+                    print(f"Warning: Failed to plot training history: {e}")
+            if pisces_path is not None:
+                model.savez(pisces_path)
+            train_end = time()
+
+            training_times.append(train_end - train_start)
+            print_timing_report(training_times, "TRAINING")
+
+        if allow_cache and test_dataset_not_in_training:
+            print(
+                "Caching trained model for later test subjects from disjoint data set."
+            )
+            cached_models[cache_key] = model
+
+    results = scorer.evaluate(
+        model=model,
+        val_x=X_val,
+        val_y=y_val,
+        test_x=X_test,
+        test_y=y_test,
+        test_set_names=[pretty_test_set],
+        test_ids=[subject_id],
+        train_dataset_name=train_dataset_name,
+        unique_key_suffix=unique_key_suffix,
+        verbose=True,
+    )
+
+    print(f"Wake accuracy: {results[0]['wake_accuracy_val_threshold']:.3f}")
+    print(f"Sleep accuracy: {results[0]['sleep_accuracy_val_threshold']:.3f}")
+    loop_end = time()
+    loop_iter_times.append(loop_end - loop_start)
+    print_timing_report(loop_iter_times, "LOOP")
+
+    return results
+
+
 def leave_one_out_with_scorer(
     model_factory: Callable[[], CVModel],
     X_data: np.ndarray,
@@ -110,6 +277,8 @@ def leave_one_out_with_scorer(
     verbose: int = 0,
     allow_cache: bool = True,
     fit_seed: int | None = None,
+    shard_residue: int | None = None,
+    shard_mod: int | None = None,
 ) -> CrossValidationScorer:
     """Leave-one-out cross-validation with CrossValidationScorer integration.
 
@@ -169,149 +338,37 @@ def leave_one_out_with_scorer(
     training_times = []
     loop_iter_times = []
     for i in range(n_subjects):
-        loop_start = time()
-        subject_id = subject_ids[i]
-        data_set_i = dataset_names[i]
-
-        # Check if this subject should be tested
-        id_str = f"{subject_id} ({data_set_i})"
-        if testing_sets is not None and data_set_i not in testing_sets:
-            print(f"Skipping {id_str} (not in testing_sets)")
-            continue
-        print(f"\nLeave-one-out iteration {i+1}/{n_subjects}: Testing {id_str}")
-        fold_0_padded = str(i).zfill(3)
-        unique_run_id = (
-            f"LOO_{data_set_i}_{subject_id}_fold_{fold_0_padded}_seed_{fit_seed}"
+        if shard_mod is not None and shard_residue is not None:
+            if i % shard_mod != shard_residue:
+                continue
+        fold_results = run_single_loo_fold(
+            i=i,
+            n_subjects=n_subjects,
+            X_data=X_data,
+            y_data=y_data,
+            X_val=X_val,
+            y_val=y_val,
+            subject_ids=subject_ids,
+            dataset_names=dataset_names,
+            scorer=scorer,
+            model_factory=model_factory,
+            training_sets=training_sets,
+            testing_sets=testing_sets,
+            initial_lr=initial_lr,
+            weight_decay=weight_decay,
+            epochs=epochs,
+            batch_size=batch_size,
+            callbacks_factory=callbacks_factory,
+            checkpoint_path_factory=checkpoint_path_factory,
+            verbose=verbose,
+            allow_cache=allow_cache,
+            fit_seed=fit_seed,
+            cached_models=cached_models,
+            training_times=training_times,
+            loop_iter_times=loop_iter_times,
         )
-        unique_key_suffix = unique_run_id
-        pretty_test_set = constants.SET_NAMES_PRETTY.get(data_set_i, data_set_i)
-
-        if scorer.has_split_records(
-            dataset_name=pretty_test_set,
-            subject_id=subject_id,
-            unique_suffix=unique_key_suffix,
-        ):
-            print(f"Records found for this split. Skipping!")
-            continue
-
-        # Create train/test split
-        test_idx = i
-        train_idx = [j for j in range(n_subjects) if j != i]
-
-        # Filter training set if specified
-        if training_sets is not None:
-            train_idx = [j for j in train_idx if dataset_names[j] in training_sets]
-            # MARK: (LOOX)
-            # Also ensure we don't train on the test subject even
-            # if their dataset is in training_sets
-            train_idx = [j for j in train_idx if subject_ids[j] != subject_id]
-
-        if len(train_idx) == 0:
-            print(f"Warning: No training data for {subject_id}, skipping")
-            continue
-
-        X_train = X_data.copy()[train_idx]
-        y_train = y_data.copy()[train_idx]
-        X_test = X_data.copy()[test_idx : test_idx + 1]  # Keep batch dimension
-        y_test = y_data.copy()[test_idx : test_idx + 1]
-
-        # Determine training dataset name(s)
-        train_datasets = sorted(set([dataset_names[j] for j in train_idx]))
-        train_datasets_pretty = [
-            constants.SET_NAMES_PRETTY.get(s, s) for s in train_datasets
-        ]
-        train_dataset_name = "+".join(train_datasets_pretty)
-
-        test_dataset_not_in_training = training_sets and data_set_i not in np.unique(
-            training_sets
-        )
-        cache_key = (train_dataset_name, fit_seed)
-
-        # Use cached model if available, otherwise train once for this dataset
-        model: CVModel
-        if (
-            allow_cache
-            and test_dataset_not_in_training
-            and (cache_key in cached_models)
-        ):
-            print(f"Using cached model for training dataset {data_set_i} (seed {fit_seed})")
-            model = cached_models[cache_key]
-        else:
-            # Create and train model
-            print(f"Training on {len(train_idx)} subjects...")
-            model = model_factory()
-            callbacks = (
-                callbacks_factory(unique_run_id)
-                if callbacks_factory is not None
-                else []
-            )
-            checkpoint_path = (
-                checkpoint_path_factory(unique_run_id)
-                if checkpoint_path_factory is not None
-                else None
-            )
-            pisces_path = None
-            if checkpoint_path is not None:
-                pisces_path = checkpoint_path.with_suffix(".pisces")
-
-            if pisces_path is not None and pisces_path.exists():
-                print(f"Loading trained model at {pisces_path}!")
-                model.loadz(pisces_path)
-            else:
-                train_start = time()
-                history = model.train_with_callbacks(
-                    train_x=X_train,
-                    train_y=y_train,
-                    val_x=X_val,
-                    val_y=y_val,
-                    initial_lr=initial_lr,
-                    weight_decay=weight_decay,
-                    epochs=epochs,
-                    batch_size=batch_size,
-                    callbacks=callbacks,
-                    checkpoint_path=checkpoint_path,
-                    train_verbose=verbose,
-                    fit_seed=fit_seed,
-                )
-                if hasattr(scorer, "plotter") and scorer.plotter is not None and history is not None:
-                    try:
-                        scorer.plotter.plot_training_history(history, save_name=unique_run_id)
-                    except Exception as e:
-                        print(f"Warning: Failed to plot training history: {e}")
-                if pisces_path is not None:
-                    model.savez(pisces_path)
-                train_end = time()
-
-                training_times.append(train_end - train_start)
-                print_timing_report(training_times, "TRAINING")
-
-            if allow_cache and test_dataset_not_in_training:
-                print(
-                    "Caching trained model for later test subjects from disjoing data set."
-                )
-                cached_models[cache_key] = model
-
-        # Evaluate and log using scorer
-        results = scorer.evaluate(
-            model=model,
-            val_x=X_val,
-            val_y=y_val,
-            test_x=X_test,
-            test_y=y_test,
-            test_set_names=[pretty_test_set],
-            test_ids=[subject_id],
-            train_dataset_name=train_dataset_name,
-            unique_key_suffix=unique_key_suffix,
-            verbose=True,
-        )
-
-        all_results.extend(results)
-
-        print(f"Wake accuracy: {results[0]['wake_accuracy_val_threshold']:.3f}")
-        print(f"Sleep accuracy: {results[0]['sleep_accuracy_val_threshold']:.3f}")
-        loop_end = time()
-        loop_iter_times.append(loop_end - loop_start)
-        print_timing_report(loop_iter_times, "LOOP")
+        if fold_results is not None:
+            all_results.extend(fold_results)
 
     print(f"\nCompleted {len(all_results)} leave-one-out iterations")
     return scorer

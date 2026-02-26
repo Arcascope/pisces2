@@ -167,6 +167,7 @@ class RandomForest(CVModel):
             max_features=self.config.num_candidate_attributes_ratio,
             random_state=fit_seed,
             n_jobs=self.config.n_jobs,
+            class_weight='balanced'
         )
 
     def _make_learner(self, fit_seed: int | None = None) -> ydf.RandomForestLearner:

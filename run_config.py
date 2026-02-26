@@ -165,6 +165,11 @@ def run_from_json(json_dict: dict):
         processing_type = json_dict["processing_config"]["type"]
         processing_kwargs = json_dict["processing_config"].get("kwargs", {})
 
+    shard_residue = json_dict.get("shard_residue")
+    shard_mod = json_dict.get("shard_mod")
+    if shard_mod is not None and shard_residue is not None:
+        print(f"Shard mode: processing residue {shard_residue} of {shard_mod}")
+
     if cv_config.run_extn is None:
         cv_config.run_extn = f"CV_{num_classes}_classes_{run_time_str}"
     cv_config.results_base_dir = RESULTS_BASE_DIR
@@ -207,6 +212,8 @@ def run_from_json(json_dict: dict):
         diagnosis_csv=json_dict.get("diagnosis_csv"),
         processing_type=processing_type,
         processing_kwargs=processing_kwargs,
+        shard_residue=shard_residue,
+        shard_mod=shard_mod,
     )
 
     print(f"Output directory: {orchestrator.output_dir}")
@@ -248,6 +255,55 @@ def run_from_json(json_dict: dict):
         print()
 
     return results_df
+
+
+def spawn_shard_workers(shard_mod: int) -> list[int]:
+    """Spawn shard_mod worker subprocesses, each handling one residue class.
+
+    Reconstructs sys.argv without any existing shard args, then launches
+    N copies with --shard-residue=R --shard-mod=N added explicitly.
+
+    Returns list of return codes (one per worker).
+    """
+    import subprocess
+    import sys
+
+    # Strip any pre-existing shard args from argv so we can append fresh ones
+    base_argv = []
+    skip_next = False
+    for arg in sys.argv[1:]:
+        if skip_next:
+            skip_next = False
+            continue
+        if arg in ("--shard-mod", "--shard-residue", "-mod", "-res"):
+            skip_next = True
+            continue
+        if any(
+            arg.startswith(p)
+            for p in ("--shard-mod=", "--shard-residue=", "-mod=", "-res=")
+        ):
+            continue
+        base_argv.append(arg)
+
+    processes = []
+    for r in range(shard_mod):
+        cmd = (
+            [sys.executable, sys.argv[0]]
+            + base_argv
+            + [f"--shard-residue={r}", f"--shard-mod={shard_mod}"]
+        )
+        print(f"Spawning shard worker {r}/{shard_mod}: {' '.join(cmd)}")
+        processes.append(subprocess.Popen(cmd))
+
+    print(f"Waiting for {shard_mod} shard worker(s) to complete...")
+    for p in processes:
+        p.wait()
+
+    return_codes = [p.returncode for p in processes]
+    for r, rc in enumerate(return_codes):
+        status = "OK" if rc == 0 else f"FAILED (code {rc})"
+        print(f"  Shard {r}/{shard_mod}: {status}")
+    return return_codes
 
 
 def timed_run_wrapper(run_fn: Callable, *args, **kwargs):
@@ -707,6 +763,22 @@ Examples:
         help="Path to training config JSON file"
     )
 
+    # Shard / fan-out options
+    parser.add_argument(
+        "--shard-mod", "-mod",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Total number of shards. With -res: process only iterations where i %% N == R. Without -res: spawn N worker subprocesses.",
+    )
+    parser.add_argument(
+        "--shard-residue", "-res",
+        type=int,
+        default=None,
+        metavar="R",
+        help="Shard index for this worker (0 to N-1). Must be used with --shard-mod.",
+    )
+
     # Additional options
     parser.add_argument(
         "--enable-plotting", "-ep",
@@ -814,6 +886,17 @@ Examples:
 
     if args.title_tag:
         json_dict["title_tag"] = args.title_tag
+
+    # Fan-out: --shard-mod N alone spawns N worker subprocesses
+    if args.shard_mod is not None and args.shard_residue is None:
+        return_codes = spawn_shard_workers(args.shard_mod)
+        exit(0 if all(rc == 0 for rc in return_codes) else 1)
+
+    # Worker mode: inject shard params so run_from_json routes them through
+    if args.shard_mod is not None:
+        json_dict["shard_mod"] = args.shard_mod
+    if args.shard_residue is not None:
+        json_dict["shard_residue"] = args.shard_residue
 
     # Check if HPO mode
     if args.hpo or "hpo_config" in json_dict:

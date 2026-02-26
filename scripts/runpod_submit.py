@@ -44,16 +44,20 @@ def load_env():
                     os.environ[key] = value
 
     api_key = os.environ.get("RUNPOD_API_KEY")
-    endpoint_id = os.environ.get("RUNPOD_ENDPOINT_ID")
+    gpu_endpoint_id = os.environ.get("GPU_RUNPOD_ENDPOINT_ID")
+    cpu_endpoint_id = os.environ.get("CPU_RUNPOD_ENDPOINT_ID")
 
     if not api_key:
         print(f"Error: RUNPOD_API_KEY not set (env var or {str(env_file.absolute)} file)")
         sys.exit(1)
-    if not endpoint_id:
-        print(f"Error: RUNPOD_ENDPOINT_ID not set (env var or {str(env_file.absolute)} file)")
+    if not gpu_endpoint_id:
+        print(f"Error: GPU_RUNPOD_ENDPOINT_ID not set (env var or {str(env_file.absolute)} file)")
+        sys.exit(1)
+    if not cpu_endpoint_id:
+        print(f"Error: CPU_RUNPOD_ENDPOINT_ID not set (env var or {str(env_file.absolute)} file)")
         sys.exit(1)
 
-    return api_key, endpoint_id
+    return api_key, gpu_endpoint_id, cpu_endpoint_id
 
 
 def submit_job(api_key: str, endpoint_id: str, config: dict) -> str:
@@ -160,6 +164,7 @@ def main():
                         help="Path to training config JSON file")
     parser.add_argument("--run-extn", "-extn", type=str,
                         help="Override cv_config run_extn (output directory name)")
+    parser.add_argument("--cpu", type="store_true", help="Use a CPU-based worker.")
 
     args = parser.parse_args()
 
@@ -170,7 +175,9 @@ def main():
         print("\nError: Must specify --json, --status, or separate config files (-mc, -cvc, -tc [-pc])")
         sys.exit(1)
 
-    api_key, endpoint_id = load_env()
+    api_key, gpu_endpoint_id, cpu_endpoint_id = load_env()
+
+    endpoint_id = cpu_endpoint_id if args.cpu else gpu_endpoint_id
 
     if args.status:
         data = check_status(api_key, endpoint_id, args.status)

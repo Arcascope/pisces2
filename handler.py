@@ -68,7 +68,8 @@ def handler(job):
         s3_bucket = os.environ.get("S3_BUCKET")
         s3_path = None
         if s3_bucket and results_dir.exists():
-            s3_path = f"s3://{s3_bucket}/pisces2-results/{run_extn}/"
+            from datetime import datetime
+            s3_path = f"s3://{s3_bucket}/pisces2-results/{run_extn}-{datetime.now().isoformat(sep="__")}/"
             print(f"Uploading results to {s3_path}")
             upload_to_s3(str(results_dir), s3_path)
             print("Upload complete.")
