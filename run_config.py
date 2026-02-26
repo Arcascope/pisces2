@@ -39,6 +39,11 @@ from pisces2.model_io import ModelIOBundle
 from pisces2.data_sets import DataSetObject
 from pisces2 import templates
 from pisces2.models.hpo import HPOConfig, HPOOrchestrator
+from pisces2.models.sklearn_rf_hpo import (
+    SklearnRFHPOConfig,
+    merge_hpo_shard_results,
+    run_sklearn_rf_hpo,
+)
 import pisces2.processing as proc
 
 
@@ -479,6 +484,166 @@ def run_hpo_from_json(json_dict: dict):
 
 
 # =============================================================================
+# Sklearn RF HPO
+# =============================================================================
+
+
+def run_sklearn_rf_hpo_from_json(
+    json_dict: dict,
+    hpo_config_dict: dict,
+    shard_residue: int | None = None,
+    shard_mod: int | None = None,
+):
+    """Run sklearn grid/random-search HPO for a Random Forest model.
+
+    Args:
+        json_dict: Standard run config dict (must contain model_config,
+            cv_config, training_config, and optionally processing_config).
+        hpo_config_dict: Sklearn HPO config dict (param_grid, search_type, …).
+        shard_residue: This worker's shard index (0 … shard_mod-1).
+        shard_mod: Total number of shards.
+
+    Returns:
+        dict with best_params, best_score, cv_results.
+    """
+    from pisces2.configuration import get_config_by_name
+    from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
+    from pisces2.models.random_forests import RandomForestConfig
+
+    # ------------------------------------------------------------------ #
+    # Parse configs
+    # ------------------------------------------------------------------ #
+    run_time = json_dict.get("run_time", int(time.time()))
+    run_time_str = str(run_time)
+
+    model_cfg_json = json_dict["model_config"].copy()
+    model_name = model_cfg_json.pop("name")
+    config_class = get_config_by_name(model_name)
+    if not issubclass(config_class, RandomForestConfig):
+        raise ValueError(
+            f"Sklearn HPO is only supported for RandomForest models, got {model_name}"
+        )
+
+    model_config: RandomForestConfig = config_class(**model_cfg_json)
+    cv_config = CrossValidationConfig(**json_dict["cv_config"])
+    num_classes = model_config.num_classes
+
+    processing_type = None
+    processing_kwargs = {}
+    if "processing_config" in json_dict:
+        processing_type = json_dict["processing_config"]["type"]
+        processing_kwargs = json_dict["processing_config"].get("kwargs", {})
+
+    if cv_config.run_extn is None:
+        cv_config.run_extn = f"RF_HPO_{num_classes}_classes_{run_time_str}"
+    cv_config.results_base_dir = RESULTS_BASE_DIR
+    cv_config.feature_cache_dir = FEATURE_CACHE_DIR
+
+    hpo_config = SklearnRFHPOConfig.from_dict(hpo_config_dict)
+
+    # Auto-pick scoring from num_classes if not explicitly set in hpo_config
+    if "scoring" not in hpo_config_dict:
+        hpo_config.scoring = "roc_auc" if num_classes == 2 else "roc_auc_ovr"
+
+    output_dir = RESULTS_BASE_DIR / cv_config.run_extn
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    print("=" * 80)
+    print(f"SKLEARN RF HPO — Run ID: {run_time_str}")
+    print("=" * 80)
+    print(f"Model        : {model_name}")
+    print(f"Num classes  : {num_classes}")
+    print(f"Search type  : {hpo_config.search_type}")
+    print(f"Scoring      : {hpo_config.scoring}")
+    print(f"CV folds     : {hpo_config.cv_folds}")
+    print(f"Param grid   : {hpo_config.param_grid}")
+    print(f"Output dir   : {output_dir}")
+    if shard_mod is not None and shard_residue is not None:
+        print(f"Shard        : {shard_residue} / {shard_mod}")
+    print()
+
+    # ------------------------------------------------------------------ #
+    # Load datasets
+    # ------------------------------------------------------------------ #
+    all_dataset_names = list(
+        set(cv_config.training_sets + cv_config.validation_sets + cv_config.testing_sets)
+    )
+    datasets = load_datasets(all_dataset_names)
+    if not datasets:
+        raise ValueError("No datasets loaded!")
+
+    # ------------------------------------------------------------------ #
+    # Prepare IO bundle
+    # ------------------------------------------------------------------ #
+    loaded_sets = proc.load_data(datasets, cache_dir=None)
+    io_bundle = proc.prepare_io(
+        processing_type=processing_type,
+        processing_kwargs=processing_kwargs,
+        data_tuples=loaded_sets,
+        feature_cache_dir=FEATURE_CACHE_DIR,
+        target_x_length=model_config.x_length,
+        target_y_length=model_config.y_length,
+    )
+
+    # Map labels
+    psg_mapping = {2: PSG_MAPPING_WS, 3: PSG_MAPPING_WNR, 4: PSG_MAPPING_WLDR}.get(
+        num_classes, {}
+    )
+    if psg_mapping:
+        psg_map = np.vectorize(lambda x: psg_mapping.get(x, x))
+        io_bundle.y = psg_map(io_bundle.y)
+
+    # ------------------------------------------------------------------ #
+    # Filter to training subjects only (exclude val-only sets)
+    # ------------------------------------------------------------------ #
+    train_test_sets = set(cv_config.training_sets + cv_config.testing_sets)
+    n_subjects = len(io_bundle.subject_ids)
+
+    # Dataset membership mask
+    use_mask = np.zeros(n_subjects, dtype=bool)
+    for ds_name in train_test_sets:
+        use_mask |= io_bundle.datasets == ds_name
+
+    # Ignore-list mask
+    ignore_mask = np.ones(n_subjects, dtype=bool)
+    for idx in range(n_subjects):
+        ds = io_bundle.datasets[idx]
+        sid = io_bundle.subject_ids[idx]
+        if ds in dataset_ignore_ids and sid in dataset_ignore_ids[ds]:
+            ignore_mask[idx] = False
+
+    combined_mask = use_mask & ignore_mask
+    from pisces2.model_io import ModelIOBundle
+
+    train_bundle = ModelIOBundle(
+        X=io_bundle.X[combined_mask],
+        y=io_bundle.y[combined_mask],
+        time=io_bundle.time,
+        datasets=io_bundle.datasets[combined_mask],
+        subject_ids=io_bundle.subject_ids[combined_mask],
+    )
+    print(f"Training subjects: {len(train_bundle.subject_ids)}")
+
+    # ------------------------------------------------------------------ #
+    # Save HPO config alongside results
+    # ------------------------------------------------------------------ #
+    with open(output_dir / "hpo_config.json", "w") as f:
+        json.dump(hpo_config.to_dict(), f, indent=2)
+
+    # ------------------------------------------------------------------ #
+    # Run HPO
+    # ------------------------------------------------------------------ #
+    return run_sklearn_rf_hpo(
+        io_bundle=train_bundle,
+        base_config=model_config,
+        hpo_config=hpo_config,
+        output_dir=output_dir,
+        shard_residue=shard_residue,
+        shard_mod=shard_mod,
+    )
+
+
+# =============================================================================
 # Template Management Functions
 # =============================================================================
 
@@ -779,6 +944,17 @@ Examples:
         help="Shard index for this worker (0 to N-1). Must be used with --shard-mod.",
     )
 
+    # Sklearn HPO config
+    parser.add_argument(
+        "--hpo-config", "-hpoc",
+        type=str,
+        metavar="JSON_FILE",
+        help=(
+            "Path to sklearn HPO config JSON (param_grid, search_type, cv_folds, scoring, …). "
+            "When provided, runs sklearn GridSearchCV / RandomizedSearchCV instead of a standard CV run."
+        ),
+    )
+
     # Additional options
     parser.add_argument(
         "--enable-plotting", "-ep",
@@ -887,6 +1063,51 @@ Examples:
     if args.title_tag:
         json_dict["title_tag"] = args.title_tag
 
+    # ------------------------------------------------------------------ #
+    # Sklearn RF HPO mode (--hpoc)
+    # ------------------------------------------------------------------ #
+    if args.hpo_config:
+        hpo_config_path = Path(args.hpo_config)
+        if not hpo_config_path.exists():
+            raise FileNotFoundError(f"HPO config file not found: {hpo_config_path}")
+        print(f"Loading HPO config from: {hpo_config_path}")
+        with open(hpo_config_path) as _f:
+            hpo_config_dict = json.load(_f)
+
+        # Fan-out: spawn shard workers (they will each pick up --hpoc too)
+        if args.shard_mod is not None and args.shard_residue is None:
+            return_codes = spawn_shard_workers(args.shard_mod)
+            # After all workers finish, merge their shard CSVs
+            _hpo_run_extn = json_dict.get("cv_config", {}).get("run_extn")
+            if args.run_extn:
+                _hpo_run_extn = args.run_extn
+            if _hpo_run_extn:
+                _merge_dir = RESULTS_BASE_DIR / _hpo_run_extn
+            else:
+                import time as _time
+                _merge_dir = RESULTS_BASE_DIR / f"RF_HPO_{int(_time.time())}"
+            print(f"\nMerging shard results in: {_merge_dir}")
+            merge_hpo_shard_results(_merge_dir, args.shard_mod)
+            exit(0 if all(rc == 0 for rc in return_codes) else 1)
+
+        # Worker / single-process execution
+        print("\n" + "=" * 80)
+        print("SKLEARN RF HPO MODE")
+        print("=" * 80 + "\n")
+        results = timed_run_wrapper(
+            run_sklearn_rf_hpo_from_json,
+            json_dict,
+            hpo_config_dict,
+            shard_residue=args.shard_residue,
+            shard_mod=args.shard_mod,
+        )
+        print("\n✓ Done!")
+        exit(0)
+
+    # ------------------------------------------------------------------ #
+    # Standard CV / Optuna HPO mode
+    # ------------------------------------------------------------------ #
+
     # Fan-out: --shard-mod N alone spawns N worker subprocesses
     if args.shard_mod is not None and args.shard_residue is None:
         return_codes = spawn_shard_workers(args.shard_mod)
@@ -901,7 +1122,7 @@ Examples:
     # Check if HPO mode
     if args.hpo or "hpo_config" in json_dict:
         print("\n" + "=" * 80)
-        print("⚡ HPO MODE ENABLED")
+        print("HPO MODE ENABLED")
         print("=" * 80 + "\n")
         results = timed_run_wrapper(run_hpo_from_json, json_dict)
     else:

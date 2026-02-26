@@ -1,0 +1,169 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+
+Description: >
+  pisces2 — LOO cross-validation on AWS Lambda (container image).
+  Supports normal, fan-out, and worker-shard execution modes.
+
+# ---------------------------------------------------------------------------
+# Parameters
+# ---------------------------------------------------------------------------
+Parameters:
+  ECRImageUri:
+    Type: String
+    Description: >
+      Full ECR image URI pushed by aws-scripts/ecr-push.sh, e.g.
+      123456789012.dkr.ecr.us-east-1.amazonaws.com/pisces2-lambda:latest
+
+  FunctionName:
+    Type: String
+    Default: pisces2-lambda
+    Description: >
+      Lambda function name.  Must match the stack name used in deploy.sh so
+      that the self-invocation IAM policy resolves correctly before the
+      function is created (breaking the circular reference).
+
+  S3Bucket:
+    Type: String
+    Description: S3 bucket for uploading results (s3://<bucket>/pisces2-results/…)
+
+  DataS3Bucket:
+    Type: String
+    Default: ''
+    Description: >
+      S3 bucket for downloading training data before running.
+      Leave empty to skip data download (data must already be in the image
+      or uploaded to /tmp via another mechanism).
+
+  DataS3Prefix:
+    Type: String
+    Default: data
+    Description: S3 key prefix for training data within DataS3Bucket.
+
+  MemorySize:
+    Type: Number
+    Default: 10240
+    MinValue: 512
+    MaxValue: 10240
+    Description: Lambda memory in MB.  TF benefits from the full 10 GB.
+
+  EphemeralStorageSize:
+    Type: Number
+    Default: 10240
+    MinValue: 512
+    MaxValue: 10240
+    Description: >
+      /tmp storage in MB.  Raise if your dataset + results exceed 512 MB
+      (Lambda default).  Max is 10 GB.
+
+# ---------------------------------------------------------------------------
+# Conditions
+# ---------------------------------------------------------------------------
+Conditions:
+  HasDataBucket: !Not [!Equals [!Ref DataS3Bucket, '']]
+
+# ---------------------------------------------------------------------------
+# Resources
+# ---------------------------------------------------------------------------
+Resources:
+
+  # -- IAM role ---------------------------------------------------------------
+  # Defined separately from the function so that the self-invocation policy
+  # can reference FunctionName (a parameter) rather than the function's Arn
+  # (which would create a circular dependency).
+  Pisces2Role:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${FunctionName}-role"
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        # CloudWatch Logs
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: Pisces2LambdaPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # Results bucket — write
+              - Sid: ResultsWrite
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:PutObjectAcl
+                  - s3:ListBucket
+                Resource:
+                  - !Sub "arn:aws:s3:::${S3Bucket}"
+                  - !Sub "arn:aws:s3:::${S3Bucket}/*"
+
+              # Data bucket — read (conditional)
+              - !If
+                - HasDataBucket
+                - Sid: DataRead
+                  Effect: Allow
+                  Action:
+                    - s3:GetObject
+                    - s3:ListBucket
+                  Resource:
+                    - !Sub "arn:aws:s3:::${DataS3Bucket}"
+                    - !Sub "arn:aws:s3:::${DataS3Bucket}/*"
+                - !Ref AWS::NoValue
+
+              # Self-invocation for fan-out mode
+              - Sid: SelfInvoke
+                Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource:
+                  !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${FunctionName}"
+
+  # -- Lambda function --------------------------------------------------------
+  Pisces2Function:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Ref FunctionName
+      PackageType: Image
+      ImageUri: !Ref ECRImageUri
+      Role: !GetAtt Pisces2Role.Arn
+      MemorySize: !Ref MemorySize
+      Timeout: 900  # 15 minutes (Lambda maximum)
+      EphemeralStorage:
+        Size: !Ref EphemeralStorageSize
+      Environment:
+        Variables:
+          S3_BUCKET: !Ref S3Bucket
+          DATA_S3_BUCKET: !Ref DataS3Bucket
+          DATA_S3_PREFIX: !Ref DataS3Prefix
+          # LAMBDA_FUNCTION_NAME is intentionally not set here so that
+          # aws_handler.py defaults to context.function_name, which equals
+          # FunctionName above.  Override via env var if cross-account.
+          #
+          # RESULTS_AWS_ACCESS_KEY_ID / RESULTS_AWS_SECRET_ACCESS_KEY:
+          # Set these in the Lambda console or via aws lambda update-function-configuration
+          # if your results bucket is in a different AWS account.
+    Metadata:
+      # These metadata keys are only used by `sam build` (not needed when
+      # pushing the image yourself with ecr-push.sh and passing ECRImageUri).
+      DockerTag: latest
+      DockerContext: .
+      Dockerfile: Dockerfile.lambda
+
+# ---------------------------------------------------------------------------
+# Outputs
+# ---------------------------------------------------------------------------
+Outputs:
+  FunctionArn:
+    Description: Lambda function ARN
+    Value: !GetAtt Pisces2Function.Arn
+
+  FunctionName:
+    Description: Lambda function name
+    Value: !Ref Pisces2Function
+
+  RoleArn:
+    Description: IAM execution role ARN
+    Value: !GetAtt Pisces2Role.Arn
