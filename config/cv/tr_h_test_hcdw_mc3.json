@@ -4,8 +4,6 @@
     "walch_et_al"
   ],
   "testing_sets": [
-    "walch_et_al",
-    "hf_cleaned",
     "dreamt",
     "weaver"
   ],
