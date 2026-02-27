@@ -1,7 +1,7 @@
 {
     "name": "logreg",
     "num_classes": 2,
-    "window": 51,
+    "window": 71,
     "x_length": 1500,
     "y_length": 1500
 }

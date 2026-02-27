@@ -1,11 +1,10 @@
 {
   "run_extn": null,
   "training_sets": [
-    "walch_et_al"
+    "hf_cleaned"
   ],
   "testing_sets": [
     "walch_et_al",
-    "hf_cleaned",
     "dreamt",
     "weaver"
   ],
@@ -14,5 +13,5 @@
   ],
   "cv_type": "LOO",
   "leave_k_out": null,
-  "mc_iterations": 1
+  "mc_iterations": 3
 }

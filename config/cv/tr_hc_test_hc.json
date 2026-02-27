@@ -1,16 +1,17 @@
 {
   "run_extn": null,
   "training_sets": [
+    "walch_et_al",
     "hf_cleaned"
   ],
   "testing_sets": [
-    "dreamt",
-    "weaver"
+    "walch_et_al",
+    "hf_cleaned"
   ],
   "validation_sets": [
     "hf_healthy"
   ],
   "cv_type": "LOO",
   "leave_k_out": null,
-  "mc_iterations": 3
+  "mc_iterations": 1
 }

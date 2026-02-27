@@ -1,0 +1,9 @@
+{
+    "name": "random_forest",
+    "num_classes": 2,
+    "x_length": 1500,
+    "y_length": 1500,
+    "window": 71,
+    "num_trees": 300,
+    "backend": "sklearn"
+}
