@@ -136,19 +136,32 @@ class ModelIOBundle:
                     cls._apply_znorm(bundle, global_mean, global_std, nan_to)
                     cls._pad_bundle(bundle, target_X_length, x_padding, target_y_length, y_padding_value)
                     normalized_bundles.append(bundle)
+                set_stats.append({"name": set_bundles[0].datasets[0], "mean": global_mean, "std": global_std})
 
         elif normalization_mode == "znorm_axis1":
             # Per-sample normalization: each time step normalized by its own
             # mean and std over the feature dimension (axis=2 on bundle.X).
+            # When F==1 (e.g. frequency_sum), the feature axis is a single value
+            # so its std is always 0. In that case we fall back to normalizing
+            # across the time axis (axis=1) instead, giving each recording
+            # zero mean and unit variance across time.
             for set_bundles in data_by_data_set.values():
+                set_mean = 0.0
+                set_std = 0.0
                 for bundle in set_bundles:
                     bundle.X[np.isnan(bundle.X)] = nan_to
                     # bundle.X shape: (B, T, F)
-                    sample_mean = np.mean(bundle.X, axis=2, keepdims=True)
-                    sample_std = np.std(bundle.X, axis=2, keepdims=True)
+                    norm_axis = 1 if bundle.X.shape[2] == 1 else 2
+                    sample_mean = np.mean(bundle.X, axis=norm_axis, keepdims=True)
+                    sample_std = np.std(bundle.X, axis=norm_axis, keepdims=True)
                     bundle.X = (bundle.X - sample_mean) / (sample_std + 1e-7)
                     cls._pad_bundle(bundle, target_X_length, x_padding, target_y_length, y_padding_value)
                     normalized_bundles.append(bundle)
+                    set_mean += np.mean(sample_mean)
+                    set_std += np.mean(sample_std)
+                set_mean /= len(set_bundles)
+                set_std /= len(set_bundles)
+                set_stats.append({"name": set_bundles[0].datasets[0], "mean": set_mean, "std": set_std})
 
         else:
             # Per-dataset normalization using the normalization region (znorm_axis0 or original_norm)
