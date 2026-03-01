@@ -30,7 +30,6 @@ kernel-analysis/lstm_receptor_field.*
 kernel-analysis/lstm_receptor_field_expansion.*
 .env
 samconfig.toml
-config/**
 !config/processing/
 !config/cv/
 !config/models/
