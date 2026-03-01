@@ -4,6 +4,6 @@
     "feature_channels": 1,
     "local_hidden_dim": 48,
     "global_hidden_dim": 96,
-    "x_length": 1024,
-    "y_length": 1024
+    "x_length": 1500,
+    "y_length":1500 
 }
