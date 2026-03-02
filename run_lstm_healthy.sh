@@ -1,5 +1,8 @@
 #!/bin/bash
 
-python run_config.py -j example_configs/LSTM_train_healthy_test_hc.json \
-  --output-dir results \
-  --diagnosis-csv 'data/hf_cleaned/HF Disordered Sleepers Population - Diagnoses - Sheet1.csv'
+python run_config.py \
+    -pc config/processing/spectrogram.json \
+    -mc config/models/lstm.json \
+    -cvc config/cv/tr_h_test_cdw_mc3.json \
+    -tc config/training/lstm.json \
+    -extn LSTM-tr-healthy
