@@ -185,7 +185,13 @@ class FrequencySum(FrequencyFeature):
         self, spectrogram_result: senpy.SpectrogramResult, **kwargs
     ) -> np.ndarray:
         # Sum across frequency axis (axis=1)
-        return np.sum(spectrogram_result.Sxx[:: self.time_downsample_rate], axis=1)
+        freq_sum = np.sum(spectrogram_result.Sxx, axis=1)
+        # Pad to a multiple of time_downsample_rate, then sum in blocks
+        n = len(freq_sum)
+        remainder = n % self.time_downsample_rate
+        if remainder:
+            freq_sum = np.pad(freq_sum, (0, self.time_downsample_rate - remainder))
+        return freq_sum.reshape(-1, self.time_downsample_rate).sum(axis=1)
 
 
 class FrequencyBandAverage(FrequencyFeature):
