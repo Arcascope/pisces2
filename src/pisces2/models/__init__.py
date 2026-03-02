@@ -12,6 +12,7 @@ from pisces2.models.easy_to_classify_wake import (
     EasyToClassifyWakeClassifier,
     EasyToClassifyWakeConfig,
 )
+from pisces2.models.pca_forest import PCAForestModel, PCAForestConfig
 from pisces2.models.random_forests import RandomForest, RandomForestConfig
 from pisces2.models.weaver_lstm import LocalGlobalLSTM, LocalGlobalLSTMConfig
 from pisces2.models.gp_kl import TimePCAClassifier, TimePCAClassifierConfig
@@ -29,6 +30,7 @@ MODEL_REGISTRY: Dict[str, Type[CVModel]] = {
     "LocalGlobalLSTM": LocalGlobalLSTM,
     "EasyToClassifyWakeClassifier": EasyToClassifyWakeClassifier,
     "RandomForest": RandomForest,
+    "PCAForestModel": PCAForestModel,
     "TimePCAClassifier": TimePCAClassifier,
     "TransformerModel": TransformerModel,
     "SpectralUNetTransformerModel": SpectralUNetTransformerModel,
@@ -75,6 +77,9 @@ def get_model_factory_from_config(config: ModelConfig) -> Callable[[], CVModel]:
     elif isinstance(config, TimePCAClassifierConfig):
         print("tpca")
         ModelClass = TimePCAClassifier
+    elif isinstance(config, PCAForestConfig):
+        print("PCA Forest")
+        ModelClass = PCAForestModel
     elif isinstance(config, RandomForestConfig):
         print("Random Forest")
         ModelClass = RandomForest

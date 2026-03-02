@@ -38,13 +38,13 @@ python run_config.py \
     -mc config/models/logreg.json \
     -cvc $CVC_H \
     -tc config/training/default.json \
-    -extn sk-LogReg-tr-healthy
+    -extn LogReg-tr-healthy
 python run_config.py \
     -pc config/processing/frequency_sum.json \
     -mc config/models/logreg.json \
     -cvc $CVC_C \
     -tc config/training/default.json \
-    -extn sk-LogReg-tr-clinical
+    -extn LogReg-tr-clinical
 
 # 2. Random Forest
 python run_config.py \
