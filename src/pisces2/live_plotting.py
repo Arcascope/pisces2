@@ -514,7 +514,7 @@ class LiveCVPlotter:
                         linewidth=1,
                         label="ETC Mean AUROC",
                     )
-                    ax.set_ylim(mean_etc - 0.07, mean_etc + 0.07)
+                    ax.set_ylim(mean_etc - ci_etc - 0.07, mean_etc + ci_etc + 0.07)
 
             legend_keys = sorted(test_set_df["legend_key"].unique())
             train_sets = sorted(test_set_df["train_set"].unique())
@@ -2230,7 +2230,7 @@ class LiveCVPlotter:
 
         ax_reg.set_ylim(0.0, 1.05)
         ax_reg.set_ylabel("Non-ETC Model AUROC" if y_col == "auroc" else y_col)
-        ax_reg.set_xlabel("ETC model AUROC")  # shared x-label shown on the bottom axis
+        ax_reg.set_xlabel("")  # shared x-label shown on the bottom axis
         plotting.make_plot_pretty(ax_reg, fontsize_labels=16, fontsize_ticks=14)
         # moved legend to bottom-right as requested
         ax_reg.legend(frameon=False, fontsize=12, loc="lower right")
@@ -2264,7 +2264,7 @@ class LiveCVPlotter:
 
         # Replace categorical tick labels with pretty names and remove spines for a cleaner look
         # ax_box.set_yticklabels([pretty[k] for k in order])
-        ax_box.set_xlabel("")
+        ax_box.set_xlabel("ETC model AUROC")
         ax_box.set_ylabel("")
         plotting.make_plot_pretty(ax_box, fontsize_labels=14, fontsize_ticks=12)
         ax_box.spines["top"].set_visible(False)

@@ -303,6 +303,37 @@ def evaluate_predictions(
     y_pred_sw = (y_pred_filtered != wake_class_label).astype(int)
     metrics["f1_sleep_wake"] = float(f1_score(y_true_sw, y_pred_sw, zero_division=0))
 
+    # Binary wake/sleep confusion matrix
+    wake_pred_mask = y_pred_filtered == wake_class_label
+    wake_true_mask = y_true_filtered == wake_class_label
+    sleep_true_mask = ~wake_true_mask
+    sleep_pred_mask = ~wake_pred_mask
+
+    wake_tp = int(np.sum(wake_true_mask & wake_pred_mask))
+    wake_fp = int(np.sum(sleep_true_mask & wake_pred_mask))
+    wake_tn = int(np.sum(sleep_true_mask & sleep_pred_mask))
+    wake_fn = int(np.sum(wake_true_mask & sleep_pred_mask))
+
+    metrics["wake_tp"] = wake_tp
+    metrics["wake_fp"] = wake_fp
+    metrics["wake_tn"] = wake_tn
+    metrics["wake_fn"] = wake_fn
+
+    # sleep TP/FP/TN/FN are the complement of wake's
+    metrics["sleep_tp"] = wake_tn
+    metrics["sleep_fp"] = wake_fn
+    metrics["sleep_tn"] = wake_tp
+    metrics["sleep_fn"] = wake_fp
+
+    # Stage confusion matrix: cm_{true_name}_{pred_name}
+    for i, true_class_name in enumerate(class_names):
+        true_mask_i = y_true_filtered == i
+        for j, pred_class_name in enumerate(class_names):
+            pred_mask_j = y_pred_filtered == j
+            metrics[f"cm_{true_class_name.lower()}_{pred_class_name.lower()}"] = int(
+                np.sum(true_mask_i & pred_mask_j)
+            )
+
     return y_pred_class, y_pred_prob, metrics
 
 

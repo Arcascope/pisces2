@@ -1,0 +1,14 @@
+python mape_plots.py \
+    --minimum-waso-minutes 5 \
+    --absolute \
+    -d ./results/LogReg-tr-healthy \
+    -d ./results/LogReg-tr-clinical \
+    -d ./results/RandomForest-tr-healthy \
+    -d ./results/RandomForest-tr-clinical \
+    -d ./results/LSTM-tr-healthy \
+    -d ./results/LSTM-tr-clinical \
+    --extra-data ./weaver_reference.json \
+    -n "LogReg (Healthy)" -n "LogReg (Clinical)" \
+    -n "RF (Healthy)" -n "RF (Clinical)" \
+    -n "LSTM (Healthy)" -n "LSTM (Clinical)" \
+    -o ./final_figures

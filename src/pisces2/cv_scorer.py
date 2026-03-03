@@ -126,6 +126,9 @@ class CrossValidationScorer(CSVLogger):
         TST_ERROR_COL, PRED_SLEEP_COL, PRED_WAKE_COL,
         "pred_waso_minutes", "pred_waso_count", "waso_mape", "kappa",
         "f1_sleep_wake",
+        # Binary wake/sleep confusion matrix
+        "wake_tp", "wake_fp", "wake_tn", "wake_fn",
+        "sleep_tp", "sleep_fp", "sleep_tn", "sleep_fn",
     )
 
     THRESHOLD_SUFFIXES = ("_val_threshold", "_test_threshold")
@@ -238,6 +241,12 @@ class CrossValidationScorer(CSVLogger):
         for raw_key in self.THRESHOLD_METRICS:
             for suffix in self.THRESHOLD_SUFFIXES:
                 fieldnames.append(f"{raw_key}{suffix}")
+
+        # Stage confusion matrix: n^2 columns per threshold (cm_{true}_{pred})
+        for true_name in self.class_names:
+            for pred_name in self.class_names:
+                for suffix in self.THRESHOLD_SUFFIXES:
+                    fieldnames.append(f"cm_{true_name.lower()}_{pred_name.lower()}{suffix}")
 
         # Custom metrics
         for metric_spec in self.custom_metrics:
@@ -375,6 +384,13 @@ class CrossValidationScorer(CSVLogger):
         for raw_key in self.THRESHOLD_METRICS:
             for suffix, source in by_threshold.items():
                 metrics[f"{raw_key}{suffix}"] = source[raw_key]
+
+        # Stage confusion matrix (n^2 per threshold)
+        for true_name in self.class_names:
+            for pred_name in self.class_names:
+                raw_key = f"cm_{true_name.lower()}_{pred_name.lower()}"
+                for suffix, source in by_threshold.items():
+                    metrics[f"{raw_key}{suffix}"] = source[raw_key]
 
         return metrics
 
