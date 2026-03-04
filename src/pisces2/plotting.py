@@ -223,6 +223,7 @@ def make_plot_pretty(ax, fontsize_labels=16, fontsize_ticks=14):
     """
     # Set font to Arial or Helvetica
     # Check if Arial is available, otherwise fall back to Helvetica or sans-serif
+    set_global_plotting_style()
 
     # Turn off the top and right spines
     ax.spines["top"].set_visible(False)

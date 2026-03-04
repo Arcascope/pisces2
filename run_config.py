@@ -90,6 +90,8 @@ dataset_ignore_ids = {
         "AWS002",
         "AWS003",
         "AWS005",
+        "AWS008",
+        "AWS011",
         "AWS014",
         "AWS022",
         "AWS026",
