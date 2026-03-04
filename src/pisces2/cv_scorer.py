@@ -137,6 +137,7 @@ class CrossValidationScorer(CSVLogger):
         custom_metrics: List[MetricSpec] = None,
         unique_key_prefix: str = "",
         plotter: LiveCVPlotter | None = None,
+        model_analyzer=None,
     ):
         """Initialize the CrossValidationScorer.
 
@@ -158,6 +159,8 @@ class CrossValidationScorer(CSVLogger):
         fieldnames = self._build_fieldnames()
 
         self.plotter = plotter
+        self.model_analyzer = model_analyzer
+        self._fold_count = 0
         if output_dir is None and plotter is not None:
             output_dir = plotter.output_dir
 
@@ -623,6 +626,19 @@ class CrossValidationScorer(CSVLogger):
                     unique_key_suffix=unique_key_suffix,
                     output_dir=Path(self.filepath).parent,
                 )
+
+        # Run model analysis once per fold (after per-subject loop)
+        if self.model_analyzer is not None:
+            fold_label = test_ids[0] if test_ids else unique_key_suffix
+            try:
+                self.model_analyzer.analyze_fold(
+                    model=model,
+                    fold_index=self._fold_count,
+                    fold_label=fold_label,
+                )
+            except Exception as e:
+                print(f"Warning: model_analyzer.analyze_fold failed: {e}")
+            self._fold_count += 1
 
         # Add results to DataFrame
         for row in results:
