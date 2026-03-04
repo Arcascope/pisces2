@@ -514,7 +514,7 @@ class LiveCVPlotter:
                         linewidth=1,
                         label="ETC Mean AUROC",
                     )
-                    ax.set_ylim(mean_etc - 0.07, mean_etc + 0.07)
+                    ax.set_ylim(mean_etc - ci_etc - 0.07, mean_etc + ci_etc + 0.07)
 
             legend_keys = sorted(test_set_df["legend_key"].unique())
             train_sets = sorted(test_set_df["train_set"].unique())
@@ -892,10 +892,22 @@ class LiveCVPlotter:
                     if cell_curves:
                         matrix[i, j] = np.mean([c.auroc for c in cell_curves])
 
+        if have_etc:
+            # Prepend a top row for ETC (relative to itself = 0.0 per test set)
+            etc_label = etc_curves.roc_list[0].legend_key if etc_curves.roc_list else "ETC"
+            etc_row = np.array([
+                0.0 if etc_auroc_by_test_set_and_id[t_set] else np.nan
+                for t_set in test_sets
+            ])
+            matrix = np.vstack([etc_row, matrix])
+            legend_keys = [etc_label] + legend_keys
+
         # Color scale
         valid_vals = matrix[~np.isnan(matrix)]
         if have_etc:
-            abs_max = float(np.max(np.abs(valid_vals))) * 1.1 + 0.01 if len(valid_vals) else 0.1
+            # Exclude the ETC baseline row (all zeros) from driving the color scale
+            model_vals = matrix[1:][~np.isnan(matrix[1:])]
+            abs_max = float(np.max(np.abs(model_vals))) * 1.1 + 0.01 if len(model_vals) else 0.1
             vmin, vmax, center = -abs_max, abs_max, 0.0
             cbar_label = "AUROC: Mean((Model − ETC) / ETC)"
             title = "Model AUROC vs ETC"
@@ -1267,8 +1279,9 @@ class LiveCVPlotter:
             if n_keys == 0:
                 continue
 
-            ncols = (n_keys + 1) // 2
-            nrows = 2
+            ncols = (n_keys + 1) // 2 \
+                if n_keys > 3 else n_keys
+            nrows = 2 if n_keys > 3 else 1
 
             fig, axes = plt.subplots(
                 nrows=nrows,
@@ -1278,6 +1291,8 @@ class LiveCVPlotter:
                 sharey=True,
                 squeeze=False,
             )
+            if nrows == 1:
+                axes = axes.reshape(1, ncols)
 
             # Main title for the whole figure
             fig.suptitle(
@@ -1288,7 +1303,7 @@ class LiveCVPlotter:
 
             for col in range(ncols):
                 for row in range(nrows):
-                    idx = 2 * col + row
+                    idx = nrows * col + row
                     ax = axes[row, col]
 
                     if idx < n_keys:
@@ -1373,6 +1388,18 @@ class LiveCVPlotter:
 
             # Sort index/columns if needed (optional, but good for consistency)
             pivot_df = pivot_df.sort_index(axis=0).sort_index(axis=1)
+
+            # Prepend ETC AUROC as leftmost column(s) — ETC has no train concept
+            # so the same mean value is repeated across all train_dataset rows.
+            if etc_from_test:
+                etc_by_key = defaultdict(list)
+                for e in etc_from_test:
+                    etc_by_key[e.legend_key].append(e.auroc)
+                etc_col_df = pd.DataFrame(
+                    {key: np.mean(aurocs) for key, aurocs in etc_by_key.items()},
+                    index=pivot_df.index,
+                )
+                pivot_df = pd.concat([etc_col_df, pivot_df], axis=1)
 
             # Create plot
             # Adjust figure size based on number of rows/cols
@@ -2139,6 +2166,8 @@ class LiveCVPlotter:
         # aurocs = {k.unique_id: k.auroc for k in rocs.roc_list}
         # auroc_df = pd.DataFrame(list(aurocs.items()), columns=["unique_key", "auroc"])
         cv_auc = df  # pd.merge(df, auroc_df, on="unique_key")
+        x_col = "easy_wakes"
+        y_col = "auroc"
 
         easy_df_subset = pd.DataFrame(
             {
@@ -2154,20 +2183,15 @@ class LiveCVPlotter:
             suffixes=("_cv", "_etc"),
             how="left",
         )
-        cvr_diag = cvr_plus[
-            (cvr_plus["train_dataset"] == cvr_plus["test_dataset"])
-            | (cvr_plus["test_dataset"] == "DREAMT")
-        ].copy()
+        cvr_diag = cvr_plus.dropna(subset=[x_col]).copy()
 
         # datasets of interest and mapping -> colors/markers/pretty names
         # sets = ["walch_et_al", "hf_cleaned", "dreamt"]
         sets = ["Healthy", "Clinical", "DREAMT", "Weaver"]
         # marker_map = {"walch_et_al": "o", "hf_cleaned": "s", "dreamt": "^"}
-        marker_map = {sets[0]: "o", sets[1]: "s", sets[2]: "^", sets[3]: "D"}
+        marker_map = {sets[0]: "o", sets[1]: "s", sets[2]: "^", sets[3]: "x"}
         colors_map = dict(zip(sets, [cb_colors[0], cb_colors[1], cb_colors[6], cb_colors[7]]))
 
-        x_col = "easy_wakes"
-        y_col = "auroc"
 
         # --- Regression line fitted to all points (no scatter) ---
         if len(cvr_diag) > 1:
@@ -2192,10 +2216,10 @@ class LiveCVPlotter:
                 sub[y_col],
                 label=ds,
                 marker=marker_map[ds],
-                s=60,
+                s=30,
                 c=[colors_map[ds]],
                 edgecolor="k",
-                alpha=0.9,
+                alpha=0.3,
             )
         # easy_wake_max = sub[x_col].max()
         # easy_wake_index = sub[x_col].idxmax()
@@ -2205,7 +2229,7 @@ class LiveCVPlotter:
         # )
 
         ax_reg.set_ylim(0.0, 1.05)
-        ax_reg.set_ylabel("AUROC" if y_col == "auroc" else y_col)
+        ax_reg.set_ylabel("Non-ETC Model AUROC" if y_col == "auroc" else y_col)
         ax_reg.set_xlabel("")  # shared x-label shown on the bottom axis
         plotting.make_plot_pretty(ax_reg, fontsize_labels=16, fontsize_ticks=14)
         # moved legend to bottom-right as requested
@@ -2214,7 +2238,6 @@ class LiveCVPlotter:
         # compute p-value for the overall fit and add bottom-center text
         p_value = np.nan
         if cvr_diag.shape[0] >= 2:
-            print(">>>>> computing p-value")
             xy = cvr_diag[[x_col, y_col]].dropna().copy()
             x = xy[x_col].to_numpy(dtype=float)
             y = xy[y_col].to_numpy(dtype=float)
@@ -2231,19 +2254,17 @@ class LiveCVPlotter:
             data=cvr_diag,
             x=x_col,
             y="test_dataset",
-            hue="test_dataset",
-            legend=False,
             order=order,
             orient="h",
             ax=ax_box,
-            palette=[colors_map[k] for k in order],
+            palette=colors_map,
             linewidth=1.0,
+            width_method="linear",
         )
 
         # Replace categorical tick labels with pretty names and remove spines for a cleaner look
         # ax_box.set_yticklabels([pretty[k] for k in order])
-        x_label = "ETC AUROC"
-        ax_box.set_xlabel(x_label)
+        ax_box.set_xlabel("ETC model AUROC")
         ax_box.set_ylabel("")
         plotting.make_plot_pretty(ax_box, fontsize_labels=14, fontsize_ticks=12)
         ax_box.spines["top"].set_visible(False)

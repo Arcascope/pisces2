@@ -17,66 +17,56 @@ fi
 python ./src/pisces2/roc_analysis.py \
     -d ./results/ETC-wake \
     -o ./results/ETC-combined \
-    -a legend_key "ETC"
+    -a legend_key "0. ETC"
 python ./src/pisces2/roc_analysis.py \
-    -d ./results/tf-LogReg-tr-clinical \
-    -d ./results/tf-LogReg-tr-healthy \
-    -d ./results/tf-LogReg-tr-hcd \
-    -o ./results/tf-LogReg-combined \
-    -a legend_key "A. Log Reg (Activity Proxy)"
+    -d ./results/LogReg-tr-clinical \
+    -d ./results/LogReg-tr-healthy \
+    -o ./results/LogReg-combined \
+    -a legend_key "A. Log Reg"
 python ./src/pisces2/roc_analysis.py \
-    -d ./results/tf-LogReg-HR-tr-clinical \
-    -d ./results/tf-LogReg-HR-tr-healthy \
-    -d ./results/tf-LogReg-HR-tr-hcd \
-    -o ./results/tf-LogReg-HR-combined \
-    -a legend_key "B. Log Reg (Activity+HR Proxy)"
+    -d ./results/RandomForest-tr-clinical \
+    -d ./results/RandomForest-tr-healthy \
+    -o ./results/RandomForest-combined \
+    -a legend_key "B. Random Forest"
 python ./src/pisces2/roc_analysis.py \
-    -d ./results/RandomForest-FS-tr-clinical \
-    -d ./results/RandomForest-FS-tr-healthy \
-    -d ./results/RandomForest-FS-tr-hcd \
-    -o ./results/RandomForest-FS-combined \
-    -a legend_key "C. Random Forest (Activity Proxy)"
-python ./src/pisces2/roc_analysis.py \
-    -d ./results/RandomForest-FS-HR-tr-clinical \
-    -d ./results/RandomForest-FS-HR-tr-healthy \
-    -d ./results/RandomForest-FS-HR-tr-hcd \
-    -o ./results/RandomForest-FS-HR-combined \
-    -a legend_key "D. Random Forest (Activity+HR Proxy)"
-# python ./src/pisces2/roc_analysis.py \
-#     -d ./results/LSTM-tr-clinical \
-#     -d ./results/LSTM-tr-healthy \
-#     -o ./results/LSTM-combined \
-#     -a legend_key "F. LSTM (Spectrogram)"
+    -d ./results/LSTM-tr-clinical \
+    -d ./results/LSTM-tr-healthy \
+    -o ./results/LSTM-combined \
+    -a legend_key "C. LSTM"
  
 ## Make ROC grid, saved in
 # results/CV-grid/roc_grid.png
 python lp.py \
     --grid-only \
-    -d ./results/sk-LogReg-combined \
-    -d ./results/sk-LogReg-HR-combined \
-    -d ./results/tf-LogReg-combined \
-    -d ./results/tf-LogReg-HR-combined \
-    -d ./results/RandomForest-FS-combined \
-    -d ./results/RandomForest-FS-HR-combined \
+    -d ./results/LogReg-combined \
+    -d ./results/RandomForest-combined \
+    -d ./results/LSTM-combined \
     -e ./results/ETC-combined \
     -o ./final_figures
 
 # Make ETC wake AUROC plot and so on.
 python lp.py \
     -ng \
-    -d ./results/tf-LogReg-tr-healthy \
-    -d ./results/tf-LogReg-tr-clinical \
-    -d ./results/tf-LogReg-tr-hcd \
-    -d ./results/tf-LogReg-HR-tr-healthy \
-    -d ./results/tf-LogReg-HR-tr-clinical \
-    -d ./results/sk-LogReg-HR-tr-hcd \
-    -d ./results/sk-LogReg-tr-healthy \
-    -d ./results/sk-LogReg-tr-clinical \
-    -d ./results/sk-LogReg-tr-hcd \
-    -d ./results/sk-LogReg-HR-tr-healthy \
-    -d ./results/sk-LogReg-HR-tr-clinical \
-    -d ./results/sk-LogReg-HR-tr-hcd \
+    -d ./results/LogReg-tr-healthy \
+    -d ./results/LogReg-tr-clinical \
+    -d ./results/RandomForest-tr-clinical \
+    -d ./results/RandomForest-tr-healthy \
+    -d ./results/LSTM-tr-clinical \
+    -d ./results/LSTM-tr-healthy \
     -e ./results/ETC-wake \
+    -o ./final_figures
+
+python mape_plots.py \
+    --minimum-waso-minutes 5 \
+    -d ./results/LogReg-tr-healthy \
+    -d ./results/LogReg-tr-clinical \
+    -d ./results/RandomForest-tr-healthy \
+    -d ./results/RandomForest-tr-clinical \
+    -d ./results/LSTM-tr-healthy \
+    -d ./results/LSTM-tr-clinical \
+    -n "LogReg (Healthy)" -n "LogReg (Clinical)" \
+    -n "RF (Healthy)" -n "RF (Clinical)" \
+    -n "LSTM (Healthy)" -n "LSTM (Clinical)" \
     -o ./final_figures
 
 # This creates a figure that shows a DREAMT subject with high AUROC for ETC wake model.
