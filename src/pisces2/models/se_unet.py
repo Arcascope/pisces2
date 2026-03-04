@@ -496,19 +496,6 @@ class SEResUNetModel(CVKerasWrapper):
     def returns_logits(self) -> bool:
         return not self.softmax_output
     
-    def get_preprocessing_pipeline(self) -> Pipeline:
-        """Return preprocessing pipeline for this model."""
-        from pisces2.processing import Resampling, ComputeSpectrogram
-        
-        return Pipeline([
-            ('resample', Resampling(target_hz=50.0)),
-            ('spectrogram', ComputeSpectrogram(
-                sample_rate_hz=50.0, 
-                n_fft=256, 
-                hop_length=128
-            )),
-        ])
-    
     def infer(self, input_x: np.ndarray) -> np.ndarray:
         """Run inference on input data."""
         if self.model is None:
