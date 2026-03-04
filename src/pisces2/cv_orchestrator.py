@@ -26,6 +26,7 @@ from pisces2.cross_validation import (
 from pisces2.model_io import ModelIOBundle
 from pisces2.data_sets import DataSetObject
 from pisces2.utils import get_git_commit_hash
+from pisces2.models import get_model_analyzer
 
 
 class CVOrchestrator:
@@ -85,6 +86,14 @@ class CVOrchestrator:
                 output_dir=self.shard_output_dir,
                 diagnosis_csv=diagnosis_csv,
                 title_tag=title_tag,
+            )
+
+        # Optionally set up model analysis (extensible; returns None for unsupported models)
+        self.model_analyzer = None
+        if make_plots:
+            self.model_analyzer = get_model_analyzer(
+                config=model_config,
+                output_dir=self.shard_output_dir,
             )
 
         # Initialize scorer
@@ -157,6 +166,7 @@ class CVOrchestrator:
             config=scorer_config,
             custom_metrics=[],
             plotter=self.plotter,
+            model_analyzer=self.model_analyzer,
         )
 
         print(f"Results will be logged to: {csv_path}")

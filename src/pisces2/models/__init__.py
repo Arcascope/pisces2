@@ -1,10 +1,11 @@
 from dataclasses import asdict
 import json
 from pathlib import Path
-from typing import Callable, Dict, Type
+from typing import Callable, Dict, Optional, Type
 import zipfile
 
 from pisces2.configuration.model_configuration import ModelConfig
+from pisces2.models.model_analyzer import ModelAnalyzer
 from pisces2.models.cv_model import CVModel
 from pisces2.models.cv_keras_wrapper import CVKerasWrapper
 from pisces2.models.conv_models import TwoPathModelConfig, TwoPathSleepModel
@@ -98,3 +99,33 @@ def get_model_factory_from_config(config: ModelConfig) -> Callable[[], CVModel]:
         return ModelClass(config=config)
 
     return model_factory
+
+
+def get_model_analyzer(
+    config: ModelConfig, output_dir: Path
+) -> Optional[ModelAnalyzer]:
+    """Return the appropriate ModelAnalyzer for a given model config, or None.
+
+    This is the extension point: add new model types here as they get analyzers.
+    Analyzers are imported lazily to avoid circular imports and optional deps.
+
+    Args:
+        config: The model configuration for this experiment.
+        output_dir: Experiment root directory. Analyzer saves to
+                    output_dir / "model_analysis/".
+
+    Returns:
+        A ModelAnalyzer instance, or None if no analyzer is registered for
+        this config type.
+    """
+    if isinstance(config, PCAForestConfig):
+        from pisces2.models.pca_forest_analysis import PCAForestAnalyzer
+        return PCAForestAnalyzer(output_dir=output_dir)
+    # Future analyzers:
+    # if isinstance(config, LogRegConfig):
+    #     from pisces2.models.logreg_analysis import LogRegAnalyzer
+    #     return LogRegAnalyzer(output_dir=output_dir)
+    # if isinstance(config, LocalGlobalLSTMConfig):
+    #     from pisces2.models.lstm_analysis import LSTMAnalyzer
+    #     return LSTMAnalyzer(output_dir=output_dir)
+    return None
