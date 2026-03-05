@@ -7,6 +7,17 @@ from pisces2.models.cv_model import CVModel
 
 @dataclass
 class ModelConfig:
+    """Base dataclass for model hyperparameter configurations.
+
+    Every model architecture defines a subclass that adds its own fields.
+    The three required fields shared by all models are:
+
+    Attributes:
+        num_classes: Number of output classes (e.g. 2 for sleep/wake).
+        x_length: Input sequence length (number of time steps fed to the model).
+        y_length: Output sequence length (number of predicted time steps).
+    """
+
     num_classes: int
     x_length: int
     y_length: int
@@ -31,5 +42,8 @@ class ModelConfig:
         return cls(**data)
     
     def make_model(self) -> CVModel:
-        # Something like: return CVModel(config=self)
+        """Construct and return the ``CVModel`` subclass for this configuration.
+
+        Subclasses must override this method.
+        """
         raise NotImplementedError("Models should define their specific CVModel type here.")

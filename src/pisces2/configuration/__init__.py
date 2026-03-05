@@ -16,6 +16,16 @@ from pisces2.configuration.model_configuration import ModelConfig
 
 
 def get_config_by_name(model_name: str):
+    """Return the ``ModelConfig`` *class* (not instance) for a given model name.
+
+    Supported names (case-insensitive): ``"2path"``, ``"lstm"``, ``"logreg"``,
+    ``"tpca"``, ``"etc*"`` / ``"easy_to_classify*"``, ``"rf"`` / ``"random_forest"``,
+    ``"transformer"``, ``"se_unet"`` / ``"se_resunet"``,
+    ``"spectral_unet_transformer"`` / ``"sunet_transformer"``, ``"pca_forest"``.
+
+    Raises:
+        NotImplementedError: If *model_name* is not recognised.
+    """
     model_name = model_name.lower()
     if model_name == "2path":
         return TwoPathModelConfig

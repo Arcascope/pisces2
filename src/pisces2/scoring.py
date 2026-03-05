@@ -1,3 +1,5 @@
+"""Sleep/wake scoring utilities: threshold optimisation, prediction evaluation, and CSV logging."""
+
 import csv
 import os
 from pathlib import Path
@@ -21,6 +23,11 @@ TRUE_SLEEP_COL = "true_sleep_minutes"
 
 
 class ThresholdFinder:
+    """Find a probability threshold for a target class that achieves a desired accuracy.
+
+    Two strategies are provided: brute-force grid search and binary search.
+    Both operate on binary classification (one class vs. rest).
+    """
     @staticmethod
     def find_optimal_threshold_brute_force(
         y_true: np.ndarray,
@@ -152,6 +159,11 @@ class ThresholdFinder:
 def stage_probabilities_to_sleep(
     y_pred_proba: np.ndarray, wake_class: int = 0
 ) -> np.ndarray:
+    """Convert multi-class stage probabilities to a single sleep probability.
+
+    Returns ``1 - P(wake)`` so that higher values indicate greater confidence
+    that the epoch is some form of sleep.
+    """
     sleep_proba = 1 - y_pred_proba[..., wake_class]
     return sleep_proba
 
@@ -161,8 +173,12 @@ def argmax_with_wake_preference(
     threshold_for_sleep: float,
     wake_class: int = 0,
 ):
+    """Argmax prediction with a tunable bias toward wake.
+
+    If ``P(sleep) <= threshold_for_sleep`` the epoch is classified as wake;
+    otherwise the most probable non-wake class is chosen.
+    """
     sleep_proba = 1 - y_pred_proba[..., wake_class]
-    # if sleep_proba > threshold_for_sleep, the guess is that it's sleep, otherwise it's wake
     wake_pred = sleep_proba <= threshold_for_sleep
     # most likely prediction from the sleep classes
     y_pred_classes = 1 + np.argmax(y_pred_proba[..., 1:], axis=-1)
@@ -183,6 +199,24 @@ def evaluate_predictions(
     from_logits: bool = True,
     psg_dt_minutes: float = 0.5,
 ):
+    """Evaluate model predictions against ground-truth PSG labels.
+
+    Args:
+        y_test: Ground-truth labels (values < 0 are treated as masked).
+        y_pred: Model output, shape ``(time, num_classes)`` or ``(1, time, num_classes)``.
+        sleep_threshold: Probability threshold for the wake-vs-sleep decision.
+        sleep_class_label: Integer label for the "sleep" superclass.
+        wake_class_label: Integer label for wake (usually 0).
+        num_classes: Number of classes.
+        class_info: ``{int: str}`` mapping class indices to human-readable names.
+        from_logits: If True, apply softmax to ``y_pred`` before evaluation.
+        psg_dt_minutes: Duration of each epoch in minutes (default 0.5 = 30 s).
+
+    Returns:
+        Tuple of ``(y_pred_class, y_pred_prob, metrics)`` where *metrics* is a
+        dict containing balanced accuracy, per-class accuracy/F1/counts, TST
+        error, WASO, Cohen's kappa, and a binary confusion matrix.
+    """
     class_names = list(class_info.values())
     y_pred = y_pred[0] if y_pred.shape[0] == 1 else y_pred
 
@@ -338,6 +372,8 @@ def evaluate_predictions(
 
 
 class CSVLogger:
+    """Append-only CSV logger for per-subject evaluation results."""
+
     def __init__(self, filepath: str | None, fieldnames: List[str]):
 
         self.fieldnames = fieldnames

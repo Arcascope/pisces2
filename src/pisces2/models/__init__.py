@@ -17,6 +17,7 @@ from pisces2.models.pca_forest import PCAForestModel, PCAForestConfig
 from pisces2.models.random_forests import RandomForest, RandomForestConfig
 from pisces2.models.weaver_lstm import LocalGlobalLSTM, LocalGlobalLSTMConfig
 from pisces2.models.gp_kl import TimePCAClassifier, TimePCAClassifierConfig
+from pisces2.models.logistic_regression import LogisticRegression, LogisticRegressionConfig
 from pisces2.models.transformer_model import TransformerModel, TransformerModelConfig
 from pisces2.models.spectral_unet_transformer import (
     SpectralUNetTransformerModel,
@@ -35,6 +36,7 @@ MODEL_REGISTRY: Dict[str, Type[CVModel]] = {
     "TimePCAClassifier": TimePCAClassifier,
     "TransformerModel": TransformerModel,
     "SpectralUNetTransformerModel": SpectralUNetTransformerModel,
+    "LogisticRegression": LogisticRegression,
 }
 
 
@@ -65,6 +67,20 @@ def load_model(filepath: str | Path) -> CVModel:
 
 
 def get_model_factory_from_config(config: ModelConfig) -> Callable[[], CVModel]:
+    """Return a zero-argument callable that creates a fresh CVModel from ``config``.
+
+    The returned factory captures the given config and, when called, instantiates
+    the appropriate CVModel subclass.
+
+    Args:
+        config: A ModelConfig subclass instance (e.g. LocalGlobalLSTMConfig).
+
+    Returns:
+        A callable ``() -> CVModel`` that constructs the model.
+
+    Raises:
+        ValueError: If ``config`` is not a recognised ModelConfig subclass.
+    """
     ModelClass = None
     if isinstance(config, EasyToClassifyWakeConfig):
         print("ETC")
@@ -90,6 +106,9 @@ def get_model_factory_from_config(config: ModelConfig) -> Callable[[], CVModel]:
     elif isinstance(config, SpectralUNetTransformerConfig):
         print("Spectral U-Net Transformer")
         ModelClass = SpectralUNetTransformerModel
+    elif isinstance(config, LogisticRegressionConfig):
+        print("Logistic Regression")
+        ModelClass = LogisticRegression
     else:
         raise ValueError(f"Unknown model config type? {type(config)}")
 

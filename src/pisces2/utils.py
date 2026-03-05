@@ -1,3 +1,5 @@
+"""Utility functions for array manipulation, format conversion, and archiving."""
+
 import argparse
 import shutil
 import subprocess
@@ -11,6 +13,7 @@ import keras
 
 
 class StoreDictKeyPair(argparse.Action):
+    """Argparse action that collects repeated ``--flag key value`` pairs into a dict."""
     def __call__(self, parser, namespace, values, option_string=None):
         # Initialize the dictionary if it doesn't exist yet
         if getattr(namespace, self.dest) is None:
@@ -62,16 +65,15 @@ def get_memory_size(obj, units="MB"):
 
 
 def to_numpy(arr) -> np.ndarray:
+    """Convert ``arr`` to a numpy array, handling numpy arrays, lists, and TF tensors."""
     if isinstance(arr, np.ndarray):
         return arr
     if isinstance(arr, list):
-        return np.array(list)
+        return np.array(arr)
     if isinstance(arr, tf.Tensor):
         return arr.numpy()
 
 
-# MARK: Pad Or Truncate
-# Pads or truncates numpy arrays, ensuring they are all the same length on some axis.
 def pad_or_truncate(
     array: np.ndarray,
     target_length: int,
@@ -79,6 +81,20 @@ def pad_or_truncate(
     axis: int = 0,
     mode: str = "post",
 ) -> np.ndarray:
+    """Pad or truncate ``array`` along ``axis`` to exactly ``target_length``.
+
+    Args:
+        array: Input array of any shape.
+        target_length: Desired size along ``axis``.
+        pad_value: Scalar or 1-D array of per-feature pad values. When a 1-D
+            array is given its length must match the last dimension of ``array``.
+        axis: Axis to pad/truncate along.
+        mode: Where to add padding -- ``"pre"``, ``"post"``, or ``"sym"``
+            (split evenly, with the remainder going after).
+
+    Returns:
+        Array with ``shape[axis] == target_length``.
+    """
     current_length = array.shape[axis]
 
     if current_length > target_length:
@@ -148,6 +164,7 @@ def pad_or_truncate(
 def pad_with_reflection(
     array: np.ndarray, target_length: int, axis: int = 0
 ) -> np.ndarray:
+    """Pad ``array`` to ``target_length`` using reflection, or truncate if longer."""
     current_length = array.shape[axis]
     if current_length >= target_length:
         # Truncate the array
@@ -161,11 +178,11 @@ def pad_with_reflection(
         return np.pad(array, pad_width, mode="reflect")
 
 
-# MARK: Keras to TFLite conversion
 def keras_to_tflite(
     model_path: Path,
     save_path: Path,
 ) -> None:
+    """Convert a saved Keras model to TFLite format with DEFAULT optimisation (float32)."""
     model = keras.models.load_model(model_path, compile=False)
     converter = tf.lite.TFLiteConverter.from_keras_model(model)
     converter.optimizations = [tf.lite.Optimize.DEFAULT]
