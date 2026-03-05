@@ -1,0 +1,13 @@
+
+ {
+    "name": "etc",
+    "num_classes": 2,
+    "x_length": 1500,
+    "y_length": 1500,
+    "kernel_width": 95,
+    "mean_cutoff_scalar": 0.0,
+    "returns_logits": true,
+    "trainable": false,
+    "half_sigma_per_kernel": 13.069018241543333,
+    "norm_constant": 0.2780367265275251
+}
