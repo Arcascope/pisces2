@@ -3,71 +3,77 @@
 # and the training artifacts are stored in pisces2/results subdirectories:
 # Usage: ./make_all_plots.sh [--reset]
 #   --reset: delete all existing PNG files in final_figures/ before generating
+RESULTS_DIR="./results"
+FIGURES_DIR="./final_figures"
 
-if [[ "$1" == "--reset" ]]; then
-    rm -f final_figures/*.png
-    rm -f final_figures/*/*.png
-fi
 # - Easy to Classify Wake   ... results/ETC-wake
 # - Logistic Regression     ... results/LogReg-tr-*
 # - Random Forest           ... results/RandomForest-*
 # - LSTM                    ... results/LSTM-tr-*
 # where * is each of ['healthy', 'clinical']
 
+if [[ "$1" == "--reset" ]]; then
+    rm -f "$FIGURES_DIR"/*.png
+    rm -f "$FIGURES_DIR"/*/*.png
+fi
+
+
 python ./src/pisces2/roc_analysis.py \
-    -d ./results/ETC-wake \
-    -o ./results/ETC-combined \
+    -d "$RESULTS_DIR"/ETC-wake \
+    -o "$RESULTS_DIR"/ETC-combined \
     -a legend_key "0. ETC"
 python ./src/pisces2/roc_analysis.py \
-    -d ./results/LogReg-tr-clinical \
-    -d ./results/LogReg-tr-healthy \
-    -o ./results/LogReg-combined \
+    -d "$RESULTS_DIR"/LogReg-tr-clinical \
+    -d "$RESULTS_DIR"/LogReg-tr-healthy \
+    -o "$RESULTS_DIR"/LogReg-combined \
     -a legend_key "A. Log Reg"
 python ./src/pisces2/roc_analysis.py \
-    -d ./results/RandomForest-tr-clinical \
-    -d ./results/RandomForest-tr-healthy \
-    -o ./results/RandomForest-combined \
+    -d "$RESULTS_DIR"/RandomForest-tr-clinical \
+    -d "$RESULTS_DIR"/RandomForest-tr-healthy \
+    -o "$RESULTS_DIR"/RandomForest-combined \
     -a legend_key "B. Random Forest"
 python ./src/pisces2/roc_analysis.py \
-    -d ./results/LSTM-tr-clinical \
-    -d ./results/LSTM-tr-healthy \
-    -o ./results/LSTM-combined \
+    -d "$RESULTS_DIR"/LSTM-tr-clinical \
+    -d "$RESULTS_DIR"/LSTM-tr-healthy \
+    -o "$RESULTS_DIR"/LSTM-combined \
     -a legend_key "C. LSTM"
  
 ## Make ROC grid, saved in
 # results/CV-grid/roc_grid.png
 python lp.py \
     --grid-only \
-    -d ./results/LogReg-combined \
-    -d ./results/RandomForest-combined \
-    -d ./results/LSTM-combined \
-    -e ./results/ETC-combined \
-    -o ./final_figures
+    -d "$RESULTS_DIR"/LogReg-combined \
+    -d "$RESULTS_DIR"/RandomForest-combined \
+    -d "$RESULTS_DIR"/LSTM-combined \
+    -e "$RESULTS_DIR"/ETC-combined \
+    -o "$FIGURES_DIR"
 
 # Make ETC wake AUROC plot and so on.
 python lp.py \
     -ng \
-    -d ./results/LogReg-tr-healthy \
-    -d ./results/LogReg-tr-clinical \
-    -d ./results/RandomForest-tr-clinical \
-    -d ./results/RandomForest-tr-healthy \
-    -d ./results/LSTM-tr-clinical \
-    -d ./results/LSTM-tr-healthy \
-    -e ./results/ETC-wake \
-    -o ./final_figures
+    -d "$RESULTS_DIR"/LogReg-tr-healthy \
+    -d "$RESULTS_DIR"/LogReg-tr-clinical \
+    -d "$RESULTS_DIR"/RandomForest-tr-clinical \
+    -d "$RESULTS_DIR"/RandomForest-tr-healthy \
+    -d "$RESULTS_DIR"/LSTM-tr-clinical \
+    -d "$RESULTS_DIR"/LSTM-tr-healthy \
+    -e "$RESULTS_DIR"/ETC-wake \
+    -o "$FIGURES_DIR"
 
 python mape_plots.py \
     --minimum-waso-minutes 5 \
-    -d ./results/LogReg-tr-healthy \
-    -d ./results/LogReg-tr-clinical \
-    -d ./results/RandomForest-tr-healthy \
-    -d ./results/RandomForest-tr-clinical \
-    -d ./results/LSTM-tr-healthy \
-    -d ./results/LSTM-tr-clinical \
+    --absolute \
+    --extra-data ./weaver_reference.json \
+    -d "$RESULTS_DIR"/LogReg-tr-healthy \
+    -d "$RESULTS_DIR"/LogReg-tr-clinical \
+    -d "$RESULTS_DIR"/RandomForest-tr-healthy \
+    -d "$RESULTS_DIR"/RandomForest-tr-clinical \
+    -d "$RESULTS_DIR"/LSTM-tr-healthy \
+    -d "$RESULTS_DIR"/LSTM-tr-clinical \
     -n "LogReg (Healthy)" -n "LogReg (Clinical)" \
     -n "RF (Healthy)" -n "RF (Clinical)" \
     -n "LSTM (Healthy)" -n "LSTM (Clinical)" \
-    -o ./final_figures
+    -o "$FIGURES_DIR"
 
 # This creates a figure that shows a DREAMT subject with high AUROC for ETC wake model.
 # And it colors the true wake/sleep states and the predicted wake/sleep states (at validation set 95% threshold).
