@@ -214,7 +214,7 @@ class LogRegAnalyzer(KernelAnalyzer):
                         self._compute_effective_kernel()
                         return True
         else:
-            print("MOdel does not have .model")
+            print("Model does not have .model")
 
         return False
 

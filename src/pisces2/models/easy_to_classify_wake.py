@@ -29,7 +29,7 @@ class EasyToClassifyWakeConfig(ModelConfig):
 
     num_classes: int = 2
     kernel_width: int = 31
-    mean_cutoff_scalar: float = 1.0
+    mean_cutoff_scalar: float = 0.0
     x_length: int = constants.MAX_INPUT_LEN // 2
     y_length: int = constants.MAX_INPUT_LEN // 2
     returns_logits: bool = True
@@ -398,15 +398,19 @@ class EasyToClassifyWakeClassifier(CVKerasWrapper):
                 x
             )
 
-        # Convert to class logits
-        outputs = ProbabilityOutputLayer(num_classes=self.num_classes, name="output")(x)
+        # Take this convolution to be class logits.
+        # If we want proba, take softmax
+        x = keras.ops.squeeze(x)
+        outputs = keras.ops.stack([x, keras.ops.zeros_like(x)], axis=-1)
+        if self.returns_logits:
+            outputs = keras.ops.softmax(outputs)
 
         return keras.Model(
             inputs=inputs, outputs=outputs, name="EasyToClassifyWakeClassifier"
         )
 
     def returns_logits(self) -> bool:
-        return True
+        return self.config.returns_logits
 
     def train_with_callbacks(
         self,

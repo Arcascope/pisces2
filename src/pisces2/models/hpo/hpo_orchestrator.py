@@ -457,6 +457,11 @@ class HPOOrchestrator:
                     self.study,
                     self.hpo_config.visualization_dir / "visualizations"
                 )
+                
+                # Special visualization for ETC models
+                if self.model_type in ["etc", "etc_wake", "easy_to_classify"]:
+                    visualizer.plot_etc_kernel(self.study.best_params)
+                
                 visualizer.generate_all_visualizations(create_html=True, create_png=True)
             except Exception as e:
                 print(f"⚠️  Error generating final visualizations: {e}")

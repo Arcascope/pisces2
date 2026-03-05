@@ -221,28 +221,11 @@ class CVOrchestrator:
 
     def _prepare_data(self) -> ModelIOBundle:
         """Prepare features using model's preprocessing pipeline."""
-
-        io_bundle: ModelIOBundle
-
-        # prepare_io appends "{fs}Hz/" to feature_cache_dir before writing/reading
-        # cache files. Pass the same resolved path to load_data so it can skip
-        # CSV loading for subjects that are already cached.
-        fs = self.processing_kwargs.get("fs", 32.0)
-        load_cache_dir = (
-            self.feature_cache_dir / f"{fs}Hz"
-            if self.feature_cache_dir is not None
-            else None
-        )
-        loaded_sets = proc.load_data(
-            self.data_sets,
-            cache_dir=load_cache_dir,
-        )
-
-        io_bundle = proc.prepare_io(
+        io_bundle = proc.load_and_prepare(
+            data_sets=self.data_sets,
             processing_type=self.processing_type,
             processing_kwargs=self.processing_kwargs,
-            data_tuples=loaded_sets,
-            feature_cache_dir=self.feature_cache_dir,
+            feature_cache_dir=self.cv_config.feature_cache_dir,
             target_x_length=self.model_config.x_length,
             target_y_length=self.model_config.y_length,
         )

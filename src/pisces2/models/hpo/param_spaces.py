@@ -248,6 +248,52 @@ class ParamSpaceRegistry:
         return float(np.average(scores, weights=weights))
 
     @staticmethod
+    def etc_wake_space(trial: optuna.Trial, base_config: Any) -> Dict[str, Any]:
+        """
+        EasyToClassifyWake (ETC) hyperparameter search space.
+
+        Searches over the Gaussian smoother parameters. From logistic regression
+        kernel analysis we know the optimum is a narrow, high-amplitude Gaussian,
+        so the ranges are biased accordingly.
+
+        Args:
+            trial: Optuna trial object
+            base_config: Base EasyToClassifyWakeConfig to use as starting point
+
+        Returns:
+            Dictionary of hyperparameters to override in the config
+        """
+        return {
+            # half_sigma_per_kernel: higher = narrower Gaussian
+            # (sigma = kernel_width / (2 * half_sigma_per_kernel))
+            "half_sigma_per_kernel": trial.suggest_float(
+                "half_sigma_per_kernel", 1.0, 50
+            ),
+            # norm_constant: amplitude scaling of the Gaussian kernel
+            "norm_constant": trial.suggest_float("norm_constant", 0.1, 5.0),
+            # kernel_width: width of the convolution kernel (odd values)
+            "kernel_width": trial.suggest_int("kernel_width", 91, 121),
+            # mean_cutoff_scalar: controls centering aggressiveness
+            "mean_cutoff_scalar": 0.0,
+        }
+
+    @staticmethod
+    def etc_wake_complexity(params: Dict[str, Any]) -> float:
+        """Normalized complexity for ETC wake in [0, 1].
+
+        Wider kernels are more complex (more smoothing context).
+        """
+        scores = []
+        weights = []
+        if "kernel_width" in params:
+            scores.append((params["kernel_width"] - 11) / (101 - 11))
+            weights.append(1.0)
+        if not scores:
+            return 0.0
+        weights = np.array(weights)
+        return float(np.average(scores, weights=weights))
+
+    @staticmethod
     def get_space_for_model(model_name: str) -> Callable:
         """
         Get the appropriate search space function for a model type.
@@ -267,6 +313,9 @@ class ParamSpaceRegistry:
             "logreg": ParamSpaceRegistry.logreg_space,
             "logreg_tv": ParamSpaceRegistry.logreg_tv_space,
             "transformer": ParamSpaceRegistry.transformer_space,
+            "etc": ParamSpaceRegistry.etc_wake_space,
+            "etc_wake": ParamSpaceRegistry.etc_wake_space,
+            "easy_to_classify": ParamSpaceRegistry.etc_wake_space,
         }
 
         if model_name not in spaces:
@@ -290,5 +339,8 @@ class ParamSpaceRegistry:
             "logreg": ParamSpaceRegistry.logreg_complexity,
             "logreg_tv": ParamSpaceRegistry.logreg_complexity,
             "transformer": ParamSpaceRegistry.transformer_complexity,
+            "etc": ParamSpaceRegistry.etc_wake_complexity,
+            "etc_wake": ParamSpaceRegistry.etc_wake_complexity,
+            "easy_to_classify": ParamSpaceRegistry.etc_wake_complexity,
         }
         return fns.get(model_name, lambda params: 0.0)
