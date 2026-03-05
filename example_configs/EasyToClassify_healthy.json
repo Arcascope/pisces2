@@ -1,13 +1,19 @@
 {
   "enable_plotting": true,
   "processing_config": {
-    "type": "frequency_sum"
+    "type": "frequency_sum",
+    "kwargs": {
+      "time_downsample_rate": 2,
+      "normalization_mode": "original_norm"
+    }
   },
   "model_config": {
     "name": "etc",
     "kernel_width": 71,
     "mean_cutoff_scalar": 0.0,
-    "num_classes": 2
+    "num_classes": 2,
+    "x_length": 1500,
+    "y_length": 1500
   },
   "cv_config": {
     "run_extn": "ETC-wake",

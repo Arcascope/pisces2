@@ -14,8 +14,8 @@
     "feature_channels": 1,
     "local_hidden_dim": 48,
     "global_hidden_dim": 96,
-    "x_length": 1024,
-    "y_length": 1024
+    "x_length": 1500,
+    "y_length": 1500
   },
   "cv_config": {
     "run_extn": "LSTM-tr-healthy",
@@ -23,10 +23,7 @@
       "walch_et_al"
     ],
     "testing_sets": [
-      "walch_et_al",
-      "hf_cleaned",
-      "dreamt",
-      "weaver"
+      "walch_et_al"
     ],
     "validation_sets": [
       "hf_healthy"
