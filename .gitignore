@@ -37,3 +37,4 @@ samconfig.toml
 example_configs/*
 CLAUDE.md
 **/training_artifacts/*
+run_scripts/*
