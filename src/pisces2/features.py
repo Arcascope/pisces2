@@ -1,3 +1,9 @@
+"""Frequency-domain feature extraction from spectrograms for sleep classification.
+
+Each feature class takes a ``senpy.SpectrogramResult`` (shape ``(n_epochs, n_frequencies)``)
+and returns a 1-D or 2-D numpy array of extracted features.
+"""
+
 from pathlib import Path
 from typing import Callable
 from enum import Enum, auto
@@ -135,7 +141,13 @@ class FrequencyCallable(FrequencyFeature):
 
 
 class SpectrogramFeature(FrequencyFeature):
-    """Return the full spectrogram as is. Optionally apply frequency band filtering."""
+    """Return the spectrogram, optionally filtered to ``[fmin, fmax]`` Hz and time-downsampled.
+
+    Args:
+        fmin: Lower frequency bound (Hz). None means no lower bound.
+        fmax: Upper frequency bound (Hz). None means no upper bound.
+        time_downsample_rate: Keep every N-th time step (1 = no downsampling).
+    """
 
     def __init__(
         self,
@@ -322,10 +334,9 @@ class FrequencyBandPeaks(FrequencyFeature):
 
 
 class HeartRateFeature(FrequencyBandPeaks):
-    """Extract heart rate feature from spectrogram."""
+    """Extract heart rate as the dominant peak frequency in the 0.5--2.0 Hz band (30--120 BPM)."""
 
     def __init__(self, **kwargs):
-        # Typical heart rate band: 30 BPM to 120 BPM
         super().__init__(fmin=30 / 60, fmax=120 / 60, peak_scalar=1.0, **kwargs)
 
     @property
@@ -337,7 +348,13 @@ class HeartRateFeature(FrequencyBandPeaks):
 
 
 def get_feature_by_name(name: str, **kwargs) -> FrequencyFeature | None:
-    """Factory function to get feature extractor by name."""
+    """Return a ``FrequencyFeature`` instance for *name*, or ``None`` if unknown.
+
+    Supported names (case-sensitive): ``"spectrogram"`` / ``"SpectrogramFeature"``,
+    ``"frequency_sum"`` / ``"FrequencySum"``, ``"frequency_band_average"``,
+    ``"frequency_index"``, ``"frequency_band_peaks"``, ``"heart_rate"``.
+    Extra ``kwargs`` are forwarded to the feature constructor.
+    """
     feature_classes = {
         "SpectrogramFeature": SpectrogramFeature,
         "spectrogram": SpectrogramFeature,

@@ -435,7 +435,7 @@ def load_data(
             if cache_dir is not None:
                 cache_name = cache_dir / get_features_cache_name(data_set.name, subject_id)
                 if cache_name.exists():
-                    print("Cached features found at:", str(cache_name.resolve()))
+                    print(f"[load_data] cache HIT: {cache_name}")
                     loaded_data.append(
                         NamedDF(
                             subject_id=subject_id,
@@ -445,6 +445,8 @@ def load_data(
                         )
                     )
                     continue
+            if cache_dir is not None:
+                print(f"[load_data] cache MISS: {cache_name}")
             accel_df, psg_df = pds.get_subject_data(data_set, subject_id)
             id_str = f"{data_set.name} subject {subject_id}"
             if accel_df is None:
@@ -635,3 +637,61 @@ def prepare_io(
     )
 
     return io_bundle
+
+
+def resolve_feature_cache_dir(
+    processing_type: str,
+    feature_cache_dir: Path | None,
+    processing_kwargs: dict = {},
+) -> Path | None:
+    """Return the Hz-aware feature cache directory.
+
+    Both ``load_data`` and ``prepare_io`` need to agree on where cached
+    feature files live.  ``prepare_io`` appends ``{fs}Hz/`` internally,
+    so callers that want to pass the resolved path to ``load_data`` (to
+    skip raw-data loading for already-cached subjects) should use this
+    helper.
+    """
+    if feature_cache_dir is None:
+        return None
+    fs = processing_kwargs.get("fs", 32.0)
+    return feature_cache_dir / processing_type / f"{fs}Hz"
+
+
+def load_and_prepare(
+    data_sets: List[pds.DataSetObject],
+    processing_type: str,
+    processing_kwargs: dict,
+    feature_cache_dir: Path | None,
+    target_x_length: int = constants.MAX_INPUT_LEN,
+    target_y_length: int | None = None,
+    plots: bool = True,
+) -> ModelIOBundle:
+    """Load raw data and prepare features in one call.
+
+    Correctly resolves the Hz-aware cache directory for both the raw-data
+    loading step (``load_data``) and the feature-computation step
+    (``prepare_io``), so cached features are always found.
+    """
+    # Prefix with processing_type to match CVOrchestrator.feature_cache_dir
+    typed_cache_dir = (
+        feature_cache_dir / processing_type
+        if feature_cache_dir is not None
+        else None
+    )
+    load_cache_dir = resolve_feature_cache_dir(
+        processing_type=processing_type,
+        feature_cache_dir=feature_cache_dir,
+        processing_kwargs=processing_kwargs,
+    )
+    print(f"[load_and_prepare] load_cache_dir={load_cache_dir}")
+    loaded_sets = load_data(data_sets, cache_dir=load_cache_dir)
+    return prepare_io(
+        processing_type=processing_type,
+        processing_kwargs=processing_kwargs,
+        data_tuples=loaded_sets,
+        feature_cache_dir=typed_cache_dir,
+        target_x_length=target_x_length,
+        target_y_length=target_y_length,
+        plots=plots,
+    )

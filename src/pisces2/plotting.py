@@ -1,3 +1,5 @@
+"""Plotting utilities for cross-validation results, hypnograms, and model comparisons."""
+
 import os
 from pathlib import Path
 import sys

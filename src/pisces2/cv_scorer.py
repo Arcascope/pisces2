@@ -557,7 +557,6 @@ class CrossValidationScorer(CSVLogger):
                 )
 
             # Evaluate with both thresholds
-            print(f"!!! EVALUATING {subject_id}")
             metrics = self.evaluate_single_subject(
                 y_true=y_true_subj,
                 y_pred_proba=y_pred_proba_subj,

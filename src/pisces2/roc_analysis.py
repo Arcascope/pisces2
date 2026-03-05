@@ -1,3 +1,5 @@
+"""ROC curve computation and aggregation for cross-validation experiments."""
+
 import argparse
 from dataclasses import dataclass
 import os
@@ -27,6 +29,8 @@ def parse_arguments():
 
 @dataclass
 class ROCResult:
+    """Per-subject one-vs-rest ROC curve data (FPR, TPR, thresholds, and AUROC)."""
+
     unique_id: str
     test_id: str
     test_data_set: str
@@ -116,6 +120,8 @@ class ROCResult:
 
 
 class ROCResultCollection:
+    """Collection of ``ROCResult`` objects for computing aggregate ROC statistics."""
+
     def __init__(self, roc_list: List[ROCResult]):
         self.roc_list = roc_list
 

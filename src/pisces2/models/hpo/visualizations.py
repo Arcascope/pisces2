@@ -319,8 +319,62 @@ class HPOVisualizer:
         plt.savefig(self.png_dir / "trial_timeline.png", dpi=150, bbox_inches='tight')
         plt.close()
 
+    def plot_etc_kernel(self, best_params: dict):
+        """
+        Plot the Gaussian kernel for the ETC model.
+
+        Args:
+            best_params: Best hyperparameters from the study
+        """
+        kernel_width = best_params.get("kernel_width", 101)
+        half_sigma = best_params.get("half_sigma_per_kernel", 3.0)
+        norm_constant = best_params.get("norm_constant", 1.0)
+
+        # Replicate the logic from GaussianSmoothingLayer
+        # sigma = kernel_width / (2.0 * half_sigma)
+        sigma = kernel_width / (2.0 * half_sigma)
+        
+        # x is in timestamps, centered at 0
+        # tf.linspace(-half_sigma_per_kernel * sigma, half_sigma_per_kernel * sigma, kernel_width)
+        x = np.linspace(-half_sigma * sigma, half_sigma * sigma, kernel_width)
+        kernel = np.exp(-0.5 * (x / sigma) ** 2) * norm_constant
+
+        # Convert x to minutes (1 timestamp = 30 seconds = 0.5 minutes)
+        x_minutes = x * 0.5
+
+        fig, ax = plt.subplots(figsize=(10, 6))
+        ax.plot(x_minutes, kernel, linewidth=2, color='firebrick')
+        ax.fill_between(x_minutes, kernel, alpha=0.2, color='firebrick')
+
+        ax.set_xlabel('Time (minutes from center)', fontsize=12)
+        ax.set_ylabel('Kernel Value', fontsize=12)
+        ax.set_title(f'ETC Best Gaussian Kernel\n'
+                     f'(σ={sigma:.2f} samples, norm={norm_constant:.2f})',
+                     fontsize=14, fontweight='bold')
+        ax.grid(True, alpha=0.3)
+
+        # Mark center
+        ax.axvline(x=0, color='black', linestyle='--', alpha=0.5)
+
+        plt.tight_layout()
+        plt.savefig(self.png_dir / "etc_best_kernel.png", dpi=150, bbox_inches='tight')
+        plt.close()
+        print("    ✓ ETC kernel plot generated")
+
     def _create_summary_report(self):
         """Create comprehensive HTML summary report."""
+        # Check if ETC kernel plot exists
+        etc_plot_html = ""
+        if (self.png_dir / "etc_best_kernel.png").exists():
+            etc_plot_html = """
+    <div class="section">
+        <h2>🔬 ETC Model Kernel</h2>
+        <div class="image-container">
+            <img src="png/etc_best_kernel.png" alt="ETC Best Gaussian Kernel">
+        </div>
+    </div>
+    """
+
         html_content = f"""
 <!DOCTYPE html>
 <html>
@@ -478,6 +532,8 @@ class HPOVisualizer:
             </tbody>
         </table>
     </div>
+
+    {etc_plot_html}
 
     <div class="section">
         <h2>📈 Static Visualizations</h2>

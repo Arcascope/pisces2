@@ -1,3 +1,5 @@
+"""CLI tool for analysing cross-validation result CSVs and producing summary heatmaps."""
+
 import argparse
 import sys
 from pathlib import Path

@@ -39,6 +39,7 @@ from pisces2.model_io import ModelIOBundle
 from pisces2.data_sets import DataSetObject
 from pisces2 import templates
 from pisces2.models.hpo import HPOConfig, HPOOrchestrator
+from pisces2.models.random_forests import RandomForestConfig
 from pisces2.models.sklearn_rf_hpo import (
     SklearnRFHPOConfig,
     merge_hpo_shard_results,
@@ -373,14 +374,14 @@ def run_hpo_from_json(json_dict: dict):
     print("DATA PREPARATION")
     print("=" * 80)
 
-    loaded_sets = proc.load_data(data_sets, cache_dir=None)
-    io_bundle = proc.prepare_io(
+    io_bundle = proc.load_and_prepare(
+        data_sets=data_sets,
         processing_type=processing_type,
         processing_kwargs=processing_kwargs,
-        data_tuples=loaded_sets,
-        feature_cache_dir=None,
+        feature_cache_dir=FEATURE_CACHE_DIR,
         target_x_length=model_config.x_length,
         target_y_length=model_config.y_length,
+        plots=False,
     )
 
     # Map y labels to match num_classes (same as cv_orchestrator._prepare_y)
@@ -453,8 +454,9 @@ def run_hpo_from_json(json_dict: dict):
         hpo_config.storage = f"sqlite:///{db_path}"
         print(f"HPO study storage: {db_path}")
 
-    if hpo_config.visualization_dir:
-        hpo_config.visualization_dir.mkdir(parents=True, exist_ok=True)
+    if hpo_config.visualization_dir is None:
+        hpo_config.visualization_dir = output_dir
+    hpo_config.visualization_dir.mkdir(parents=True, exist_ok=True)
 
     # Create HPO orchestrator
     orchestrator = HPOOrchestrator(
@@ -807,6 +809,36 @@ def create_example_configs():
     # Logistic Regression
 
 
+def _run_sklearn_hpo_cli(json_dict: dict, hpo_config_dict: dict, args):
+    """Run sklearn-based HPO from CLI args (RF models only). Exits when done."""
+    if args.shard_mod is not None and args.shard_residue is None:
+        return_codes = spawn_shard_workers(args.shard_mod)
+        _hpo_run_extn = json_dict.get("cv_config", {}).get("run_extn")
+        if args.run_extn:
+            _hpo_run_extn = args.run_extn
+        if _hpo_run_extn:
+            _merge_dir = RESULTS_BASE_DIR / _hpo_run_extn
+        else:
+            import time as _time
+            _merge_dir = RESULTS_BASE_DIR / f"RF_HPO_{int(_time.time())}"
+        print(f"\nMerging shard results in: {_merge_dir}")
+        merge_hpo_shard_results(_merge_dir, args.shard_mod)
+        exit(0 if all(rc == 0 for rc in return_codes) else 1)
+
+    print("\n" + "=" * 80)
+    print("SKLEARN RF HPO MODE")
+    print("=" * 80 + "\n")
+    results = timed_run_wrapper(
+        run_sklearn_rf_hpo_from_json,
+        json_dict,
+        hpo_config_dict,
+        shard_residue=args.shard_residue,
+        shard_mod=args.shard_mod,
+    )
+    print("\n✓ Done!")
+    exit(0)
+
+
 # =============================================================================
 # Main Entry Point
 # =============================================================================
@@ -892,12 +924,6 @@ Examples:
         help="Override results base directory"
     )
 
-    # Experiment modes
-    parser.add_argument(
-        "--hpo",
-        action="store_true",
-        help="Run hyperparameter optimization mode"
-    )
     parser.add_argument(
         "--batch", "-b",
         action="store_true",
@@ -1066,7 +1092,7 @@ Examples:
         json_dict["title_tag"] = args.title_tag
 
     # ------------------------------------------------------------------ #
-    # Sklearn RF HPO mode (--hpoc)
+    # HPO mode (--hpoc): sklearn for RF models, Optuna for everything else
     # ------------------------------------------------------------------ #
     if args.hpo_config:
         hpo_config_path = Path(args.hpo_config)
@@ -1076,35 +1102,14 @@ Examples:
         with open(hpo_config_path) as _f:
             hpo_config_dict = json.load(_f)
 
-        # Fan-out: spawn shard workers (they will each pick up --hpoc too)
-        if args.shard_mod is not None and args.shard_residue is None:
-            return_codes = spawn_shard_workers(args.shard_mod)
-            # After all workers finish, merge their shard CSVs
-            _hpo_run_extn = json_dict.get("cv_config", {}).get("run_extn")
-            if args.run_extn:
-                _hpo_run_extn = args.run_extn
-            if _hpo_run_extn:
-                _merge_dir = RESULTS_BASE_DIR / _hpo_run_extn
-            else:
-                import time as _time
-                _merge_dir = RESULTS_BASE_DIR / f"RF_HPO_{int(_time.time())}"
-            print(f"\nMerging shard results in: {_merge_dir}")
-            merge_hpo_shard_results(_merge_dir, args.shard_mod)
-            exit(0 if all(rc == 0 for rc in return_codes) else 1)
+        model_name = json_dict.get("model_config", {}).get("name", "")
+        config_class = get_config_by_name(model_name)
 
-        # Worker / single-process execution
-        print("\n" + "=" * 80)
-        print("SKLEARN RF HPO MODE")
-        print("=" * 80 + "\n")
-        results = timed_run_wrapper(
-            run_sklearn_rf_hpo_from_json,
-            json_dict,
-            hpo_config_dict,
-            shard_residue=args.shard_residue,
-            shard_mod=args.shard_mod,
-        )
-        print("\n✓ Done!")
-        exit(0)
+        if issubclass(config_class, RandomForestConfig):
+            _run_sklearn_hpo_cli(json_dict, hpo_config_dict, args)
+        else:
+            # Non-sklearn model: route to Optuna HPO
+            json_dict["hpo_config"] = hpo_config_dict
 
     # ------------------------------------------------------------------ #
     # Standard CV / Optuna HPO mode
@@ -1122,7 +1127,7 @@ Examples:
         json_dict["shard_residue"] = args.shard_residue
 
     # Check if HPO mode
-    if args.hpo or "hpo_config" in json_dict:
+    if "hpo_config" in json_dict:
         print("\n" + "=" * 80)
         print("HPO MODE ENABLED")
         print("=" * 80 + "\n")
