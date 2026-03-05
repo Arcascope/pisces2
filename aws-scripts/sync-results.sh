@@ -23,7 +23,7 @@ LOCAL_DIR="${2:-results/${RUN_EXTN}}"
 S3_BUCKET="${S3_BUCKET:?S3_BUCKET env var is required}"
 AWS_REGION="${AWS_REGION:-$(aws configure get region)}"
 
-S3_PATH="s3://${S3_BUCKET}/pisces2-results/${RUN_EXTN}/"
+S3_PATH="s3://${S3_BUCKET}/${RUN_EXTN}/"
 
 echo "=== Syncing results ==="
 echo "From: ${S3_PATH}"

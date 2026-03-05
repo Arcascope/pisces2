@@ -7,10 +7,13 @@
 # Usage — separate config files (mirrors run_config.py CLI flags):
 #   ./aws-scripts/invoke.sh -mc model.json -cvc cv.json -tc training.json [-pc processing.json]
 #
+# Usage — sklearn RF HPO (mirrors run_config.py --hpo-config / -hpoc):
+#   ./aws-scripts/invoke.sh -mc model.json -cvc cv.json -tc training.json -hpoc hpo.json
+#
 # Optional flags (can be combined with either form above):
 #   --async / -a          Fire-and-forget (default: synchronous, waits up to 15 min)
-#   --shard-mod N         Fan-out: spawn N async Lambda workers (-mod alias)
-#   --shard-residue R     Worker mode: this shard's residue index (-res alias)
+#   --shard-mod N / -mod N   Fan-out: spawn N async Lambda workers
+#   --shard-residue R / -res R  Worker mode: this shard's residue index
 #   --run-extn NAME       Override cv_config.run_extn (output directory name)
 #   --enable-plotting / --no-enable-plotting
 #   --dry-run             Print the assembled payload without invoking
@@ -30,6 +33,7 @@ MC_FILE=""
 CVC_FILE=""
 TC_FILE=""
 PC_FILE=""
+HPOC_FILE=""
 ASYNC=""
 SHARD_MOD=""
 SHARD_RESIDUE=""
@@ -44,6 +48,7 @@ while [[ $# -gt 0 ]]; do
         --cv-config|-cvc)   CVC_FILE="$2";        shift 2 ;;
         --training-config|-tc) TC_FILE="$2";      shift 2 ;;
         --processing-config|-pc) PC_FILE="$2";    shift 2 ;;
+        --hpo-config|-hpoc) HPOC_FILE="$2";       shift 2 ;;
         --async|-a)         ASYNC="--async";       shift   ;;
         --shard-mod|-mod)   SHARD_MOD="$2";       shift 2 ;;
         --shard-residue|-res) SHARD_RESIDUE="$2"; shift 2 ;;
@@ -65,6 +70,7 @@ if [[ -z "$JSON_FILE" && -z "$MC_FILE" && -z "$CVC_FILE" && -z "$TC_FILE" ]]; th
 Usage:
   Single file:    ./aws-scripts/invoke.sh --json config.json [options]
   Separate files: ./aws-scripts/invoke.sh -mc model.json -cvc cv.json -tc training.json [-pc proc.json] [options]
+  Sklearn HPO:    ... same as above + -hpoc hpo_config.json
 
 Options:
   --async / -a            Fire-and-forget invocation
@@ -72,6 +78,7 @@ Options:
   --shard-residue R / -res R  Worker mode: this shard index
   --run-extn NAME         Override output directory name
   --enable-plotting / --no-enable-plotting
+  --hpo-config / -hpoc    Sklearn RF HPO config JSON (param_grid, search_type, ...)
   --dry-run               Print payload without invoking
 EOF
     exit 1
@@ -83,42 +90,40 @@ fi
 PAYLOAD_FILE=$(mktemp /tmp/lambda-payload-XXXX.json)
 trap "rm -f '$PAYLOAD_FILE'" EXIT
 
-python3 - <<PYEOF
+python3 - \
+    "$JSON_FILE" "$MC_FILE" "$CVC_FILE" "$TC_FILE" "$PC_FILE" "$HPOC_FILE" \
+    "$SHARD_MOD" "$SHARD_RESIDUE" "$RUN_EXTN" "$ENABLE_PLOTTING" \
+    "$PAYLOAD_FILE" \
+<<'PYEOF'
 import json, sys
+
+(json_file, mc, cvc, tc, pc, hpoc,
+ shard_mod, shard_res, run_extn, plotting,
+ payload_file) = [a or None for a in sys.argv[1:]]
 
 payload = {}
 
-# Single combined file
-json_file = ${JSON_FILE:+"'$JSON_FILE'"} or None
 if json_file:
     with open(json_file) as f:
         payload = json.load(f)
 
-# Separate config files
-for key, path_str in [
-    ("model_config",    ${MC_FILE:+"'$MC_FILE'"}  or None),
-    ("cv_config",       ${CVC_FILE:+"'$CVC_FILE'"} or None),
-    ("training_config", ${TC_FILE:+"'$TC_FILE'"}  or None),
-    ("processing_config", ${PC_FILE:+"'$PC_FILE'"} or None),
+for key, path in [
+    ("model_config",       mc),
+    ("cv_config",          cvc),
+    ("training_config",    tc),
+    ("processing_config",  pc),
+    ("sklearn_hpo_config", hpoc),
 ]:
-    if path_str:
-        with open(path_str) as f:
+    if path:
+        with open(path) as f:
             payload[key] = json.load(f)
 
-# CLI overrides
-shard_mod  = ${SHARD_MOD:+"$SHARD_MOD"}  if "${SHARD_MOD}"  else None
-shard_res  = ${SHARD_RESIDUE:+"$SHARD_RESIDUE"} if "${SHARD_RESIDUE}" else None
-run_extn   = "${RUN_EXTN}"   or None
-plotting   = "${ENABLE_PLOTTING}" or None
+if shard_mod:  payload["shard_mod"]     = int(shard_mod)
+if shard_res:  payload["shard_residue"] = int(shard_res)
+if run_extn:   payload.setdefault("cv_config", {})["run_extn"] = run_extn
+if plotting:   payload["enable_plotting"] = plotting == "true"
 
-if shard_mod  is not None: payload["shard_mod"]      = int(shard_mod)
-if shard_res  is not None: payload["shard_residue"]  = int(shard_res)
-if run_extn:
-    payload.setdefault("cv_config", {})["run_extn"] = run_extn
-if plotting is not None:
-    payload["enable_plotting"] = plotting == "true"
-
-with open("$PAYLOAD_FILE", "w") as f:
+with open(payload_file, "w") as f:
     json.dump(payload, f, indent=2)
 
 print(json.dumps(payload, indent=2))

@@ -10,8 +10,9 @@ shard parameters for parallelised LOO cross-validation:
         "processing_config": { ... },   # optional
         "shard_mod":      5,            # optional: total number of shards
         "shard_residue":  2,            # optional: this worker's shard index (0-based)
-        "data_s3_bucket": "my-bucket",  # optional: override DATA_S3_BUCKET env var
-        "data_s3_prefix": "data",       # optional: override DATA_S3_PREFIX env var
+        "data_s3_bucket":               "pisces2-data",  # optional: override DATA_S3_BUCKET env var
+        "data_s3_prefix":               "data",          # optional: override DATA_S3_PREFIX env var
+        "data_s3_feature_cache_prefix": "feature_cache", # optional: override DATA_S3_FEATURE_CACHE_PREFIX env var
     }
 
 Sklearn RF HPO mode — add "sklearn_hpo_config" to the event:
@@ -35,7 +36,7 @@ Sklearn RF HPO mode — add "sklearn_hpo_config" to the event:
         },
         "shard_mod":      4,            # optional: split param grid across 4 workers
         "shard_residue":  0,            # optional: this worker handles combos i%4==0
-        "data_s3_bucket": "my-bucket",
+        "data_s3_bucket": "pisces2-data",
         "data_s3_prefix": "data",
     }
 
@@ -60,11 +61,12 @@ Worker (both shard_mod and shard_residue present):
 
 Environment variables
 ---------------------
-S3_BUCKET                   Destination bucket for result uploads (required for upload).
-DATA_S3_BUCKET              Source bucket for data downloads (optional).
-DATA_S3_PREFIX              Key prefix for data in DATA_S3_BUCKET (default: "data").
-LAMBDA_FUNCTION_NAME        Override the target function name for fan-out invocations.
-RESULTS_AWS_ACCESS_KEY_ID   Separate AWS credentials for result uploads (optional).
+S3_BUCKET                        Results bucket; uploads go to s3://<S3_BUCKET>/<run_extn>/.
+DATA_S3_BUCKET                   Source bucket for data + feature cache downloads.
+DATA_S3_PREFIX                   Key prefix for training data (default: "data").
+DATA_S3_FEATURE_CACHE_PREFIX     Key prefix for feature cache (default: "feature_cache").
+LAMBDA_FUNCTION_NAME             Override the target function name for fan-out invocations.
+RESULTS_AWS_ACCESS_KEY_ID        Separate AWS credentials for result uploads (optional).
 RESULTS_AWS_SECRET_ACCESS_KEY
 RESULTS_AWS_DEFAULT_REGION
 """
@@ -188,7 +190,10 @@ def handler(event, context):
         # ── Normal / worker mode ───────────────────────────────────────────
         import run_config
 
-        # Optionally download dataset files from S3 to /tmp before running
+        # Optionally download dataset files and feature cache from S3 to /tmp.
+        # Both live in the same data bucket under separate prefixes:
+        #   s3://<DATA_S3_BUCKET>/data/          -> /tmp/data/
+        #   s3://<DATA_S3_BUCKET>/feature_cache/ -> /tmp/feature_cache/
         data_s3_bucket = event.get("data_s3_bucket") or os.environ.get("DATA_S3_BUCKET")
         if data_s3_bucket:
             data_s3_prefix = event.get("data_s3_prefix") or os.environ.get(
@@ -198,6 +203,14 @@ def handler(event, context):
                 s3_bucket=data_s3_bucket,
                 s3_prefix=data_s3_prefix,
                 local_dir=Path(run_config.DATA_BASE_DIR),
+            )
+            feature_cache_prefix = event.get("data_s3_feature_cache_prefix") or os.environ.get(
+                "DATA_S3_FEATURE_CACHE_PREFIX", "feature_cache"
+            )
+            download_data_from_s3(
+                s3_bucket=data_s3_bucket,
+                s3_prefix=feature_cache_prefix,
+                local_dir=Path(run_config.FEATURE_CACHE_DIR),
             )
 
         # Run the experiment
@@ -229,14 +242,14 @@ def handler(event, context):
 
         results_dir = run_config.RESULTS_BASE_DIR / run_extn
 
-        # Upload results to S3
-        # All shards upload to the same s3://<bucket>/pisces2-results/<run_extn>/
-        # prefix, which preserves the shards/<R>_of_<N>/ subdirectory structure.
-        # This makes combine_shards.py work directly on a local sync of that prefix.
+        # Upload results to S3.
+        # Results go to s3://<S3_BUCKET>/<run_extn>/, preserving the
+        # shards/<R>_of_<N>/ subdirectory structure so that combine_shards.py
+        # works directly on a local sync of that prefix.
         s3_bucket = os.environ.get("S3_BUCKET")
         s3_path = None
         if s3_bucket and results_dir.exists():
-            s3_path = f"s3://{s3_bucket}/pisces2-results/{run_extn}/"
+            s3_path = f"s3://{s3_bucket}/{run_extn}/"
             print(f"Uploading results to {s3_path}")
             upload_to_s3(results_dir, s3_path)
             print("Upload complete.")
@@ -265,6 +278,9 @@ def handler(event, context):
             "summary_metrics": summary_metrics,
         }
 
-    except Exception:
+    except BaseException:
+        # BaseException catches SystemExit / sys.exit() in addition to Exception,
+        # which is important because sys.exit() bypasses 'except Exception' and
+        # shows up in CloudWatch as Runtime.ExitError with no traceback.
         traceback.print_exc()
         raise

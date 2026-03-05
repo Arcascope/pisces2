@@ -25,6 +25,10 @@ WORKDIR ${LAMBDA_TASK_ROOT}
 COPY pyproject.toml README.md ./
 COPY src/ src/
 RUN pip install . --no-cache-dir
+# Force CPU-only TF: the 'tensorflow' package bundles CUDA detection code that
+# calls os._exit() on some AL2023 paths when no GPU/CUDA is present.
+# tensorflow-cpu is the same version but skips all CUDA initialization entirely.
+RUN pip install tensorflow-cpu --force-reinstall --no-cache-dir
 
 # boto3 (Lambda invocations + S3) and awscli (s3 sync) are not in pyproject.toml
 RUN pip install boto3 awscli --no-cache-dir
@@ -33,11 +37,15 @@ RUN pip install boto3 awscli --no-cache-dir
 COPY aws_handler.py .
 COPY run_config.py .
 
-# Matplotlib must not try to open a display
+# Lambda's home dir (/home/sbx_user1051) is read-only; point HOME to /tmp so
+# that any library trying to write ~/.config/* or ~/.cache/* uses /tmp instead.
+ENV HOME=/tmp
+
+# Matplotlib must not try to open a display, and its config/cache must be writable
 ENV MPLBACKEND=agg
+ENV MPLCONFIGDIR=/tmp/matplotlib
 
 # Suppress verbose TF startup logs and disable XLA auto-jit
-# (same flags used in Dockerfile.runpod)
 ENV TF_CPP_MIN_LOG_LEVEL=2
 ENV TF_XLA_FLAGS=--tf_xla_auto_jit=0
 

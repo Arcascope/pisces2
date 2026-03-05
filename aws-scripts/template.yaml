@@ -25,20 +25,26 @@ Parameters:
 
   S3Bucket:
     Type: String
-    Description: S3 bucket for uploading results (s3://<bucket>/pisces2-results/…)
+    Description: >
+      Results bucket.  Each run uploads to s3://<S3_BUCKET>/<run_extn>/.
 
   DataS3Bucket:
     Type: String
     Default: ''
     Description: >
-      S3 bucket for downloading training data before running.
-      Leave empty to skip data download (data must already be in the image
-      or uploaded to /tmp via another mechanism).
+      Source bucket for training data AND feature cache.  Both live in this
+      bucket under separate prefixes (DataS3Prefix and DataS3FeatureCachePrefix).
+      Leave empty to skip all downloads.
 
   DataS3Prefix:
     Type: String
     Default: data
-    Description: S3 key prefix for training data within DataS3Bucket.
+    Description: Key prefix for training data within DataS3Bucket (e.g. "data").
+
+  DataS3FeatureCachePrefix:
+    Type: String
+    Default: feature_cache
+    Description: Key prefix for the feature cache within DataS3Bucket (e.g. "feature_cache").
 
   MemorySize:
     Type: Number
@@ -138,6 +144,7 @@ Resources:
           S3_BUCKET: !Ref S3Bucket
           DATA_S3_BUCKET: !Ref DataS3Bucket
           DATA_S3_PREFIX: !Ref DataS3Prefix
+          DATA_S3_FEATURE_CACHE_PREFIX: !Ref DataS3FeatureCachePrefix
           # LAMBDA_FUNCTION_NAME is intentionally not set here so that
           # aws_handler.py defaults to context.function_name, which equals
           # FunctionName above.  Override via env var if cross-account.
