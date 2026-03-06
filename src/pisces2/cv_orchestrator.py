@@ -20,6 +20,7 @@ from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingCo
 from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
 from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig, MetricSpec
 from pisces2.cross_validation import (
+    k_fold_with_scorer,
     leave_one_out_with_scorer,
     lr_scheduler_callback,
 )
@@ -180,14 +181,16 @@ class CVOrchestrator:
         print("\n" + "=" * 80)
         print("PREPARING DATA")
         print("=" * 80)
+        # 0. Save the configs, so we know what we're working on
+        self._save_configs()
 
         # 1. Prepare data using model's preprocessing
         io_bundle = self._prepare_data()
 
         # 2. Filter subjects based on training/testing sets and ignore lists
-        X, y, subject_ids, dataset_names = self._filter_subjects(io_bundle)
+        filtered_io = self._filter_subjects(io_bundle)
 
-        print(f"\nTotal subjects after filtering: {len(subject_ids)}")
+        print(f"\nTotal subjects after filtering: {len(io_bundle.subject_ids)}")
         print(f"Training sets: {self.cv_config.training_sets}")
         print(f"Testing sets: {self.cv_config.testing_sets}")
 
@@ -201,17 +204,14 @@ class CVOrchestrator:
             print(f"\n=== MC_LOO Iteration {progress_str} ===\n")
             if self.cv_config.cv_type == "LOO":
                 results = self._run_loo(
-                    X, y, subject_ids, dataset_names, mc_iter=mc_iter
+                    filtered_io, mc_iter=mc_iter
                 )
-            elif self.cv_config.cv_type == "LKO":
-                results = self._run_lko(
-                    X, y, subject_ids, dataset_names, mc_iter=mc_iter
+            elif self.cv_config.cv_type in ["KFOLD", "K_FOLD"]:
+                results = self._run_k_fold(
+                    filtered_io, mc_iter=mc_iter
                 )
             else:
                 raise ValueError(f"Unknown cv_type: {self.cv_config.cv_type}")
-
-        # 5. Save configurations
-        self._save_configs()
 
         # 6. Create final visualizations if plotter is available
         if self.plotter:
@@ -247,7 +247,7 @@ class CVOrchestrator:
         psg_map = np.vectorize(lambda x: psg_mapping.get(x, x))
         return psg_map(psg)
 
-    def _filter_subjects(self, io_bundle: ModelIOBundle):
+    def _filter_subjects(self, io_bundle: ModelIOBundle) -> ModelIOBundle:
         """Filter subjects based on training/testing sets and ignore lists."""
         # Start with all subjects
         n_subjects = len(io_bundle.subject_ids)
@@ -289,24 +289,46 @@ class CVOrchestrator:
         )
         print(f"mask shape: {final_mask.shape}, num kept: {np.sum(final_mask)}")
 
-        return (
-            io_bundle.X[final_mask],
-            io_bundle.y[final_mask],
-            io_bundle.subject_ids[final_mask],
-            io_bundle.datasets[final_mask],
+        return ModelIOBundle(
+            X=io_bundle.X[final_mask],
+            y=io_bundle.y[final_mask],
+            time=io_bundle.time,
+            subject_ids=io_bundle.subject_ids[final_mask],
+            datasets=io_bundle.datasets[final_mask]
         )
 
-    def _run_loo(self, X, y, subject_ids, dataset_names, mc_iter: int = 0):
+    def _run_loo(self, io_bundle: ModelIOBundle, mc_iter: int = 0):
         """Run leave-one-out cross-validation."""
         fit_seed = self.training_config.run_seed
         if fit_seed is not None and mc_iter is not None:
             fit_seed += mc_iter
         return leave_one_out_with_scorer(
             model_factory=self.model_factory,
-            X_data=X,
-            y_data=y,
-            subject_ids=subject_ids,
-            dataset_names=dataset_names,
+            io_bundle=io_bundle,
+            scorer=self.scorer,
+            training_sets=self.cv_config.training_sets,
+            validation_sets=self.cv_config.validation_sets,
+            testing_sets=self.cv_config.testing_sets,
+            initial_lr=self.training_config.lr,
+            weight_decay=self.training_config.weight_decay,
+            epochs=self.training_config.epochs,
+            batch_size=self.training_config.batch_size,
+            callbacks_factory=self._get_callbacks,
+            checkpoint_path_factory=self._get_checkpoint_path,
+            verbose=1,
+            fit_seed=fit_seed,
+            shard_residue=self.shard_residue,
+            shard_mod=self.shard_mod,
+        )
+    
+    def _run_k_fold(self, io_bundle: ModelIOBundle, k: int, mc_iter: int = 0):
+        fit_seed = self.training_config.run_seed
+        if fit_seed is not None and mc_iter is not None:
+            fit_seed += mc_iter
+        return k_fold_with_scorer(
+            k=k,
+            model_factory=self.model_factory,
+            io_bundle=io_bundle,
             scorer=self.scorer,
             training_sets=self.cv_config.training_sets,
             validation_sets=self.cv_config.validation_sets,
@@ -323,29 +345,6 @@ class CVOrchestrator:
             shard_mod=self.shard_mod,
         )
 
-    def _run_lko(self, X, y, subject_ids, dataset_names):
-        """Run leave-k-out cross-validation."""
-        raise NotImplementedError("LKO is not implemented at this time.")
-        if self.cv_config.leave_k_out is None:
-            raise ValueError("leave_k_out must be specified for LKO cross-validation")
-
-        return leave_k_out_with_scorer(
-            model_factory=self.model_factory,
-            X_data=X,
-            y_data=y,
-            subject_ids=subject_ids,
-            dataset_names=dataset_names,
-            scorer=self.scorer,
-            k=self.cv_config.leave_k_out,
-            n_iterations=self.cv_config.mc_iterations,
-            training_sets=self.cv_config.training_sets,
-            testing_sets=self.cv_config.testing_sets,
-            epochs=self.cv_config.epochs,
-            batch_size=self.cv_config.batch_size,
-            callbacks=self._get_callbacks(),
-            verbose=1,
-            random_seed=self.cv_config.run_seed,
-        )
 
     def _get_checkpoint_path(self, split_id: str) -> Path:
         return self.training_artifacts / f"{split_id}_best_model.keras"

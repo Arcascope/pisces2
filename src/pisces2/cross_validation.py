@@ -4,8 +4,11 @@ from pathlib import Path
 import numpy as np
 import keras
 
+from sklearn.model_selection import KFold
+
 
 from pisces2.cv_scorer import CrossValidationScorer
+from pisces2.model_io import ModelIOBundle
 from pisces2.models import CVModel
 import pisces2.constants as constants
 
@@ -90,16 +93,98 @@ def lr_adjust_and_early_stopping_callbacks(
 
     return callbacks
 
+def run_single_with_evaluation(
+    io_bundle: ModelIOBundle,
+    train_idx,
+    test_idx,
+    val_idx,
+    fit_seed: int,
+    model_factory,
+    callbacks_factory,
+    checkpoint_path_factory,
+    unique_run_id,
+    initial_lr,
+    weight_decay,
+    epochs,
+    batch_size,
+    scorer,
+    training_times: list = [],
+    verbose: bool = False
+):
+    X_data = io_bundle.X
+    y_data = io_bundle.y
+    X_train = X_data.copy()[train_idx]
+    y_train = y_data.copy()[train_idx]
+    X_test = X_data.copy()[test_idx]
+    y_test = y_data.copy()[test_idx]
+    X_val = X_data.copy()[val_idx]
+    y_val = y_data.copy()[val_idx]
+
+    print(f"Training on {len(train_idx)} subjects...")
+    model = model_factory()
+    callbacks = (
+        callbacks_factory(unique_run_id)
+        if callbacks_factory is not None
+        else []
+    )
+    checkpoint_path = (
+        checkpoint_path_factory(unique_run_id)
+        if checkpoint_path_factory is not None
+        else None
+    )
+    pisces_path = None
+    if checkpoint_path is not None:
+        pisces_path = checkpoint_path.with_suffix(".pisces")
+
+    if pisces_path is not None and pisces_path.exists():
+        print(f"Loading trained model at {pisces_path}!")
+        model.loadz(pisces_path)
+    else:
+        train_start = time()
+        history = model.train_with_callbacks(
+            train_x=X_train,
+            train_y=y_train,
+            val_x=X_val,
+            val_y=y_val,
+            initial_lr=initial_lr,
+            weight_decay=weight_decay,
+            epochs=epochs,
+            batch_size=batch_size,
+            callbacks=callbacks,
+            checkpoint_path=checkpoint_path,
+            train_verbose=verbose,
+            fit_seed=fit_seed,
+        )
+        if hasattr(scorer, "plotter") and scorer.plotter is not None and history is not None:
+            try:
+                scorer.plotter.plot_training_history(history, save_name=unique_run_id)
+            except Exception as e:
+                print(f"Warning: Failed to plot training history: {e}")
+        if pisces_path is not None:
+            model.savez(pisces_path)
+        train_end = time()
+
+        training_times.append(train_end - train_start)
+        print_timing_report(training_times, "TRAINING")
+
+    results = scorer.evaluate(
+        model=model,
+        val_x=X_val,
+        val_y=y_val,
+        test_x=X_test,
+        test_y=y_test,
+        test_set_names=io_bundle.datasets[test_idx].tolist(),
+        test_ids=io_bundle.subject_ids[test_idx].tolist(),
+        # train_dataset_name=train_dataset_name,
+        # unique_key_suffix=unique_key_suffix,
+        verbose=True,
+    )
+
 
 def run_single_loo_fold(
     i: int,
-    n_subjects: int,
-    X_data: np.ndarray,
-    y_data: np.ndarray,
-    X_val: np.ndarray | None,
-    y_val: np.ndarray | None,
-    subject_ids: np.ndarray,
-    dataset_names: np.ndarray,
+    training_data: ModelIOBundle,
+    validation_data: ModelIOBundle | None,
     scorer: CrossValidationScorer,
     model_factory: Callable[[], CVModel],
     training_sets: List[str] | None,
@@ -123,8 +208,17 @@ def run_single_loo_fold(
     Mutates cached_models, training_times, and loop_iter_times in place.
     """
     loop_start = time()
+    X_data = training_data.X
+    y_data = training_data.y
+    n_subjects = len(X_data)
+
+    subject_ids = training_data.subject_ids
+    dataset_names = training_data.dataset_names
     subject_id = subject_ids[i]
     data_set_i = dataset_names[i]
+
+    X_val = None if validation_data is None else validation_data.X
+    y_val = None if validation_data is None else validation_data.y
 
     id_str = f"{subject_id} ({data_set_i})"
     if testing_sets is not None and data_set_i not in testing_sets:
@@ -260,10 +354,7 @@ def run_single_loo_fold(
 
 def leave_one_out_with_scorer(
     model_factory: Callable[[], CVModel],
-    X_data: np.ndarray,
-    y_data: np.ndarray,
-    subject_ids: List[str],
-    dataset_names: List[str],
+    io_bundle: ModelIOBundle,
     scorer: CrossValidationScorer,
     training_sets: List[str] | None = None,
     validation_sets: List[str] | None = None,
@@ -287,10 +378,7 @@ def leave_one_out_with_scorer(
 
     Args:
         model_factory: Function that creates a fresh compiled model
-        X_data: Input data (shape: [n_subjects, time, features])
-        y_data: Target labels (shape: [n_subjects, time])
-        subject_ids: List of subject identifiers
-        dataset_names: List of dataset names for each subject
+        io_bundle: IO Bundle object holding model inputs and ground truth, and metadata.
         scorer: CrossValidationScorer instance for evaluation and logging
         training_sets: Optional list of datasets to use for training
         validation_sets: Optional list of datasets to use for validation. If given, this is used to choose the sleep-wake threshold.
@@ -308,8 +396,11 @@ def leave_one_out_with_scorer(
         fit_seed = int(time())
     all_results = []
 
-    subject_ids = np.array(subject_ids)
-    dataset_names = np.array(dataset_names)
+    X_data = io_bundle.X
+    y_data = io_bundle.y
+
+    subject_ids = io_bundle.subject_ids
+    dataset_names = io_bundle.dataset_names
 
     # sort by subject ID, then data set name.
     sort_key = np.lexsort((subject_ids, dataset_names))
@@ -331,13 +422,102 @@ def leave_one_out_with_scorer(
         dataset_names = dataset_names[~val_select]
         subject_ids = subject_ids[~val_select]
 
-    # MARK: LOO
     # Optimization: Cache models for test datasets not in training sets
     cached_models = {}  # key: (train_data_set, fit_seed), value: trained_model
     n_subjects = len(X_data)
     training_times = []
     loop_iter_times = []
     for i in range(n_subjects):
+        if shard_mod is not None and shard_residue is not None:
+            if i % shard_mod != shard_residue:
+                continue
+        fold_results = run_single_loo_fold(
+            i=i,
+            training_data=io_bundle[~val_select],
+            validation_data=io_bundle[val_select],
+            scorer=scorer,
+            model_factory=model_factory,
+            training_sets=training_sets,
+            testing_sets=testing_sets,
+            initial_lr=initial_lr,
+            weight_decay=weight_decay,
+            epochs=epochs,
+            batch_size=batch_size,
+            callbacks_factory=callbacks_factory,
+            checkpoint_path_factory=checkpoint_path_factory,
+            verbose=verbose,
+            allow_cache=allow_cache,
+            fit_seed=fit_seed,
+            cached_models=cached_models,
+            training_times=training_times,
+            loop_iter_times=loop_iter_times,
+        )
+        if fold_results is not None:
+            all_results.extend(fold_results)
+
+    print(f"\nCompleted {len(all_results)} leave-one-out iterations")
+    return scorer
+
+def k_fold_with_scorer(
+    k: int,
+    model_factory: Callable[[], CVModel],
+    io_bundle: ModelIOBundle,
+    scorer: CrossValidationScorer,
+    training_sets: List[str] | None = None,
+    validation_sets: List[str] | None = None,
+    testing_sets: List[str] | None = None,
+    initial_lr: float = 1e-3,
+    weight_decay: float = 1e-5,
+    epochs: int = 100,
+    batch_size: int = 32,
+    callbacks_factory: Callable[[str], List[keras.callbacks.Callback]] | None = None,
+    checkpoint_path_factory: Callable[[str], Path] | None = None,
+    verbose: int = 0,
+    allow_cache: bool = True,
+    fit_seed: int | None = None,
+    shard_residue: int | None = None,
+    shard_mod: int | None = None,
+):
+    """K-fold cross validation."""
+    if fit_seed is None:
+        fit_seed = int(time())
+    all_results = []
+
+    X_data = io_bundle.X
+    y_data = io_bundle.y
+
+    subject_ids = io_bundle.subject_ids
+    dataset_names = io_bundle.dataset_names
+
+    # sort by subject ID, then data set name.
+    sort_key = np.lexsort((subject_ids, dataset_names))
+
+    subject_ids = subject_ids[sort_key]
+    dataset_names = dataset_names[sort_key]
+    X_data = X_data[sort_key]
+    y_data = y_data[sort_key]
+
+    X_val = None
+    y_val = None
+
+    if validation_sets:
+        val_select = np.isin(dataset_names, validation_sets)
+        X_val = X_data[val_select]
+        y_val = y_data[val_select]
+        X_data = X_data[~val_select]
+        y_data = y_data[~val_select]
+        dataset_names = dataset_names[~val_select]
+        subject_ids = subject_ids[~val_select]
+
+    # Optimization: Cache models for test datasets not in training sets
+    cached_models = {}  # key: (train_data_set, fit_seed), value: trained_model
+    n_subjects = len(X_data)
+    training_times = []
+    loop_iter_times = []
+    folder = KFold(n_splits=k, 
+                   shuffle=True,
+                   random_state=fit_seed)
+    for i in enumerate(folder.split(subject_ids)):
         if shard_mod is not None and shard_residue is not None:
             if i % shard_mod != shard_residue:
                 continue
@@ -423,7 +603,6 @@ def leave_one_out_x_channels(
         dataset_names = dataset_names[~val_select]
         subject_ids = subject_ids[~val_select]
 
-    # MARK: LOO
     # Optimization: Cache models for test datasets not in training sets
     cached_models = {}  # key: (test_dataset, fit_seed), value: trained_model
     n_subjects = len(X_data)
@@ -457,7 +636,6 @@ def leave_one_out_x_channels(
         # Filter training set if specified
         if training_sets is not None:
             train_idx = [j for j in train_idx if dataset_names[j] in training_sets]
-            # MARK: (LOOX)
             # Also ensure we don't train on the test subject even
             # if their dataset is in training_sets
             train_idx = [j for j in train_idx if subject_ids[j] != subject_id]
