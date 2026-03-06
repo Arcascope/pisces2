@@ -10,6 +10,7 @@ from sklearn.pipeline import Pipeline
 
 
 from pisces2.model_io import ModelIOBundle
+from pisces2.configuration.processing_configuration import ProcessingConfig
 import pisces2.features as pf
 import pisces2.data_sets as pds
 import pisces2.utils as utils
@@ -499,199 +500,140 @@ def align_and_mask(named_dfs: NamedDF) -> NamedDF:
     )
 
 
-def tuple_processing_with_caching(
-    data_tuples: List[NamedDF],
-    feature_cache_dir: Path | None,
-    steps_and_features: CompositeStep,
-    plots: bool = True,
-    target_x_length: int = constants.MAX_INPUT_LEN,
-    target_y_length: int | None = None,
-    normalization_mode: str = "original_norm",
-) -> ModelIOBundle:
-    use_caching = feature_cache_dir is not None
-    if use_caching:
-        feature_cache_dir.mkdir(parents=True, exist_ok=True)
-    model_ios = []
-    for named_df in data_tuples:
-        subject_id = named_df.subject_id
-        data_set_name = named_df.data_set_name
-        if use_caching:
-            feature_cache_name = get_features_cache_name(data_set_name, subject_id)
-            single_subject_io_path = feature_cache_dir / feature_cache_name
-            if single_subject_io_path.exists():
-                print(
-                    f"Loading cached features for {data_set_name} subject {subject_id} from {single_subject_io_path}"
-                )
-                this_io = ModelIOBundle.from_npz(single_subject_io_path)
-                model_ios.append(this_io)
-                continue
-
-        aligned_dfs = align_and_mask(named_df)
-        accel_df_aligned, psg_df_aligned = aligned_dfs.accel_df, aligned_dfs.psg_df
-        accel_np = accel_df_aligned.to_numpy()
-        features = (
-            steps_and_features.transform(accel_np)
-            if (not plots) or (not use_caching)
-            else steps_and_features.plot_transform(
-                accel_np,
-                feature_cache_dir / f"{data_set_name}_subject_{subject_id}_spec.png",
-            )
-        )
-        labels = psg_df_aligned[pds.PSG_COL].to_numpy()
-        # cache
-        this_io = ModelIOBundle(
-            X=features[None, ...],
-            y=labels[None, ...],
-            time=None,
-            datasets=np.array([data_set_name]),
-            subject_ids=np.array([subject_id]),
-        )
-        if use_caching:
-            this_io.save_npz(single_subject_io_path)
-            print(
-                f"Saved cached features for {data_set_name} subject {subject_id} to {single_subject_io_path}"
-            )
-            if plots:
-                this_io.plot(
-                    0,
-                    saveto=feature_cache_dir
-                    / f"{data_set_name}_subject_{subject_id}_features.png",
-                )
-
-        model_ios.append(this_io)
-    if target_x_length is None:
-        target_x_length = np.max([io.X.shape[1] for io in model_ios])
-        target_y_length = np.max([io.y.shape[1] for io in model_ios])
-    elif target_y_length is None:
-        target_y_length = target_x_length // 2
-    combined_ios = ModelIOBundle.combine_and_normalize(
-        model_ios,
-        feature_index=0,
-        normalize_below=4.0,
-        target_X_length=target_x_length,
-        target_y_length=target_y_length,
-        normalization_mode=normalization_mode,
-    )
-    return combined_ios
-
-
 def prepare_io(
-    processing_type: str,
+    processing_config: ProcessingConfig,
     data_tuples: List[NamedDF],
     feature_cache_dir: Optional[Path] = None,
     plots: bool = True,
-    fs=32.0,
-    window_seconds=32,
-    window_step_seconds=15,
-    target_x_length: int = constants.MAX_INPUT_LEN,
-    target_y_length: int | None = None,
-    processing_kwargs: dict = {},
 ) -> ModelIOBundle:
-    if (kwarg_fs := processing_kwargs.get("fs")) is not None:
-        print(f"!!! Overriding fs to {kwarg_fs}")
-        fs = kwarg_fs
+    """Extract features for all subjects, normalize, and combine into a ModelIOBundle.
 
-    # Include fs in the cache subdirectory so runs at different sampling
-    # frequencies never share cached feature files.
+    Per-subject unnormalized feature arrays are cached as NPZ files under
+    ``feature_cache_dir / {fs}Hz /``. Normalization stats are computed across
+    the full set of subjects via ``processing_config.fit_transform()``, so
+    they match the training-set statistics exactly.
+
+    Args:
+        processing_config: Defines feature extraction, normalization, and padding.
+            ``target_X_length`` must be set; ``target_Y_length`` defaults to
+            ``target_X_length // 2`` when not set.
+        data_tuples: Pre-loaded subject data (from ``load_data``). Subjects
+            whose NPZ cache already exists have ``accel_df=None``; the cache
+            is used directly for those subjects.
+        feature_cache_dir: Base cache directory. The Hz-aware subdirectory
+            (``{fs}Hz/``) is appended internally.
+        plots: If True, save feature plots alongside cache files.
+    """
     if feature_cache_dir is not None:
-        feature_cache_dir = feature_cache_dir / f"{fs}Hz"
+        feature_cache_dir = feature_cache_dir / f"{processing_config.fs}Hz"
+        feature_cache_dir.mkdir(parents=True, exist_ok=True)
 
-    overlap_seconds = window_seconds - window_step_seconds
-    window_length = int(fs * window_seconds)
-    window_hop = int(fs * window_step_seconds)
+    all_features: List[Tuple[np.ndarray, str]] = []
+    all_y: List[np.ndarray] = []
+    all_datasets: List[str] = []
+    all_subject_ids: List[str] = []
 
-    # Logic to choose the pipeline
-    if processing_type == "noise_added":
-        steps = noise_augmented_features(
-            target_hz=fs,
-            n_fft=window_length,
-            hop_length=window_hop,
-            noise_kwargs=processing_kwargs
+    for named_df in data_tuples:
+        subject_id = named_df.subject_id
+        dataset_name = named_df.data_set_name
+
+        cache_path = None
+        if feature_cache_dir is not None:
+            cache_path = feature_cache_dir / get_features_cache_name(dataset_name, subject_id)
+
+        if cache_path is not None and cache_path.exists():
+            print(f"Loading cached features for {dataset_name} subject {subject_id}")
+            bundle = ModelIOBundle.from_npz(cache_path)
+            features = bundle.X[0]  # (T, F)
+            y = bundle.y[0]         # (T,)
+        else:
+            aligned = align_and_mask(named_df)
+            accel_np = aligned.accel_df.to_numpy()
+            features = processing_config(accel_np, normalize=False, padding=False)
+            y = aligned.psg_df[pds.PSG_COL].to_numpy()
+            bundle = ModelIOBundle(
+                X=features[None],
+                y=y[None],
+                time=None,
+                datasets=np.array([dataset_name]),
+                subject_ids=np.array([subject_id]),
+            )
+            if cache_path is not None:
+                bundle.save_npz(cache_path)
+                print(f"Cached features for {dataset_name} subject {subject_id}")
+                if plots:
+                    bundle.plot(
+                        0,
+                        saveto=cache_path.parent
+                        / f"{dataset_name}_subject_{subject_id}_features.png",
+                    )
+
+        all_features.append((features, dataset_name))
+        all_y.append(y)
+        all_datasets.append(dataset_name)
+        all_subject_ids.append(subject_id)
+
+    # fit_transform: fits per-dataset norm stats, normalizes, pads → (B, target_X_length, F)
+    X = processing_config.fit_transform(all_features)
+
+    target_y = processing_config.target_Y_length
+    if target_y is None:
+        target_y = (
+            processing_config.target_X_length // 2
+            if processing_config.target_X_length
+            else max(yi.shape[0] for yi in all_y)
         )
-    else:
-        # Standard behavior (comma separated feature list)
-        steps = spectrogram_based_features(
-            target_hz=fs,
-            n_fft=window_length,
-            hop_length=window_hop,
-            features=processing_type.split(","),
-            feature_kwargs=processing_kwargs,
-        )
+    y_padded = np.stack([
+        utils.pad_or_truncate(yi, target_length=target_y, pad_value=-2, axis=0)
+        for yi in all_y
+    ])
 
-    # Note: logic for tuple_processing_with_caching remains untouched as requested.
-    # Warning: If steps returns a Dict (from noise_added), the current 
-    # tuple_processing_with_caching will fail when creating ModelIOBundle
-    # because it expects a numpy array. You will likely need to handle 
-    # the Dict output (flattening it) inside tuple_processing_with_caching 
-    # or add a FlattenDictStep to the end of the pipeline.
-
-    normalization_mode = processing_kwargs.get("normalization_mode", "original_norm")
-    io_bundle = tuple_processing_with_caching(
-        data_tuples=data_tuples,
-        feature_cache_dir=feature_cache_dir,
-        steps_and_features=steps,
-        plots=plots,
-        target_x_length=target_x_length,
-        target_y_length=target_y_length,
-        normalization_mode=normalization_mode,
+    return ModelIOBundle(
+        X=X,
+        y=y_padded,
+        time=None,
+        datasets=np.array(all_datasets),
+        subject_ids=np.array(all_subject_ids),
     )
-
-    return io_bundle
 
 
 def resolve_feature_cache_dir(
-    processing_type: str,
+    processing_config: ProcessingConfig,
     feature_cache_dir: Path | None,
-    processing_kwargs: dict = {},
 ) -> Path | None:
-    """Return the Hz-aware feature cache directory.
+    """Return the fully-resolved (type + Hz) feature cache directory.
 
-    Both ``load_data`` and ``prepare_io`` need to agree on where cached
-    feature files live.  ``prepare_io`` appends ``{fs}Hz/`` internally,
-    so callers that want to pass the resolved path to ``load_data`` (to
-    skip raw-data loading for already-cached subjects) should use this
-    helper.
+    ``prepare_io`` appends ``{fs}Hz/`` itself, so pass the type-level
+    directory here. Use this to tell ``load_data`` where to check for
+    already-cached subjects before loading CSVs.
     """
     if feature_cache_dir is None:
         return None
-    fs = processing_kwargs.get("fs", 32.0)
-    return feature_cache_dir / processing_type / f"{fs}Hz"
+    return feature_cache_dir / processing_config.type / f"{processing_config.fs}Hz"
 
 
 def load_and_prepare(
     data_sets: List[pds.DataSetObject],
-    processing_type: str,
-    processing_kwargs: dict,
+    processing_config: ProcessingConfig,
     feature_cache_dir: Path | None,
-    target_x_length: int = constants.MAX_INPUT_LEN,
-    target_y_length: int | None = None,
     plots: bool = True,
 ) -> ModelIOBundle:
     """Load raw data and prepare features in one call.
 
-    Correctly resolves the Hz-aware cache directory for both the raw-data
-    loading step (``load_data``) and the feature-computation step
-    (``prepare_io``), so cached features are always found.
+    Resolves the Hz-aware cache directory for ``load_data`` so already-cached
+    subjects skip CSV loading, then delegates to ``prepare_io``.
     """
-    # Prefix with processing_type to match CVOrchestrator.feature_cache_dir
+    load_cache_dir = resolve_feature_cache_dir(processing_config, feature_cache_dir)
     typed_cache_dir = (
-        feature_cache_dir / processing_type
+        feature_cache_dir / processing_config.type
         if feature_cache_dir is not None
         else None
     )
-    load_cache_dir = resolve_feature_cache_dir(
-        processing_type=processing_type,
-        feature_cache_dir=feature_cache_dir,
-        processing_kwargs=processing_kwargs,
-    )
-    print(f"[load_and_prepare] load_cache_dir={load_cache_dir}")
+    print(f"[load_and_prepare] cache_dir={load_cache_dir}")
     loaded_sets = load_data(data_sets, cache_dir=load_cache_dir)
     return prepare_io(
-        processing_type=processing_type,
-        processing_kwargs=processing_kwargs,
+        processing_config=processing_config,
         data_tuples=loaded_sets,
         feature_cache_dir=typed_cache_dir,
-        target_x_length=target_x_length,
-        target_y_length=target_y_length,
         plots=plots,
     )

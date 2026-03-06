@@ -13,18 +13,23 @@ import numpy as np
 class ProcessingConfig:
     """Portable, self-contained processing pipeline: raw accel (N, 4) → features (T, F).
 
-    Supports fit/transform pattern for normalization reproducibility:
-
+    Usage — feature extraction only (no normalization):
         proc = ProcessingConfig.from_json("config/processing/spectrogram.json")
-        proc.fit([(accel_A, "healthy"), (accel_B, "healthy"), (accel_C, "hf_cleaned")])
-        proc.to_json("spectrogram_fitted.json")  # saves stats too
+        features = proc(accel_array, normalize=False)  # (T, F)
 
-        # Later, in a notebook:
-        proc = ProcessingConfig.from_json("spectrogram_fitted.json")
-        features = proc(accel_A, dataset="healthy")  # uses stored stats from full dataset
+    Usage — normalize a single recording against itself (e.g. in a notebook):
+        features = proc(accel_array, normalize=True)  # stats computed from this recording
 
-    accel arrays passed to fit() and __call__() must have shape (N, 4) with
-    columns [t, x, y, z], where t is in microseconds (as loaded from CSV).
+    Usage — reproduce training-set normalization on a new recording:
+        proc = ProcessingConfig.from_json("spectrogram_fitted.json")  # has norm_stats
+        features = proc(accel_array, data_set_name="healthy")  # uses stored stats
+
+    Usage — fit on a full dataset during training (called by CVOrchestrator):
+        X = proc.fit_transform([(features_A, "healthy"), (features_B, "hf_cleaned"), ...])
+        # → (B, target_X_length, F); also stores norm_stats in proc.norm_stats
+
+    accel arrays passed to __call__() must have shape (N, 4) with columns
+    [t, x, y, z], where t is in microseconds (as loaded from CSV).
     """
 
     type: str
@@ -38,6 +43,7 @@ class ProcessingConfig:
     feature_index: int = 0
     normalize_below: float = 4.0
     target_X_length: Optional[int] = None
+    target_Y_length: Optional[int] = None
     norm_stats: Optional[Dict[str, Dict[str, list]]] = field(default=None)
 
     # ------------------------------------------------------------------
@@ -57,8 +63,7 @@ class ProcessingConfig:
         if "kwargs" in d:
             kwargs = d.pop("kwargs")
             d.update(kwargs)
-        # Only pass fields the dataclass knows about
-        known = {f.name for f in cls.__dataclass_fields__.values()}
+        known = {f for f in cls.__dataclass_fields__}
         filtered = {k: v for k, v in d.items() if k in known}
         return cls(**filtered)
 
@@ -75,9 +80,9 @@ class ProcessingConfig:
             "feature_index": self.feature_index,
             "normalize_below": self.normalize_below,
             "target_X_length": self.target_X_length,
+            "target_Y_length": self.target_Y_length,
         }
         if self.norm_stats is not None:
-            # Ensure numpy arrays are converted to lists for JSON serialization
             safe_stats: Dict[str, Dict[str, list]] = {}
             for dataset, stats in self.norm_stats.items():
                 safe_stats[dataset] = {
@@ -94,7 +99,7 @@ class ProcessingConfig:
             json.dump(self.to_dict(), f, indent=2)
 
     # ------------------------------------------------------------------
-    # Pipeline helpers
+    # Pipeline
     # ------------------------------------------------------------------
 
     def _build_pipeline(self):
@@ -116,52 +121,125 @@ class ProcessingConfig:
             feature_kwargs=feature_kwargs,
         )
 
-    def _extract_features(self, accel: np.ndarray) -> np.ndarray:
+    def extract_features(self, accel: np.ndarray) -> np.ndarray:
         """Run the pipeline on a single (N, 4) accel array. Returns (T, F) features."""
         pipeline = self._build_pipeline()
         features = pipeline.transform(accel)
-        # Ensure 2D output
         if features.ndim == 1:
             features = features[:, np.newaxis]
         return features
 
     # ------------------------------------------------------------------
-    # Fit
+    # Normalize
     # ------------------------------------------------------------------
 
-    def fit(self, recordings: List[Tuple[np.ndarray, str]]) -> None:
-        """Compute and store per-dataset normalization stats.
+    def normalize(
+        self,
+        features: np.ndarray,
+        data_set_name: Optional[str] = None,
+    ) -> np.ndarray:
+        """Apply normalization to a pre-extracted (T, F) feature array.
 
         Args:
-            recordings: List of (accel_array, dataset_name) tuples.
-                accel_array has shape (N, 4) with columns [t, x, y, z].
+            features: Shape (T, F).
+            data_set_name: If None, normalizes this recording against itself (no stored
+                stats needed). If provided, uses stored norm_stats for that dataset and
+                raises RuntimeError if not yet fitted.
+
+        Returns:
+            Normalized (T, F) array.
         """
-        # Extract features for all recordings, grouped by dataset
+        features = features.copy()
+        features[np.isnan(features)] = 0.0
+
+        if data_set_name is not None:
+            # Use stored stats
+            if self.norm_stats is None or data_set_name not in self.norm_stats:
+                raise RuntimeError(
+                    f"No normalization stats for dataset '{data_set_name}'. "
+                    "Call fit_transform() first."
+                )
+            mean = np.array(self.norm_stats[data_set_name]["mean"])
+            std = np.array(self.norm_stats[data_set_name]["std"])
+        else:
+            # Normalize this recording against itself
+            mean, std = self._compute_stats(features)
+
+        if self.normalization_mode == "znorm_axis1":
+            norm_axis = 0 if features.shape[1] == 1 else 1
+            mean = np.mean(features, axis=norm_axis, keepdims=True)
+            std = np.std(features, axis=norm_axis, keepdims=True)
+
+        return (features - mean) / (std + 1e-7)
+
+    def _compute_stats(self, all_X: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        """Compute mean and std from the normalization region of all_X (total_T, F)."""
+        region = all_X[:, self.feature_index] < self.normalize_below
+        if not np.any(region):
+            region = np.ones(len(all_X), dtype=bool)
+        mean = np.mean(all_X[region], axis=0)
+        if self.normalization_mode == "original_norm":
+            std = np.mean(all_X[region], axis=0)
+        else:
+            std = np.std(all_X[region], axis=0)
+        return mean, std
+
+    # ------------------------------------------------------------------
+    # Fit + transform
+    # ------------------------------------------------------------------
+
+    def fit_transform(
+        self,
+        recordings: List[Tuple[np.ndarray, str]],
+    ) -> np.ndarray:
+        """Fit normalization stats and transform all recordings.
+
+        Args:
+            recordings: List of (features, dataset_name) where features is (T, F).
+                These are pre-extracted feature arrays (as returned by extract_features
+                or by __call__ with normalize=False).
+
+        Returns:
+            np.ndarray of shape (B, target_X_length, F) — normalized and padded.
+            Raises ValueError if target_X_length is not set on the config.
+        """
+        if self.target_X_length is None:
+            raise ValueError(
+                "target_X_length must be set on ProcessingConfig before calling fit_transform."
+            )
+
+        # Group by dataset for fitting
         dataset_features: dict = defaultdict(list)
-        for accel, dataset_name in recordings:
-            features = self._extract_features(accel)  # (T, F)
+        for features, dataset_name in recordings:
             dataset_features[dataset_name].append(features)
 
+        # Fit: compute and store norm_stats
         if self.normalization_mode == "znorm_global":
             self._fit_global(dataset_features)
         elif self.normalization_mode == "znorm_axis1":
-            # Per-sample normalization — no stored stats needed; computed at call time
             self.norm_stats = {}
         else:
-            # znorm_axis0 or original_norm: per-dataset stats
             self._fit_per_dataset(dataset_features)
+
+        # Transform: normalize and pad each recording
+        from pisces2 import utils
+
+        result = []
+        for features, dataset_name in recordings:
+            normed = self.normalize(features, data_set_name=dataset_name)
+            padded = utils.pad_or_truncate(
+                normed, target_length=self.target_X_length, pad_value=0.0, axis=0
+            )
+            result.append(padded)
+
+        return np.stack(result, axis=0)  # (B, target_X_length, F)
 
     def _fit_per_dataset(self, dataset_features: dict) -> None:
         norm_stats: Dict[str, Dict[str, list]] = {}
         for dataset_name, feature_list in dataset_features.items():
-            all_X = np.concatenate(feature_list, axis=0)  # (total_T, F)
+            all_X = np.concatenate(feature_list, axis=0)
             all_X[np.isnan(all_X)] = 0.0
-            region = all_X[:, self.feature_index] < self.normalize_below
-            mean = np.mean(all_X[region], axis=0)
-            if self.normalization_mode == "original_norm":
-                std = np.mean(all_X[region], axis=0)
-            else:
-                std = np.std(all_X[region], axis=0)
+            mean, std = self._compute_stats(all_X)
             norm_stats[dataset_name] = {"mean": mean.tolist(), "std": std.tolist()}
         self.norm_stats = norm_stats
 
@@ -170,56 +248,42 @@ class ProcessingConfig:
             [feat for feats in dataset_features.values() for feat in feats], axis=0
         )
         all_X[np.isnan(all_X)] = 0.0
-        region = all_X[:, self.feature_index] < self.normalize_below
-        mean = np.mean(all_X[region], axis=0)
-        std = np.std(all_X[region], axis=0)
-        # Store global stats under every dataset key so __call__ can look up by dataset name
+        mean, std = self._compute_stats(all_X)
         norm_stats: Dict[str, Dict[str, list]] = {}
         for dataset_name in dataset_features:
             norm_stats[dataset_name] = {"mean": mean.tolist(), "std": std.tolist()}
         self.norm_stats = norm_stats
 
     # ------------------------------------------------------------------
-    # Transform
+    # __call__
     # ------------------------------------------------------------------
 
     def __call__(
         self,
-        accel: np.ndarray,
-        dataset: Optional[str] = None,
+        accel_array: np.ndarray,
+        data_set_name: Optional[str] = None,
+        normalize: bool = True,
         padding: bool = False,
     ) -> np.ndarray:
         """Transform a single accel recording into model features.
 
         Args:
-            accel: Shape (N, 4) array with columns [t, x, y, z].
+            accel_array: Shape (N, 4) with columns [t, x, y, z].
                 Timestamps (column 0) should be in microseconds.
-            dataset: Dataset name used to look up stored normalization stats.
-                Required to apply normalization (unless normalization_mode is
-                "znorm_axis1", which normalizes per-sample at call time).
-            padding: If True and target_X_length is set, pad/truncate the
-                time axis to target_X_length.
+            data_set_name: Dataset name for normalization lookup.
+                - None + normalize=True: normalize against this recording itself.
+                - Provided + normalize=True: use stored stats (raises if not fitted).
+                - Ignored when normalize=False.
+            normalize: If False, return raw extracted features with no normalization.
+            padding: If True and target_X_length is set, pad/truncate time axis.
 
         Returns:
             np.ndarray of shape (T, F) or (target_X_length, F).
         """
-        features = self._extract_features(accel)  # (T, F)
+        features = self.extract_features(accel_array)
 
-        if self.normalization_mode == "znorm_axis1":
-            # Per-sample: normalize across features (or across time if F==1)
-            norm_axis = 0 if features.shape[1] == 1 else 1
-            mean = np.mean(features, axis=norm_axis, keepdims=True)
-            std = np.std(features, axis=norm_axis, keepdims=True)
-            features = (features - mean) / (std + 1e-7)
-        elif (
-            dataset is not None
-            and self.norm_stats is not None
-            and dataset in self.norm_stats
-        ):
-            mean = np.array(self.norm_stats[dataset]["mean"])
-            std = np.array(self.norm_stats[dataset]["std"])
-            features[np.isnan(features)] = 0.0
-            features = (features - mean) / (std + 1e-7)
+        if normalize:
+            features = self.normalize(features, data_set_name=data_set_name)
 
         if padding and self.target_X_length is not None:
             from pisces2 import utils

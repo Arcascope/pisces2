@@ -1,3 +1,4 @@
+import warnings
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -5,6 +6,7 @@ from typing import Dict, List
 import numpy as np
 
 from pisces2 import utils
+from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
 
 
 @dataclass
@@ -69,6 +71,22 @@ class ModelIOBundle:
         subject_ids = np.concatenate([b.subject_ids for b in bundles], axis=0)
         return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subject_ids)
     
+    def y_for_n_classes(self, num_classes: int) -> np.ndarray:
+        """Return self.y remapped to num_classes sleep stages.
+
+        Args:
+            num_classes: 2 (Wake/Sleep), 3 (Wake/NREM/REM), or 4 (Wake/Light/Deep/REM).
+
+        Returns:
+            np.ndarray of same shape as self.y with remapped stage labels.
+        """
+        mapping = {2: PSG_MAPPING_WS, 3: PSG_MAPPING_WNR, 4: PSG_MAPPING_WLDR}.get(
+            num_classes, {}
+        )
+        if not mapping:
+            return self.y
+        return np.vectorize(lambda x: mapping.get(x, x))(self.y)
+
     @classmethod
     def combine_and_normalize(cls,
                               bundles: List["ModelIOBundle"],
@@ -97,6 +115,11 @@ class ModelIOBundle:
                   the normalization region.
                 - "znorm_global": Z-norm using global stats computed across all datasets combined.
         """
+        warnings.warn(
+            "combine_and_normalize is deprecated. Use ProcessingConfig.fit_transform() instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         if len(bundles) == 0:
             raise ValueError("No bundles to combine")
 

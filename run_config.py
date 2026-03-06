@@ -30,9 +30,9 @@ import tensorflow as tf
 from pisces2.configuration import (
     CrossValidationConfig,
     TrainingConfig,
+    ProcessingConfig,
     get_config_by_name,
 )
-from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
 from pisces2.configuration.config_loader import ConfigLoader
 from pisces2.cv_orchestrator import CVOrchestrator
 from pisces2.model_io import ModelIOBundle
@@ -167,11 +167,9 @@ def run_from_json(json_dict: dict):
     cv_config = CrossValidationConfig(**cv_cfg_json)
     training_config = TrainingConfig(**training_cfg_json)
 
-    processing_type = None
-    processing_kwargs = {}
+    processing_config = None
     if "processing_config" in json_dict:
-        processing_type = json_dict["processing_config"]["type"]
-        processing_kwargs = json_dict["processing_config"].get("kwargs", {})
+        processing_config = ProcessingConfig.from_dict(json_dict["processing_config"])
 
     shard_residue = json_dict.get("shard_residue")
     shard_mod = json_dict.get("shard_mod")
@@ -218,8 +216,7 @@ def run_from_json(json_dict: dict):
         make_plots=enable_plotting,
         title_tag=json_dict.get("title_tag"),
         diagnosis_csv=json_dict.get("diagnosis_csv"),
-        processing_type=processing_type,
-        processing_kwargs=processing_kwargs,
+        processing_config=processing_config,
         shard_residue=shard_residue,
         shard_mod=shard_mod,
     )
@@ -355,9 +352,11 @@ def run_hpo_from_json(json_dict: dict):
     hpo_config = HPOConfig.from_dict(json_dict["hpo_config"])
 
     # Get processing config
-    processing_config = json_dict.get("processing_config", {})
-    processing_type = processing_config.get("type", "spectrogram")
-    processing_kwargs = processing_config.get("kwargs", {})
+    processing_config = ProcessingConfig.from_dict(
+        json_dict.get("processing_config", {"type": "spectrogram"})
+    )
+    processing_config.target_X_length = model_config.x_length
+    processing_config.target_Y_length = model_config.y_length
 
     # Get optional parameters
     diagnosis_csv = json_dict.get("diagnosis_csv")
@@ -376,20 +375,13 @@ def run_hpo_from_json(json_dict: dict):
 
     io_bundle = proc.load_and_prepare(
         data_sets=data_sets,
-        processing_type=processing_type,
-        processing_kwargs=processing_kwargs,
+        processing_config=processing_config,
         feature_cache_dir=FEATURE_CACHE_DIR,
-        target_x_length=model_config.x_length,
-        target_y_length=model_config.y_length,
         plots=False,
     )
 
-    # Map y labels to match num_classes (same as cv_orchestrator._prepare_y)
     num_classes = model_config.num_classes
-    psg_mapping = {2: PSG_MAPPING_WS, 3: PSG_MAPPING_WNR, 4: PSG_MAPPING_WLDR}.get(num_classes, {})
-    if psg_mapping:
-        psg_map = np.vectorize(lambda x: psg_mapping.get(x, x))
-        io_bundle.y = psg_map(io_bundle.y)
+    io_bundle.y = io_bundle.y_for_n_classes(num_classes)
 
     # Separate training/testing subjects from validation subjects
     # (mirrors LOO flow in cross_validation.py which splits val out first)
@@ -511,7 +503,6 @@ def run_sklearn_rf_hpo_from_json(
         dict with best_params, best_score, cv_results.
     """
     from pisces2.configuration import get_config_by_name
-    from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
     from pisces2.models.random_forests import RandomForestConfig
 
     # ------------------------------------------------------------------ #
@@ -532,11 +523,11 @@ def run_sklearn_rf_hpo_from_json(
     cv_config = CrossValidationConfig(**json_dict["cv_config"])
     num_classes = model_config.num_classes
 
-    processing_type = None
-    processing_kwargs = {}
-    if "processing_config" in json_dict:
-        processing_type = json_dict["processing_config"]["type"]
-        processing_kwargs = json_dict["processing_config"].get("kwargs", {})
+    processing_config = ProcessingConfig.from_dict(
+        json_dict.get("processing_config", {"type": "spectrogram"})
+    )
+    processing_config.target_X_length = model_config.x_length
+    processing_config.target_Y_length = model_config.y_length
 
     if cv_config.run_extn is None:
         cv_config.run_extn = f"RF_HPO_{num_classes}_classes_{run_time_str}"
@@ -581,21 +572,12 @@ def run_sklearn_rf_hpo_from_json(
     # ------------------------------------------------------------------ #
     loaded_sets = proc.load_data(datasets, cache_dir=None)
     io_bundle = proc.prepare_io(
-        processing_type=processing_type,
-        processing_kwargs=processing_kwargs,
+        processing_config=processing_config,
         data_tuples=loaded_sets,
         feature_cache_dir=FEATURE_CACHE_DIR,
-        target_x_length=model_config.x_length,
-        target_y_length=model_config.y_length,
     )
 
-    # Map labels
-    psg_mapping = {2: PSG_MAPPING_WS, 3: PSG_MAPPING_WNR, 4: PSG_MAPPING_WLDR}.get(
-        num_classes, {}
-    )
-    if psg_mapping:
-        psg_map = np.vectorize(lambda x: psg_mapping.get(x, x))
-        io_bundle.y = psg_map(io_bundle.y)
+    io_bundle.y = io_bundle.y_for_n_classes(num_classes)
 
     # ------------------------------------------------------------------ #
     # Filter to training subjects only (exclude val-only sets)

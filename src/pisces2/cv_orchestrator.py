@@ -5,19 +5,18 @@ the modular components from pisces2.models, pisces2.cv_scorer, and
 pisces2.cross_validation.
 """
 
-import json
 from pathlib import Path
 from datetime import datetime
-from typing import List, Callable, Dict, Optional
+from typing import List, Callable, Dict, Optional, Tuple
 import numpy as np
 import pandas as pd
 import keras
 
-from pisces2 import constants
+from pisces2 import constants, utils
 from pisces2.live_plotting import LiveCVPlotter
 import pisces2.processing as proc
-from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig
-from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
+import pisces2.data_sets as pds
+from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig, ProcessingConfig
 from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig, MetricSpec
 from pisces2.cross_validation import (
     k_fold_with_scorer,
@@ -28,6 +27,7 @@ from pisces2.model_io import ModelIOBundle
 from pisces2.data_sets import DataSetObject
 from pisces2.utils import get_git_commit_hash
 from pisces2.models import get_model_analyzer
+from typing import Tuple
 
 
 class CVOrchestrator:
@@ -51,30 +51,27 @@ class CVOrchestrator:
         make_plots: bool = True,
         title_tag: Optional[str] = None,
         diagnosis_csv: str | Path | None = None,
-        processing_type: Optional[str] = None,
-        processing_kwargs: dict = {},
+        processing_config: Optional[ProcessingConfig] = None,
         shard_residue: Optional[int] = None,
         shard_mod: Optional[int] = None,
     ):
-        """Initialize the orchestrator.
-
-        Args:
-            model_factory: Function that creates fresh model instances
-            model_config: Model architecture configuration
-            cv_config: Cross-validation configuration
-            data_sets: List of DataSetObject instances
-            ignore_ids: Optional dict mapping dataset names to subject IDs to ignore
-        """
         self.model_factory = model_config.make_model
         self.model_config = model_config
         self.cv_config = cv_config
         self.training_config = training_config
         self.data_sets = data_sets
         self.ignore_ids = ignore_ids or {}
-        self.processing_type = processing_type or constants.DEFAULT_FEATURES
-        self.processing_kwargs = processing_kwargs
         self.shard_residue = shard_residue
         self.shard_mod = shard_mod
+
+        self.processing_config = processing_config or ProcessingConfig(
+            type=constants.DEFAULT_FEATURES
+        )
+        # Fill padding lengths from model config if not set on the processing config
+        if self.processing_config.target_X_length is None:
+            self.processing_config.target_X_length = model_config.x_length
+        if self.processing_config.target_Y_length is None:
+            self.processing_config.target_Y_length = model_config.y_length
 
         # Set up directories
         self._setup_directories()
@@ -104,7 +101,7 @@ class CVOrchestrator:
     def feature_cache_dir(self) -> Path | None:
         if self.cv_config.feature_cache_dir is None:
             return None
-        return self.cv_config.feature_cache_dir / self.processing_type
+        return self.cv_config.feature_cache_dir / self.processing_config.type
 
     @property
     def shard_output_dir(self) -> Path:
@@ -181,11 +178,12 @@ class CVOrchestrator:
         print("\n" + "=" * 80)
         print("PREPARING DATA")
         print("=" * 80)
-        # 0. Save the configs, so we know what we're working on
-        self._save_configs()
 
-        # 1. Prepare data using model's preprocessing
+        # 1. Prepare data — fits processing_config norm_stats as a side effect
         io_bundle = self._prepare_data()
+
+        # 2. Save configs now that processing_config has fitted norm_stats
+        self._save_configs()
 
         # 2. Filter subjects based on training/testing sets and ignore lists
         filtered_io = self._filter_subjects(io_bundle)
@@ -220,32 +218,81 @@ class CVOrchestrator:
         return results.results
 
     def _prepare_data(self) -> ModelIOBundle:
-        """Prepare features using model's preprocessing pipeline."""
-        io_bundle = proc.load_and_prepare(
-            data_sets=self.data_sets,
-            processing_type=self.processing_type,
-            processing_kwargs=self.processing_kwargs,
-            feature_cache_dir=self.cv_config.feature_cache_dir,
-            target_x_length=self.model_config.x_length,
-            target_y_length=self.model_config.y_length,
+        """Extract features per subject (with caching), normalize, and combine."""
+        cache_dir = proc.resolve_feature_cache_dir(
+            self.processing_config, self.cv_config.feature_cache_dir
         )
+        if cache_dir is not None:
+            cache_dir.mkdir(parents=True, exist_ok=True)
 
-        # map y values to the appropriate ones for the CV config
-        io_bundle.y = self._prepare_y(io_bundle.y, self.model_config.num_classes)
+        # load_data skips CSV loading for subjects with existing NPZ caches
+        data_tuples = proc.load_data(self.data_sets, cache_dir=cache_dir)
 
+        all_features: List[Tuple[np.ndarray, str]] = []
+        all_y: List[np.ndarray] = []
+        all_datasets: List[str] = []
+        all_subject_ids: List[str] = []
+
+        for named_df in data_tuples:
+            subject_id = named_df.subject_id
+            dataset_name = named_df.data_set_name
+
+            cache_path = None
+            if cache_dir is not None:
+                cache_path = cache_dir / proc.get_features_cache_name(
+                    dataset_name, subject_id
+                )
+
+            if cache_path is not None and cache_path.exists():
+                print(f"Loading cached features for {dataset_name} subject {subject_id}")
+                bundle = ModelIOBundle.from_npz(cache_path)
+                features = bundle.X[0]  # (T, F)
+                y = bundle.y[0]         # (T,)
+            else:
+                aligned = proc.align_and_mask(named_df)
+                accel_np = aligned.accel_df.to_numpy()
+                features = self.processing_config(accel_np, normalize=False, padding=False)
+                y = aligned.psg_df[pds.PSG_COL].to_numpy()
+                bundle = ModelIOBundle(
+                    X=features[None],
+                    y=y[None],
+                    time=None,
+                    datasets=np.array([dataset_name]),
+                    subject_ids=np.array([subject_id]),
+                )
+                if cache_path is not None:
+                    bundle.save_npz(cache_path)
+                    print(f"Cached features for {dataset_name} subject {subject_id}")
+
+            all_features.append((features, dataset_name))
+            all_y.append(y)
+            all_datasets.append(dataset_name)
+            all_subject_ids.append(subject_id)
+
+        # fit_transform: fits per-dataset norm stats, normalizes, pads → (B, target_X_length, F)
+        X = self.processing_config.fit_transform(all_features)
+
+        target_y = self.processing_config.target_Y_length
+        if target_y is None:
+            target_y = (
+                self.processing_config.target_X_length // 2
+                if self.processing_config.target_X_length
+                else max(yi.shape[0] for yi in all_y)
+            )
+        y_padded = np.stack([
+            utils.pad_or_truncate(yi, target_length=target_y, pad_value=-2, axis=0)
+            for yi in all_y
+        ])
+
+        io_bundle = ModelIOBundle(
+            X=X,
+            y=y_padded,
+            time=None,
+            datasets=np.array(all_datasets),
+            subject_ids=np.array(all_subject_ids),
+        )
+        io_bundle.y = io_bundle.y_for_n_classes(self.model_config.num_classes)
         return io_bundle
-
-    def _prepare_y(self, psg: np.ndarray, num_classes: int) -> np.ndarray:
-        # create a numpy function to map psg values
-        psg_mapping = {}
-        if num_classes == 2:
-            psg_mapping = PSG_MAPPING_WS
-        elif num_classes == 3:
-            psg_mapping = PSG_MAPPING_WNR
-        elif num_classes == 4:
-            psg_mapping = PSG_MAPPING_WLDR
-        psg_map = np.vectorize(lambda x: psg_mapping.get(x, x))
-        return psg_map(psg)
 
     def _filter_subjects(self, io_bundle: ModelIOBundle) -> ModelIOBundle:
         """Filter subjects based on training/testing sets and ignore lists."""
@@ -365,21 +412,14 @@ class CVOrchestrator:
         return lr_scheduler_callback()
 
     def _save_configs(self):
-        """Save model and CV configs to JSON for reproducibility."""
+        """Save model, CV, and processing configs to JSON for reproducibility."""
         print("\nSaving configurations...")
         self.model_config.to_json(self.output_dir / "model_config.json")
         self.cv_config.to_json(self.output_dir / "cv_config.json")
-        with open(self.output_dir / "processing_config.json", "w") as f:
-            json.dump(
-                {
-                    "type": self.processing_type,
-                    "kwargs": self.processing_kwargs,
-                },
-                f,
-                indent=2,
-            )
+        self.processing_config.to_json(self.output_dir / "processing_config.json")
         print(f"  Saved model_config.json")
         print(f"  Saved cv_config.json")
+        print(f"  Saved processing_config.json")
 
     def _update_visualizations(self):
         """Update live visualizations (if plotter is available)."""
