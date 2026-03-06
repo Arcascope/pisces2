@@ -13,6 +13,7 @@ from pisces2.models.weaver_lstm import LocalGlobalLSTMConfig
 from pisces2.configuration.cv_configuration import CrossValidationConfig
 from pisces2.configuration.training_configuration import TrainingConfig
 from pisces2.configuration.model_configuration import ModelConfig
+from pisces2.configuration.processing_configuration import ProcessingConfig
 
 
 def get_config_by_name(model_name: str):
