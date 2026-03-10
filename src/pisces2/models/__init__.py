@@ -23,6 +23,7 @@ from pisces2.models.spectral_unet_transformer import (
     SpectralUNetTransformerModel,
     SpectralUNetTransformerConfig,
 )
+from pisces2.models.makara_net import MakaraModel, MakaraConfig
 from pisces2.saving import PiscesArchive
 
 
@@ -36,6 +37,7 @@ MODEL_REGISTRY: Dict[str, Type[CVModel]] = {
     "TimePCAClassifier": TimePCAClassifier,
     "TransformerModel": TransformerModel,
     "SpectralUNetTransformerModel": SpectralUNetTransformerModel,
+    "MakaraModel": MakaraModel,
     "LogisticRegression": LogisticRegression,
 }
 
@@ -106,6 +108,9 @@ def get_model_factory_from_config(config: ModelConfig) -> Callable[[], CVModel]:
     elif isinstance(config, SpectralUNetTransformerConfig):
         print("Spectral U-Net Transformer")
         ModelClass = SpectralUNetTransformerModel
+    elif isinstance(config, MakaraConfig):
+        print("MakaraNet")
+        ModelClass = MakaraModel
     elif isinstance(config, LogisticRegressionConfig):
         print("Logistic Regression")
         ModelClass = LogisticRegression

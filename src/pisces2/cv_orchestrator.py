@@ -205,8 +205,11 @@ class CVOrchestrator:
                     filtered_io, mc_iter=mc_iter
                 )
             elif self.cv_config.cv_type in ["KFOLD", "K_FOLD"]:
+                k = self.cv_config.leave_k_out
+                if k is None:
+                    raise ValueError("cv_type=KFOLD requires leave_k_out to specify the number of folds.")
                 results = self._run_k_fold(
-                    filtered_io, mc_iter=mc_iter
+                    filtered_io, k=k, mc_iter=mc_iter
                 )
             else:
                 raise ValueError(f"Unknown cv_type: {self.cv_config.cv_type}")

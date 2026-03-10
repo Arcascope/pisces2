@@ -721,7 +721,9 @@ class LiveCVPlotter:
                         color=dataset_color,
                     )
             elif len(interpolated_prs) == 1:
-                # Single curve for this dataset
+                # Single curve for this dataset — skip if it was all NaN
+                if not aucs:
+                    continue
                 mean_pr = interpolated_prs[0]
                 mean_y = mean_pr if average_axis == "y" else common_pr
                 mean_x = common_pr if average_axis == "y" else mean_pr

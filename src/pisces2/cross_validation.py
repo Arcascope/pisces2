@@ -477,29 +477,45 @@ def k_fold_with_scorer(
     fit_seed: int | None = None,
     shard_residue: int | None = None,
     shard_mod: int | None = None,
-):
-    """K-fold cross validation."""
+) -> CrossValidationScorer:
+    """K-fold cross-validation with CrossValidationScorer integration.
+
+    Splits subjects into k folds. For each fold, trains one model on the
+    training subjects and evaluates on all test subjects in that fold.
+    This gives k training runs total (vs n_subjects for LOO), so it is much
+    faster for large datasets.
+
+    Args:
+        k: Number of folds (e.g. 3 for 3-fold CV).
+        model_factory: Zero-argument callable returning a fresh CVModel.
+        io_bundle: Input/output bundle with features, labels, and metadata.
+        scorer: CrossValidationScorer for evaluation and CSV logging.
+        training_sets: Dataset names to include in training splits.
+        validation_sets: Dataset names used only for threshold selection.
+        testing_sets: Dataset names to evaluate (others are skipped).
+        fit_seed: Random seed; controls fold assignment and training.
+
+    Returns:
+        The scorer after all folds have been evaluated.
+    """
     if fit_seed is None:
         fit_seed = int(time())
-    all_results = []
 
     X_data = io_bundle.X
     y_data = io_bundle.y
-
     subject_ids = io_bundle.subject_ids
-    dataset_names = io_bundle.dataset_names
+    dataset_names = io_bundle.datasets
 
-    # sort by subject ID, then data set name.
+    # Sort for deterministic fold assignment
     sort_key = np.lexsort((subject_ids, dataset_names))
-
     subject_ids = subject_ids[sort_key]
     dataset_names = dataset_names[sort_key]
     X_data = X_data[sort_key]
     y_data = y_data[sort_key]
 
+    # Carve out validation subjects (used only for threshold selection)
     X_val = None
     y_val = None
-
     if validation_sets:
         val_select = np.isin(dataset_names, validation_sets)
         X_val = X_data[val_select]
@@ -509,48 +525,97 @@ def k_fold_with_scorer(
         dataset_names = dataset_names[~val_select]
         subject_ids = subject_ids[~val_select]
 
-    # Optimization: Cache models for test datasets not in training sets
-    cached_models = {}  # key: (train_data_set, fit_seed), value: trained_model
     n_subjects = len(X_data)
     training_times = []
-    loop_iter_times = []
-    folder = KFold(n_splits=k, 
-                   shuffle=True,
-                   random_state=fit_seed)
-    for i in enumerate(folder.split(subject_ids)):
-        if shard_mod is not None and shard_residue is not None:
-            if i % shard_mod != shard_residue:
-                continue
-        fold_results = run_single_loo_fold(
-            i=i,
-            n_subjects=n_subjects,
-            X_data=X_data,
-            y_data=y_data,
-            X_val=X_val,
-            y_val=y_val,
-            subject_ids=subject_ids,
-            dataset_names=dataset_names,
-            scorer=scorer,
-            model_factory=model_factory,
-            training_sets=training_sets,
-            testing_sets=testing_sets,
-            initial_lr=initial_lr,
-            weight_decay=weight_decay,
-            epochs=epochs,
-            batch_size=batch_size,
-            callbacks_factory=callbacks_factory,
-            checkpoint_path_factory=checkpoint_path_factory,
-            verbose=verbose,
-            allow_cache=allow_cache,
-            fit_seed=fit_seed,
-            cached_models=cached_models,
-            training_times=training_times,
-            loop_iter_times=loop_iter_times,
-        )
-        if fold_results is not None:
-            all_results.extend(fold_results)
 
-    print(f"\nCompleted {len(all_results)} leave-one-out iterations")
+    folder = KFold(n_splits=k, shuffle=True, random_state=fit_seed)
+    for fold_idx, (train_indices, test_indices) in enumerate(folder.split(range(n_subjects))):
+        if shard_mod is not None and shard_residue is not None:
+            if fold_idx % shard_mod != shard_residue:
+                continue
+
+        # Filter test subjects to testing_sets if specified
+        if testing_sets is not None:
+            test_indices = np.array([i for i in test_indices
+                                     if dataset_names[i] in testing_sets])
+        if len(test_indices) == 0:
+            print(f"K-Fold {fold_idx+1}/{k}: No test subjects in testing_sets, skipping")
+            continue
+
+        # Filter train subjects to training_sets if specified
+        effective_train_indices = train_indices
+        if training_sets is not None:
+            effective_train_indices = np.array([i for i in train_indices
+                                                if dataset_names[i] in training_sets])
+        if len(effective_train_indices) == 0:
+            print(f"K-Fold {fold_idx+1}/{k}: No training subjects in training_sets, skipping")
+            continue
+
+        fold_id = f"KFOLD{k}_fold{fold_idx}_seed{fit_seed}"
+        X_train = X_data[effective_train_indices]
+        y_train = y_data[effective_train_indices]
+        X_test = X_data[test_indices]
+        y_test = y_data[test_indices]
+        pretty_test_names = [
+            constants.SET_NAMES_PRETTY.get(dataset_names[i], dataset_names[i])
+            for i in test_indices
+        ]
+        test_subject_ids = subject_ids[test_indices].tolist()
+
+        print(f"\nK-Fold {fold_idx+1}/{k}: "
+              f"train={len(effective_train_indices)} subjects, "
+              f"test={len(test_indices)} subjects")
+
+        # Train (or load from checkpoint)
+        model = model_factory()
+        callbacks = callbacks_factory(fold_id) if callbacks_factory is not None else []
+        checkpoint_path = (
+            checkpoint_path_factory(fold_id) if checkpoint_path_factory is not None else None
+        )
+        pisces_path = checkpoint_path.with_suffix(".pisces") if checkpoint_path is not None else None
+
+        if pisces_path is not None and pisces_path.exists():
+            print(f"Loading trained model at {pisces_path}!")
+            model.loadz(pisces_path)
+        else:
+            train_start = time()
+            history = model.train_with_callbacks(
+                train_x=X_train,
+                train_y=y_train,
+                val_x=X_val,
+                val_y=y_val,
+                initial_lr=initial_lr,
+                weight_decay=weight_decay,
+                epochs=epochs,
+                batch_size=batch_size,
+                callbacks=callbacks,
+                checkpoint_path=checkpoint_path,
+                train_verbose=verbose,
+                fit_seed=fit_seed,
+            )
+            if hasattr(scorer, "plotter") and scorer.plotter is not None and history is not None:
+                try:
+                    scorer.plotter.plot_training_history(history, save_name=fold_id)
+                except Exception as e:
+                    print(f"Warning: Failed to plot training history: {e}")
+            if pisces_path is not None:
+                model.savez(pisces_path)
+            training_times.append(time() - train_start)
+            print_timing_report(training_times, "TRAINING")
+
+        # Evaluate all test subjects in this fold
+        scorer.evaluate(
+            model=model,
+            val_x=X_val,
+            val_y=y_val,
+            test_x=X_test,
+            test_y=y_test,
+            test_set_names=pretty_test_names,
+            test_ids=test_subject_ids,
+            verbose=verbose > 0,
+        )
+
+    print(f"\nCompleted {k}-fold cross-validation")
     return scorer
 
 

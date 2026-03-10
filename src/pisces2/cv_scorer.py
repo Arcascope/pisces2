@@ -126,6 +126,8 @@ class CrossValidationScorer(CSVLogger):
         TST_ERROR_COL, PRED_SLEEP_COL, PRED_WAKE_COL,
         "pred_waso_minutes", "pred_waso_count", "waso_mape", "kappa",
         "f1_sleep_wake",
+        # Per-class sleep stage MAPE (NaN if true stage time < 5 min)
+        "light_mape", "deep_mape", "rem_mape",
         # Binary wake/sleep confusion matrix
         "wake_tp", "wake_fp", "wake_tn", "wake_fn",
         "sleep_tp", "sleep_fp", "sleep_tn", "sleep_fn",
@@ -353,17 +355,33 @@ class CrossValidationScorer(CSVLogger):
         metrics_val = self.evaluate_with_threshold(y_true, y_pred_proba, val_threshold)
         metrics_test = self.evaluate_with_threshold(y_true, y_pred_proba, test_threshold)
 
-        # Compute WASO MAPE for both thresholds
-        # MAPE = |pred_waso - true_waso| / true_waso * 100
+        # Compute WASO MAPE for both thresholds.
+        # Subjects with true WASO < 5 min are excluded (NaN) — small true values
+        # inflate MAPE for minor absolute errors, making aggregation misleading.
+        _MIN_STAGE_MINUTES = 5.0
         for metrics in [metrics_val, metrics_test]:
             true_waso = metrics.get("true_waso_minutes", 0.0)
             pred_waso = metrics.get("pred_waso_minutes", 0.0)
-            if true_waso:
-                # Avoid division by zero
+            if true_waso >= _MIN_STAGE_MINUTES:
                 denom = max(true_waso, 1e-6)
                 metrics["waso_mape"] = abs(pred_waso - true_waso) / denom * 100
             else:
                 metrics["waso_mape"] = np.nan
+
+            # Per-class MAPE for light, deep, rem (4-class models only).
+            # Uses {stage}_count and {stage}_pred_count from evaluate_predictions().
+            # NaN when true stage time < 5 min (same logic as WASO).
+            for stage in ("light", "deep", "rem"):
+                true_count = metrics.get(f"{stage}_count", 0)
+                pred_count = metrics.get(f"{stage}_pred_count", 0)
+                true_min = true_count * self.config.psg_dt_minutes
+                pred_min = pred_count * self.config.psg_dt_minutes
+                if true_min >= _MIN_STAGE_MINUTES:
+                    metrics[f"{stage}_mape"] = (
+                        abs(pred_min - true_min) / max(true_min, 1e-6) * 100
+                    )
+                else:
+                    metrics[f"{stage}_mape"] = np.nan
 
 
         by_threshold = {

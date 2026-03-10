@@ -1,0 +1,13 @@
+# syntax=docker/dockerfile:1
+
+# Layered run image for MakaraNet experiments.
+# Build the base image first with build_docker.sh, then:
+#   docker build -t pisces2-makara -f Dockerfile.makara .
+#   docker run --gpus all --ipc=host -v /path/to/workspace:/home/ubuntu/workspace pisces2-makara
+FROM pisces2:latest
+
+# Copy the run script into the workspace
+COPY run_makara.sh /home/ubuntu/workspace/run_makara.sh
+
+# Set the default command
+CMD ["bash", "/home/ubuntu/workspace/run_makara.sh"]

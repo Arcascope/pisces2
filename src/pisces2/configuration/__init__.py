@@ -7,6 +7,7 @@ from pisces2.models.pca_forest import PCAForestConfig
 from pisces2.models.random_forests import RandomForestConfig
 from pisces2.models.se_unet import SEResUNetConfig
 from pisces2.models.spectral_unet_transformer import SpectralUNetTransformerConfig
+from pisces2.models.makara_net import MakaraConfig
 from pisces2.models.transformer_model import TransformerModelConfig
 from pisces2.models.weaver_lstm import LocalGlobalLSTMConfig
 
@@ -48,6 +49,8 @@ def get_config_by_name(model_name: str):
         return SEResUNetConfig
     if model_name in ["spectral_unet_transformer", "sunet_transformer"]:
         return SpectralUNetTransformerConfig
+    if model_name == "makara":
+        return MakaraConfig
     if model_name in ["pca_forest"]:
         return PCAForestConfig
     else:
