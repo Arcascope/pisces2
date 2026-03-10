@@ -213,7 +213,7 @@ def run_single_loo_fold(
     n_subjects = len(X_data)
 
     subject_ids = training_data.subject_ids
-    dataset_names = training_data.dataset_names
+    dataset_names = training_data.datasets
     subject_id = subject_ids[i]
     data_set_i = dataset_names[i]
 
@@ -400,7 +400,7 @@ def leave_one_out_with_scorer(
     y_data = io_bundle.y
 
     subject_ids = io_bundle.subject_ids
-    dataset_names = io_bundle.dataset_names
+    dataset_names = io_bundle.datasets
 
     # sort by subject ID, then data set name.
     sort_key = np.lexsort((subject_ids, dataset_names))

@@ -102,12 +102,27 @@ class ProcessingConfig:
     # Pipeline
     # ------------------------------------------------------------------
 
+    @property
+    def nfft(self) -> int:
+        return int(self.fs * self.window_seconds)
+    
+    @property
+    def hop_length(self) -> int:
+        return int(self.fs * self.window_step_seconds)
+    
+    def get_frequencies(self) -> np.ndarray:
+        all_freq = np.fft.rfftfreq(n=self.nfft, d=1/self.fs)
+        filt_freq = all_freq >= self.fmin
+        if self.fmax is not None:
+            filt_freq &= all_freq <= self.fmax
+        return all_freq[filt_freq]
+
     def _build_pipeline(self):
         """Build the processing pipeline (Resampling → Jerk → Spectrogram → Features)."""
         from pisces2.processing import spectrogram_based_features
 
-        n_fft = int(self.fs * self.window_seconds)
-        hop_length = int(self.fs * self.window_step_seconds)
+        n_fft = self.nfft
+        hop_length = self.hop_length
         feature_kwargs = {
             "fmin": self.fmin,
             "fmax": self.fmax,
