@@ -1,0 +1,17 @@
+{
+  "name": "mast",
+  "num_classes": 3,
+  "d_model": 64,
+  "n_levels": 4,
+  "blocks_per_level": 3,
+  "use_conv_first": true,
+  "conv_kernel": 5,
+  "num_heads": 8,
+  "ffn_expansion": 4,
+  "dropout": 0.2,
+  "l1reg": 0.0,
+  "l2reg": 0.0001,
+  "conv_dilation": 1,
+  "use_pos_encoding": false,
+  "use_se": false
+}

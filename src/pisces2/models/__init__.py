@@ -24,6 +24,7 @@ from pisces2.models.spectral_unet_transformer import (
     SpectralUNetTransformerConfig,
 )
 from pisces2.models.makara_net import MakaraModel, MakaraConfig
+from pisces2.models.mast import MASTModel, MASTConfig
 from pisces2.saving import PiscesArchive
 
 
@@ -38,6 +39,7 @@ MODEL_REGISTRY: Dict[str, Type[CVModel]] = {
     "TransformerModel": TransformerModel,
     "SpectralUNetTransformerModel": SpectralUNetTransformerModel,
     "MakaraModel": MakaraModel,
+    "MASTModel": MASTModel,
     "LogisticRegression": LogisticRegression,
 }
 
@@ -111,6 +113,9 @@ def get_model_factory_from_config(config: ModelConfig) -> Callable[[], CVModel]:
     elif isinstance(config, MakaraConfig):
         print("MakaraNet")
         ModelClass = MakaraModel
+    elif isinstance(config, MASTConfig):
+        print("MAST")
+        ModelClass = MASTModel
     elif isinstance(config, LogisticRegressionConfig):
         print("Logistic Regression")
         ModelClass = LogisticRegression

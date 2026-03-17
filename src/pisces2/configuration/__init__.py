@@ -8,6 +8,7 @@ from pisces2.models.random_forests import RandomForestConfig
 from pisces2.models.se_unet import SEResUNetConfig
 from pisces2.models.spectral_unet_transformer import SpectralUNetTransformerConfig
 from pisces2.models.makara_net import MakaraConfig
+from pisces2.models.mast import MASTConfig
 from pisces2.models.transformer_model import TransformerModelConfig
 from pisces2.models.weaver_lstm import LocalGlobalLSTMConfig
 
@@ -23,7 +24,7 @@ def get_config_by_name(model_name: str):
     Supported names (case-insensitive): ``"2path"``, ``"lstm"``, ``"logreg"``,
     ``"tpca"``, ``"etc*"`` / ``"easy_to_classify*"``, ``"rf"`` / ``"random_forest"``,
     ``"transformer"``, ``"se_unet"`` / ``"se_resunet"``,
-    ``"spectral_unet_transformer"`` / ``"sunet_transformer"``, ``"pca_forest"``.
+    ``"spectral_unet_transformer"`` / ``"sunet_transformer"``, ``"mast"``, ``"pca_forest"``.
 
     Raises:
         NotImplementedError: If *model_name* is not recognised.
@@ -51,6 +52,8 @@ def get_config_by_name(model_name: str):
         return SpectralUNetTransformerConfig
     if model_name == "makara":
         return MakaraConfig
+    if model_name == "mast":
+        return MASTConfig
     if model_name in ["pca_forest"]:
         return PCAForestConfig
     else:
