@@ -116,6 +116,57 @@ class ComputeSpectrogram(ProcessingStep[senpy.JerkData, senpy.SpectrogramResult]
         pf.plot_output(output, freq_min=0.0, freq_max=None, saveto=saveto)
         return output
 
+
+# Input: np.ndarray (raw accel), Output: senpy.JerkData (non-uniform timestamps)
+class ComputeJerkNUFFT(ProcessingStep[np.ndarray, senpy.JerkData]):
+    """Compute jerk from raw (N,4) accel array without resampling.
+
+    Input: numpy (N,4) with timestamps in microseconds (col 0), x/y/z (cols 1-3)
+    Output: JerkData — non-uniform jerk timestamps preserved
+    """
+    @property
+    def name(self) -> str:
+        return "jerk_nufft"
+
+    def transform(self, X: np.ndarray) -> senpy.JerkData:
+        t_s = X[..., 0].astype(np.float64) / 1e6  # microseconds → seconds
+        return senpy.compute_jerk(
+            t_s,
+            np.ascontiguousarray(X[..., 1]),
+            np.ascontiguousarray(X[..., 2]),
+            np.ascontiguousarray(X[..., 3]),
+        )
+
+
+# Input: senpy.JerkData (non-uniform), Output: senpy.SpectrogramResult
+class ComputeSpectrogramNUFFT(ProcessingStep[senpy.JerkData, senpy.SpectrogramResult]):
+    """Compute spectrogram using NUFFT directly on non-uniform timestamps.
+
+    This bypasses resampling entirely, avoiding spectral artifacts that
+    interpolation introduces in the 0–10 Hz band.
+    """
+    def __init__(self, n_fft: int = 256, hop_length: int = 128):
+        self.n_fft = n_fft
+        self.hop_length = hop_length
+
+    @property
+    def name(self) -> str:
+        return f"nufft_spectrogram({self.n_fft}+{self.hop_length})"
+
+    def transform(self, jerk: senpy.JerkData) -> senpy.SpectrogramResult:
+        t_jerk_s = jerk.timestamps_us.astype(np.float64) / 1e6  # us → seconds
+        return senpy.compute_spectrogram_nufft(
+            timestamps=t_jerk_s,
+            signal=jerk.jerk,
+            nperseg=self.n_fft,
+            noverlap=self.n_fft - self.hop_length,
+        )
+
+    def plot_transform(self, X: senpy.JerkData, saveto: Path) -> senpy.SpectrogramResult:
+        output = self.transform(X)
+        pf.plot_output(output, freq_min=0.0, freq_max=None, saveto=saveto)
+        return output
+
 class AddSinusoidalNoise(ProcessingStep[senpy.AccelerometerData, Dict[tuple, senpy.AccelerometerData]]):
     def __init__(
         self, 
@@ -267,7 +318,7 @@ def spectrogram_based_features(
 ) -> CompositeStep:
     """Standard pipeline: Resampling -> Jerk -> Spectrogram -> Features"""
     resampler = Resampling(target_hz=target_hz)
-    
+
     # Reuse the new helper for the rest of the chain
     rest_of_pipeline = make_jerk_spectrogram_features(
         sample_rate_hz=target_hz,
@@ -278,6 +329,23 @@ def spectrogram_based_features(
     )
 
     return CompositeStep(substeps=[resampler, rest_of_pipeline])
+
+
+def nufft_based_features(
+    n_fft: int,
+    hop_length: int,
+    features: List[str],
+    feature_kwargs: dict = {},
+) -> CompositeStep:
+    """NUFFT pipeline: raw (N,4) → JerkNUFFT → NUFFTSpectrogram → Features.
+
+    No resampling step — computes jerk directly on non-uniform timestamps
+    and uses NUFFT to avoid spectral artifacts from interpolation.
+    """
+    cjerk = ComputeJerkNUFFT()
+    cspec = ComputeSpectrogramNUFFT(n_fft=n_fft, hop_length=hop_length)
+    spec_feat = GetFeatures(features=features, feature_kwargs=feature_kwargs)
+    return CompositeStep(substeps=[cjerk, cspec, spec_feat])
 
 
 def noise_augmented_features(

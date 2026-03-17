@@ -121,6 +121,7 @@ def load_datasets(dataset_names: List[str]) -> List[DataSetObject]:
     for name, path in data_set_paths:
         print(f"Loading dataset {name} from {path}")
         all_sets = DataSetObject.find_data_sets(path)
+        print(all_sets)
         dataset = all_sets.get(name)
         if dataset:
             dataset.parse_data()

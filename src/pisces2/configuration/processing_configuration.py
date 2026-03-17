@@ -118,9 +118,12 @@ class ProcessingConfig:
         return all_freq[filt_freq]
 
     def _build_pipeline(self):
-        """Build the processing pipeline (Resampling → Jerk → Spectrogram → Features)."""
-        from pisces2.processing import spectrogram_based_features
+        """Build the processing pipeline.
 
+        Supports two types:
+        - "spectrogram": Resampling → Jerk → Spectrogram → Features
+        - "nufft": (no resampling) Jerk → NUFFTSpectrogram → Features
+        """
         n_fft = self.nfft
         hop_length = self.hop_length
         feature_kwargs = {
@@ -128,13 +131,24 @@ class ProcessingConfig:
             "fmax": self.fmax,
             "time_downsample_rate": self.time_downsample_rate,
         }
-        return spectrogram_based_features(
-            target_hz=self.fs,
-            n_fft=n_fft,
-            hop_length=hop_length,
-            features=self.type.split(","),
-            feature_kwargs=feature_kwargs,
-        )
+
+        if self.type == "nufft":
+            from pisces2.processing import nufft_based_features
+            return nufft_based_features(
+                n_fft=n_fft,
+                hop_length=hop_length,
+                features=["spectrogram"],
+                feature_kwargs=feature_kwargs,
+            )
+        else:
+            from pisces2.processing import spectrogram_based_features
+            return spectrogram_based_features(
+                target_hz=self.fs,
+                n_fft=n_fft,
+                hop_length=hop_length,
+                features=self.type.split(","),
+                feature_kwargs=feature_kwargs,
+            )
 
     def extract_features(self, accel: np.ndarray) -> np.ndarray:
         """Run the pipeline on a single (N, 4) accel array. Returns (T, F) features."""
