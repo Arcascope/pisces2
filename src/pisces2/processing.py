@@ -129,12 +129,16 @@ class ComputeJerkNUFFT(ProcessingStep[np.ndarray, senpy.JerkData]):
         return "jerk_nufft"
 
     def transform(self, X: np.ndarray) -> senpy.JerkData:
-        t_s = X[..., 0].astype(np.float64) / 1e6  # microseconds → seconds
         return senpy.compute_jerk(
-            t_s,
-            np.ascontiguousarray(X[..., 1]),
-            np.ascontiguousarray(X[..., 2]),
-            np.ascontiguousarray(X[..., 3]),
+            # np.ascontiguousarray(X[..., 0]),
+            # np.ascontiguousarray(X[..., 1]),
+            # np.ascontiguousarray(X[..., 2]),
+            # np.ascontiguousarray(X[..., 3]),
+            X[..., 0],
+            X[..., 1],
+            X[..., 2],
+            X[..., 3],
+            ts_unit="ms" if X[0, 0] > 1e9 else "s"
         )
 
 
@@ -145,21 +149,22 @@ class ComputeSpectrogramNUFFT(ProcessingStep[senpy.JerkData, senpy.SpectrogramRe
     This bypasses resampling entirely, avoiding spectral artifacts that
     interpolation introduces in the 0–10 Hz band.
     """
-    def __init__(self, n_fft: int = 256, hop_length: int = 128):
-        self.n_fft = n_fft
-        self.hop_length = hop_length
+    def __init__(self, secperseg: float, secoverlap: float, target_fs: float = 0.0):
+        self.secperseg = secperseg
+        self.secoverlap = secoverlap
+        self.target_fs = target_fs
 
     @property
     def name(self) -> str:
-        return f"nufft_spectrogram({self.n_fft}+{self.hop_length})"
+        return f"nufft_spectrogram({self.secperseg}s,overlap={self.secoverlap}s)"
 
     def transform(self, jerk: senpy.JerkData) -> senpy.SpectrogramResult:
-        t_jerk_s = jerk.timestamps_us.astype(np.float64) / 1e6  # us → seconds
         return senpy.compute_spectrogram_nufft(
-            timestamps=t_jerk_s,
+            timestamps=jerk.timestamps_s,
             signal=jerk.jerk,
-            nperseg=self.n_fft,
-            noverlap=self.n_fft - self.hop_length,
+            secperseg=self.secperseg,
+            secoverlap=self.secoverlap,
+            target_fs=self.target_fs,
         )
 
     def plot_transform(self, X: senpy.JerkData, saveto: Path) -> senpy.SpectrogramResult:
@@ -332,18 +337,26 @@ def spectrogram_based_features(
 
 
 def nufft_based_features(
-    n_fft: int,
-    hop_length: int,
+    secperseg: float,
+    secoverlap: float,
     features: List[str],
+    target_fs: float = 0.0,
     feature_kwargs: dict = {},
 ) -> CompositeStep:
     """NUFFT pipeline: raw (N,4) → JerkNUFFT → NUFFTSpectrogram → Features.
 
     No resampling step — computes jerk directly on non-uniform timestamps
     and uses NUFFT to avoid spectral artifacts from interpolation.
+
+    Args:
+        secperseg: Window duration in seconds
+        secoverlap: Overlap duration in seconds
+        features: List of feature names to compute
+        target_fs: Target sampling rate for frequency grid resampling (0 = no resampling)
+        feature_kwargs: Additional kwargs for feature computation
     """
     cjerk = ComputeJerkNUFFT()
-    cspec = ComputeSpectrogramNUFFT(n_fft=n_fft, hop_length=hop_length)
+    cspec = ComputeSpectrogramNUFFT(secperseg=secperseg, secoverlap=secoverlap, target_fs=target_fs)
     spec_feat = GetFeatures(features=features, feature_kwargs=feature_kwargs)
     return CompositeStep(substeps=[cjerk, cspec, spec_feat])
 

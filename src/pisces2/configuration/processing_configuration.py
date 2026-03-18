@@ -134,10 +134,13 @@ class ProcessingConfig:
 
         if self.type == "nufft":
             from pisces2.processing import nufft_based_features
+
+            secoverlap = self.window_seconds - self.window_step_seconds
             return nufft_based_features(
-                n_fft=n_fft,
-                hop_length=hop_length,
+                secperseg=self.window_seconds,
+                secoverlap=secoverlap,
                 features=["spectrogram"],
+                target_fs=self.fs,
                 feature_kwargs=feature_kwargs,
             )
         else:
@@ -266,6 +269,8 @@ class ProcessingConfig:
     def _fit_per_dataset(self, dataset_features: dict) -> None:
         norm_stats: Dict[str, Dict[str, list]] = {}
         for dataset_name, feature_list in dataset_features.items():
+            for f in feature_list:
+                print(f.shape)
             all_X = np.concatenate(feature_list, axis=0)
             all_X[np.isnan(all_X)] = 0.0
             mean, std = self._compute_stats(all_X)
