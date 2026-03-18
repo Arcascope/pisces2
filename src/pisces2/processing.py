@@ -172,6 +172,60 @@ class ComputeSpectrogramNUFFT(ProcessingStep[senpy.JerkData, senpy.SpectrogramRe
         pf.plot_output(output, freq_min=0.0, freq_max=None, saveto=saveto)
         return output
 
+
+# Input: senpy.SpectrogramResult (sparse), Output: senpy.SpectrogramResult (dense uniform grid)
+class RegulariseNUFFTGrid(ProcessingStep[senpy.SpectrogramResult, senpy.SpectrogramResult]):
+    """Map sparse NUFFT spectrogram output onto a dense uniform time grid.
+
+    The NUFFT backend skips any window with fewer than 4 samples, so recordings
+    with gaps produce a sparse, shorter-than-expected time axis. This step
+    reconstructs the expected uniform grid (0, hop, 2*hop, …, t_end) and fills
+    positions that have no nearby NUFFT window with zero-power rows.
+
+    This makes the NUFFT output shape-compatible with the standard spectrogram
+    path (which always produces a full uniform grid because it resamples first).
+    Gap positions get zero power, which is consistent with the PSG masking that
+    already marks those epochs as -2.
+    """
+
+    def __init__(self, hop_seconds: float):
+        self.hop_seconds = hop_seconds
+
+    @property
+    def name(self) -> str:
+        return "regularise_nufft_grid"
+
+    def transform(self, result: senpy.SpectrogramResult) -> senpy.SpectrogramResult:
+        times = result.times   # sparse, relative to recording start
+        Sxx = result.Sxx       # (T_sparse, F)
+
+        if len(times) == 0:
+            return result
+
+        n_freqs = Sxx.shape[1]
+        t_end = times[-1]
+        hop = self.hop_seconds
+        tol = hop / 2.0
+
+        # Build the expected uniform grid
+        expected_times = np.arange(0.0, t_end + tol, hop)
+
+        # For each expected slot, find the nearest actual window
+        dense_Sxx = np.zeros((len(expected_times), n_freqs), dtype=Sxx.dtype)
+        for i, t_exp in enumerate(expected_times):
+            dists = np.abs(times - t_exp)
+            j = int(np.argmin(dists))
+            if dists[j] <= tol:
+                dense_Sxx[i] = Sxx[j]
+            # else: gap — leave as zeros
+
+        return senpy.SpectrogramResult(
+            frequencies=result.frequencies,
+            times=expected_times,
+            Sxx=dense_Sxx,
+        )
+
+
 class AddSinusoidalNoise(ProcessingStep[senpy.AccelerometerData, Dict[tuple, senpy.AccelerometerData]]):
     def __init__(
         self, 
@@ -357,8 +411,9 @@ def nufft_based_features(
     """
     cjerk = ComputeJerkNUFFT()
     cspec = ComputeSpectrogramNUFFT(secperseg=secperseg, secoverlap=secoverlap, target_fs=target_fs)
+    regularise = RegulariseNUFFTGrid(hop_seconds=secperseg - secoverlap)
     spec_feat = GetFeatures(features=features, feature_kwargs=feature_kwargs)
-    return CompositeStep(substeps=[cjerk, cspec, spec_feat])
+    return CompositeStep(substeps=[cjerk, cspec, regularise, spec_feat])
 
 
 def noise_augmented_features(

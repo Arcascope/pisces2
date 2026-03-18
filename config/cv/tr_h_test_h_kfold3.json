@@ -10,6 +10,6 @@
     "hf_healthy"
   ],
   "cv_type": "KFOLD",
-  "leave_k_out": 3,
+  "leave_k_out": 7,
   "mc_iterations": 1
 }

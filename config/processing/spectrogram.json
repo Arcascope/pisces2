@@ -3,7 +3,9 @@
   "kwargs": {
     "fmin": 0,
     "fmax": 3.0,
-    "time_downsample_rate": 2,
+    "window_seconds": 32,
+    "window_step_seconds": 30,
+    "time_downsample_rate": 1,
     "normalization_mode": "original_norm"
   }
 }

@@ -1,0 +1,13 @@
+{
+    "type": "nufft",
+    "fs": 32.0,
+    "window_seconds": 32,
+    "window_step_seconds": 30,
+    "fmin": 0.0,
+    "fmax": 3.0,
+    "time_downsample_rate": 1,
+    "normalization_mode": "original_norm",
+    "feature_index": 0,
+    "normalize_below": 0.02,
+    "target_X_length": 1500
+}

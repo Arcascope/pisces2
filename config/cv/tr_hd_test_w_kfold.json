@@ -1,0 +1,16 @@
+{
+  "run_extn": null,
+  "training_sets": [
+    "walch_et_al",
+    "dreamt"
+  ],
+  "testing_sets": [
+    "weaver"
+  ],
+  "validation_sets": [
+    "hf_healthy"
+  ],
+  "cv_type": "KFOLD",
+  "leave_k_out": 5,
+  "mc_iterations": 1
+}

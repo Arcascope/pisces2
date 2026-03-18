@@ -1,6 +1,8 @@
 {
   "name": "mast",
-  "num_classes": 3,
+  "num_classes": 4,
+  "x_length": 1500,
+  "y_length": 1500,
   "d_model": 64,
   "n_levels": 4,
   "blocks_per_level": 3,

@@ -140,6 +140,49 @@ from pisces2.models import load_model
 model = load_model("path/to/model.pisces")
 ```
 
+## Feature Cache Inspection
+
+Two scripts help inspect and compare cached feature files in `feature_cache/`.
+
+### `feature_cache_plot.py` — visual inspection
+
+Plots a spectrogram (or per-feature lines if F < 5) and a PSG hypnogram for each matched file:
+
+```shell
+python feature_cache_plot.py "feature_cache/nufft/32.0Hz/dreamt_*.npz"
+python feature_cache_plot.py "feature_cache/nufft/32.0Hz/*.npz" \
+                             "feature_cache/spectrogram/32.0Hz/*.npz"
+```
+
+Outputs go to `feature_cache/plots/<original-relative-path>/<stem>.png`.
+
+To visually compare two feature sets side-by-side (spectrogram A, log-power diff, spectrogram B, PSG), use `-d`:
+
+```shell
+python feature_cache_plot.py -d "feature_cache/nufft/32.0Hz/*.npz" \
+                                "feature_cache/spectrogram/32.0Hz/*.npz"
+```
+
+Files are matched by stem. Output goes to `feature_cache/plots/diff/<labelA>_vs_<labelB>/`.
+
+### `feature_stats.py` — numerical summary
+
+Prints per-file and aggregate statistics (mean, std, min, max) for a set of files:
+
+```shell
+python feature_stats.py "feature_cache/nufft/32.0Hz/dreamt_*.npz"
+```
+
+To compare two sets and get per-subject ratio statistics (masked to entries where both arrays exceed a floor):
+
+```shell
+python feature_stats.py -d "feature_cache/nufft/32.0Hz/*.npz" \
+                           "feature_cache/spectrogram/32.0Hz/*.npz"
+
+# adjust the near-zero mask threshold (default 1e-10)
+python feature_stats.py -d ... --floor 1e-8
+```
+
 ## Running All Experiments
 
 To reproduce all results from scratch (10+ hours depending on hardware):
