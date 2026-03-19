@@ -1567,6 +1567,84 @@ class LiveCVPlotter:
         )
         plt.close(fig)
 
+    @staticmethod
+    def _get_stage_mape_col(df: pd.DataFrame, stage: str) -> str | None:
+        """Return the first available MAPE column for a given sleep stage."""
+        for col in [f"{stage}_mape_val_threshold", f"{stage}_mape_test_threshold"]:
+            if col in df.columns and not df[col].isna().all():
+                return col
+        return None
+
+    def _detect_n_classes(self, df: pd.DataFrame) -> int:
+        """Infer number of sleep classes from available columns."""
+        if self._get_stage_mape_col(df, "light") is not None:
+            return 4  # wake, light, deep, rem
+        if self._get_stage_mape_col(df, "nrem") is not None:
+            return 3  # wake, nrem, rem
+        return 2  # wake, sleep
+
+    def create_stages_mape_grid(self, df: pd.DataFrame):
+        """Create a grid of per-stage MAPE bar plots.
+
+        Layout depends on number of classes:
+          2-class: 1×2  [WASO MAPE] [TST MAPE]
+          3-class: 2×2  [WASO MAPE] [TST MAPE]
+                        [NREM MAPE] [REM MAPE]
+          4-class: 2×3  [WASO MAPE] [TST MAPE] [       ]
+                        [Light MAPE] [Deep MAPE] [REM MAPE]
+        """
+        df = self._ensure_mape_cols(df)
+        n_classes = self._detect_n_classes(df)
+
+        if n_classes == 2:
+            fig, axes = plt.subplots(1, 2, figsize=(10, 5))
+            panels = [
+                (axes[0], "waso", "WASO MAPE (%)"),
+                (axes[1], "tst", "TST MAPE (%)"),
+            ]
+        elif n_classes == 3:
+            fig, axes = plt.subplots(2, 2, figsize=(10, 10))
+            panels = [
+                (axes[0, 0], "waso", "WASO MAPE (%)"),
+                (axes[0, 1], "tst", "TST MAPE (%)"),
+                (axes[1, 0], "nrem", "NREM MAPE (%)"),
+                (axes[1, 1], "rem", "REM MAPE (%)"),
+            ]
+        else:  # 4-class
+            fig, axes = plt.subplots(2, 3, figsize=(15, 10))
+            panels = [
+                (axes[0, 0], "waso", "WASO MAPE (%)"),
+                (axes[0, 1], "tst", "TST MAPE (%)"),
+                (axes[1, 0], "light", "Light MAPE (%)"),
+                (axes[1, 1], "deep", "Deep MAPE (%)"),
+                (axes[1, 2], "rem", "REM MAPE (%)"),
+            ]
+            # Hide the empty top-right panel
+            axes[0, 2].set_visible(False)
+
+        for ax, stage, ylabel in panels:
+            if stage in ("waso", "tst"):
+                getter = self._get_waso_mape_col if stage == "waso" else self._get_tst_mape_col
+                y_col = getter(df)
+            else:
+                y_col = self._get_stage_mape_col(df, stage)
+
+            if y_col is not None:
+                self._add_metric_bar_subplot(df, ax, y_col=y_col, ylabel=ylabel)
+            else:
+                ax.set_visible(False)
+
+        fig.suptitle(
+            f"Stage MAPE{f' — {self.title_tag}' if self.title_tag else ''}",
+            fontsize=14,
+            fontweight="bold",
+        )
+        fig.tight_layout()
+        fig.savefig(
+            self.fig_dir / "stages_histograms.png", dpi=250, bbox_inches="tight"
+        )
+        plt.close(fig)
+
     def create_f1_plots(self, df: pd.DataFrame):
         """Create F1 score bar charts and heatmaps, saved as separate figures.
 
@@ -1598,14 +1676,21 @@ class LiveCVPlotter:
 
         # ── Bar chart figure ──────────────────────────────────────────────────
         try:
+            ncols = min(3, n_metrics)
+            nrows = (n_metrics + ncols - 1) // ncols
             fig_bar, axes_bar = plt.subplots(
-                1, n_metrics, figsize=(5 * n_metrics, 5), squeeze=False
+                nrows, ncols, figsize=(5 * ncols, 5 * nrows), squeeze=False
             )
-            for ax, (col, label) in zip(axes_bar[0], available_f1):
+            for idx, (col, label) in enumerate(available_f1):
+                row, c = divmod(idx, ncols)
                 self._add_metric_bar_subplot(
-                    df, ax, y_col=col, ylabel=label,
+                    df, axes_bar[row][c], y_col=col, ylabel=label,
                     legend=False, label_fmt="{:.3f}", label_offset=0.01,
                 )
+                axes_bar[row][c].set_ylim(0.0, 1.0)
+            for idx in range(n_metrics, nrows * ncols):
+                row, c = divmod(idx, ncols)
+                axes_bar[row][c].set_visible(False)
             fig_bar.suptitle(
                 f"F1 Scores{f' — {self.title_tag}' if self.title_tag else ''}",
                 fontsize=12, fontweight="bold",
@@ -1633,14 +1718,18 @@ class LiveCVPlotter:
 
             figsize_w = max(8, len(test_datasets) * 2)
             figsize_h = max(4, len(train_datasets) * 1.2)
+            heat_ncols = min(3, n_metrics)
+            heat_nrows = (n_metrics + heat_ncols - 1) // heat_ncols
 
             fig_heat, axes_heat = plt.subplots(
-                1, n_metrics,
-                figsize=(figsize_w * n_metrics, figsize_h),
+                heat_nrows, heat_ncols,
+                figsize=(figsize_w * heat_ncols, figsize_h * heat_nrows),
                 squeeze=False,
             )
 
-            for ax, (col, label) in zip(axes_heat[0], available_f1):
+            for idx, (col, label) in enumerate(available_f1):
+                row, c = divmod(idx, heat_ncols)
+                ax = axes_heat[row][c]
                 if col not in df.columns:
                     ax.axis("off")
                     continue
@@ -1679,6 +1768,9 @@ class LiveCVPlotter:
                 ax.tick_params(axis="y", rotation=0)
                 plotting.make_plot_pretty(ax)
 
+            for idx in range(n_metrics, heat_nrows * heat_ncols):
+                row, c = divmod(idx, heat_ncols)
+                axes_heat[row][c].set_visible(False)
             fig_heat.suptitle(
                 f"F1 Score Heatmaps{f' — {self.title_tag}' if self.title_tag else ''}",
                 fontsize=12, fontweight="bold",
@@ -2387,6 +2479,7 @@ class LiveCVPlotter:
         output_dir: Path,
         row_data: Dict[str, float],
         wake_class: int = 0,
+        psg_dt_minutes: float = 0.5,
     ):
         """Generate and save debug plots for a single subject."""
 
@@ -2689,27 +2782,56 @@ class LiveCVPlotter:
 
         axes[-1].set_xlim(0, features_times[-1])
         axes[-1].set_xlabel("Time Index")
-        threshold_names = ["val_threshold", "test_threshold"]
-        report_string = ""
-
-        for tn in threshold_names:
-            report_metrics = [
-                f"sleep_accuracy_{tn}",
-                f"wake_accuracy_{tn}",
-                f"tst_error_{tn}",
-            ]
-            metric_names = ["Sleep: {:.2f}", "Wake: {:.2f}", "TST Err: {:.1f} min"]
-            metrics_strings = []
-            for name, score in zip(metric_names, [row_data[x] for x in report_metrics]):
-                # metrics_strings += [f"{name}: {score}"]
-                metrics_strings += [name.format(score)]
-            report_string += f"@ {row_data[tn]:.2f}: " + " // ".join(metrics_strings)
-            report_string += "\n"
-
-        fig.suptitle(
-            f"Subject {subject_id} from {row_data['test_dataset']} (tr:{row_data['train_dataset']}) AUROC: {row_data['auroc']:0.3f}\n{report_string}",
-            fontsize=20,
+        # Build suptitle: subject description + AUROC, then MAPE lines
+        tn = "val_threshold"  # use val threshold for title stats
+        title_line = (
+            f"Subject {subject_id} from {row_data['test_dataset']} "
+            f"(tr:{row_data['train_dataset']}) "
+            f"AUROC: {row_data['auroc']:0.3f}"
         )
+
+        # TST MAPE and absolute error
+        tst_mape = row_data.get(f"tst_mape_{tn}", float("nan"))
+        tst_abs = abs(row_data.get(f"tst_error_{tn}", float("nan")))
+        # WASO MAPE and absolute error
+        waso_mape = row_data.get(f"waso_mape_{tn}", float("nan"))
+        waso_abs = abs(
+            row_data.get(f"pred_waso_minutes_{tn}", 0)
+            - row_data.get("true_waso_minutes", 0)
+        )
+        mape_line = (
+            f"{tst_mape:.0f}% ({tst_abs:.0f} min) TST -- "
+            f"{waso_mape:.0f}% ({waso_abs:.0f} min) WASO"
+        )
+
+        # Per-class MAPE (only for stages beyond wake/sleep)
+        stage_mape_parts = []
+        if num_classes == 3:
+            stage_names = [("nrem", "NREM"), ("rem", "REM")]
+        elif num_classes >= 4:
+            stage_names = [("light", "Light"), ("deep", "Deep"), ("rem", "REM")]
+        else:
+            stage_names = []
+
+        for stage_key, stage_label in stage_names:
+            mape_val = row_data.get(f"{stage_key}_mape_{tn}", float("nan"))
+            true_count = row_data.get(f"{stage_key}_count", 0)
+            pred_count = row_data.get(f"{stage_key}_pred_count", 0)
+            abs_min = abs(pred_count - true_count) * psg_dt_minutes
+            if np.isnan(mape_val):
+                stage_mape_parts.append(f"{stage_label}: N/A")
+            else:
+                stage_mape_parts.append(
+                    f"{mape_val:.0f}% ({abs_min:.0f} min) {stage_label}"
+                )
+
+        per_class_line = " -- ".join(stage_mape_parts) if stage_mape_parts else ""
+
+        suptitle_parts = [title_line, mape_line]
+        if per_class_line:
+            suptitle_parts.append(per_class_line)
+
+        fig.suptitle("\n".join(suptitle_parts), fontsize=20)
         plt.tight_layout(rect=[0, 0.03, 1, 0.95])
         hypno_dir = output_dir / "live_figures" / "hypnograms"
         os.makedirs(hypno_dir, exist_ok=True)
@@ -2911,8 +3033,7 @@ def main():
     plotter.create_f1_plots(df_filt)
     if args.triplot:
         plotter.create_tri_plot_histograms(df_filt)
-    if "rem_accuracy" in df_filt.columns:
-        plotter.create_stages_accuracy(df_filt)
+    plotter.create_stages_mape_grid(df_filt)
 
     print(f"\nFigures saved to {plotter.fig_dir}")
 

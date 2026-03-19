@@ -398,12 +398,13 @@ class EasyToClassifyWakeClassifier(CVKerasWrapper):
                 x
             )
 
-        # Take this convolution to be class logits.
-        # If we want proba, take softmax
-        x = keras.ops.squeeze(x, axis=-1)
-        outputs = keras.ops.stack([x, keras.ops.zeros_like(x)], axis=-1)
-        if self.returns_logits:
-            outputs = keras.ops.softmax(outputs)
+        outputs = ProbabilityOutputLayer(num_classes=self.num_classes)(x)
+        # # Take this convolution to be class logits.
+        # # If we want proba, take softmax
+        # x = keras.ops.squeeze(x, axis=-1)
+        # outputs = keras.ops.stack([x, keras.ops.zeros_like(x)], axis=-1)
+        # if not self.returns_logits:
+        #     outputs = keras.ops.softmax(outputs)
 
         return keras.Model(
             inputs=inputs, outputs=outputs, name="EasyToClassifyWakeClassifier"

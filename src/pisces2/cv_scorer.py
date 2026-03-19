@@ -127,7 +127,7 @@ class CrossValidationScorer(CSVLogger):
         "pred_waso_minutes", "pred_waso_count", "waso_mape", "kappa",
         "f1_sleep_wake",
         # Per-class sleep stage MAPE (NaN if true stage time < 5 min)
-        "light_mape", "deep_mape", "rem_mape",
+        "light_mape", "deep_mape", "rem_mape", "nrem_mape",
         # Binary wake/sleep confusion matrix
         "wake_tp", "wake_fp", "wake_tn", "wake_fn",
         "sleep_tp", "sleep_fp", "sleep_tn", "sleep_fn",
@@ -368,10 +368,17 @@ class CrossValidationScorer(CSVLogger):
             else:
                 metrics["waso_mape"] = np.nan
 
-            # Per-class MAPE for light, deep, rem (4-class models only).
+            # Per-class MAPE for sleep sub-stages.
+            # 3-class: nrem, rem.  4-class: light, deep, rem.
             # Uses {stage}_count and {stage}_pred_count from evaluate_predictions().
             # NaN when true stage time < 5 min (same logic as WASO).
-            for stage in ("light", "deep", "rem"):
+            # Stages not present in this model's class set get NaN.
+            _stage_mape_candidates = ("light", "deep", "rem", "nrem")
+            _active_stages = {n.lower() for n in self.class_names}
+            for stage in _stage_mape_candidates:
+                if stage not in _active_stages:
+                    metrics[f"{stage}_mape"] = np.nan
+                    continue
                 true_count = metrics.get(f"{stage}_count", 0)
                 pred_count = metrics.get(f"{stage}_pred_count", 0)
                 true_min = true_count * self.config.psg_dt_minutes
@@ -658,6 +665,7 @@ class CrossValidationScorer(CSVLogger):
                     row_data=row_data,
                     unique_key_suffix=unique_key_suffix,
                     output_dir=Path(self.filepath).parent,
+                    psg_dt_minutes=self.config.psg_dt_minutes,
                 )
 
         # Run model analysis once per fold (after per-subject loop)
@@ -686,7 +694,7 @@ class CrossValidationScorer(CSVLogger):
             self.plotter.plot_roc_grid_heatmap(self.roc_curves,
                                                etc_curves=None)
             if self.config.num_classes > 2:
-                self.plotter.create_stages_accuracy(df=self.results)
+                self.plotter.create_stages_mape_grid(df=self.results)
             self.plotter.create_f1_plots(df=self.results)
             self.plotter.plot_stages_roc_grid(
                 self.stages_roc_curves, self.class_info
