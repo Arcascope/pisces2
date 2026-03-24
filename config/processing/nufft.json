@@ -4,7 +4,7 @@
     "window_seconds": 32,
     "window_step_seconds": 30,
     "fmin": 0.0,
-    "fmax": 3.0,
+    "fmax": 5.0,
     "time_downsample_rate": 1,
     "normalization_mode": "original_norm",
     "feature_index": 0,
