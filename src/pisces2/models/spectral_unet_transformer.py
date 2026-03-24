@@ -19,7 +19,7 @@ Key features:
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
-from typing import ClassVar, List, Tuple
+from typing import ClassVar, List, Tuple, Optional
 import numpy as np
 import keras
 from keras import layers
@@ -55,12 +55,16 @@ class SpectralEncoder(layers.Layer):
         d_model: int = 128,
         dropout: float = 0.1,
         regularizer: keras.regularizers.Regularizer | None = None,
+        use_se: bool = False,
+        se_ratio: int = 4,
         name: str | None = None,
     ):
         super().__init__(name=name)
         self.d_model = d_model
         self.dropout_rate = dropout
         self.regularizer = regularizer
+        self.use_se = use_se
+        self.se_ratio = se_ratio
 
     def build(self, input_shape):
         # Conv2D layers treating spectrogram as 2D image (time, freq)
@@ -100,13 +104,17 @@ class SpectralEncoder(layers.Layer):
             name=f'{self.name}_conv3'
         )
 
-        # Global average pooling over frequency dimension only
-        # Input: (B, T, F, C) → Output: (B, T, C)
-        self.pool = layers.GlobalAveragePooling2D(
-            data_format='channels_last',
-            keepdims=False,
-            name=f'{self.name}_pool'
-        )
+        # SE channel attention (squeeze-and-excitation)
+        if self.use_se:
+            bottleneck = max(self.d_model // self.se_ratio, 4)
+            self.se_squeeze = layers.Dense(
+                bottleneck, activation='gelu',
+                name=f'{self.name}_se_squeeze'
+            )
+            self.se_excite = layers.Dense(
+                self.d_model, activation='sigmoid',
+                name=f'{self.name}_se_excite'
+            )
 
         self.norm = layers.LayerNormalization(epsilon=1e-6, name=f'{self.name}_norm')
         self.dropout = layers.Dropout(self.dropout_rate, name=f'{self.name}_dropout')
@@ -122,9 +130,14 @@ class SpectralEncoder(layers.Layer):
         x = self.conv3(x, training=training)  # (B, T, F, d_model)
 
         # Pool over frequency: (B, T, F, d_model) → (B, T, d_model)
-        # We need to pool over the frequency dimension (axis 2)
-        # GlobalAveragePooling2D pools over both spatial dims, so we need custom pooling
         x = tf.reduce_mean(x, axis=2)  # Average over frequency dimension
+
+        # SE channel attention: re-weight channels based on global context
+        if self.use_se:
+            se = keras.ops.mean(x, axis=1, keepdims=True)  # (B, 1, d_model)
+            se = self.se_squeeze(se)   # (B, 1, bottleneck)
+            se = self.se_excite(se)    # (B, 1, d_model) — sigmoid gate
+            x = x * se                # channel-wise re-weighting
 
         # Normalize and dropout
         x = self.norm(x)
@@ -138,6 +151,8 @@ class SpectralEncoder(layers.Layer):
             'd_model': self.d_model,
             'dropout': self.dropout_rate,
             'regularizer': keras.utils.serialize_keras_object(self.regularizer),
+            'use_se': self.use_se,
+            'se_ratio': self.se_ratio,
         })
         return config
 
@@ -507,6 +522,10 @@ class SpectralUNetTransformerConfig(ModelConfig):
     l1reg: float = 1e-4
     l2reg: float = 1e-4
     tvreg: float = 0.0
+    focal_alpha: Optional[list] = None
+    global_residual: bool = False
+    use_se_attention: bool = False
+    se_ratio: int = 4
     x_length: int = constants.MAX_INPUT_LEN
     y_length: int = constants.MAX_INPUT_LEN
     returns_logits: bool = True
@@ -612,10 +631,12 @@ class SpectralUNetTransformerModel(CVKerasWrapper):
         inputs = keras.Input(shape=input_shape, name='input')
 
         # Spectral encoder: (B, T, F) → (B, T, d_model)
-        x = SpectralEncoder(
+        encoder_out = SpectralEncoder(
             d_model=self.d_model,
             dropout=self.dropout,
             regularizer=self._deep_regularizer,
+            use_se=self.config.use_se_attention,
+            se_ratio=self.config.se_ratio,
             name='spectral_encoder'
         )(inputs)
 
@@ -631,7 +652,11 @@ class SpectralUNetTransformerModel(CVKerasWrapper):
             local_window=self.local_window,
             regularizer=self._deep_regularizer,
             name='temporal_unet'
-        )(x)
+        )(encoder_out)
+
+        # Global residual: preserve CNN features through the U-Net
+        if self.config.global_residual:
+            x = layers.Add(name='global_residual')([x, encoder_out])
 
         # Final layer norm
         x = layers.LayerNormalization(epsilon=1e-6, name='final_norm')(x)
@@ -675,7 +700,10 @@ class SpectralUNetTransformerModel(CVKerasWrapper):
                 learning_rate=initial_lr,
                 weight_decay=weight_decay
             ),
-            loss=MaskedFocalLoss(num_classes=self.num_classes),
+            loss=MaskedFocalLoss(
+                num_classes=self.num_classes,
+                focal_alpha=self.config.focal_alpha
+                ),
             metrics=[
                 MaskedClassAccuracy(
                     class_idx=i,
