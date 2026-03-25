@@ -33,45 +33,8 @@ RUN echo "* soft memlock unlimited" >> /etc/security/limits.conf && \
 # Install nvtop for GPU monitoring and git, plus build dependencies
 RUN apt-get update && apt-get install -y nvtop git cmake build-essential && rm -rf /var/lib/apt/lists/*
 
-# Build finufft at /tmp/finufft — setup.py hardcodes these paths
-RUN mkdir -p /tmp/finufft && cd /tmp/finufft && \
-    git clone https://github.com/flatironinstitute/finufft.git . && \
-    mkdir -p build && cd build && \
-    cmake -DCMAKE_BUILD_TYPE=Release -DFINUFFT_STATIC_LINKING=OFF -DBUILD_TESTING=OFF .. && \
-    make -j$(nproc) && \
-    cmake --install . --prefix /usr/local && \
-    cp -r /tmp/finufft/include/* /usr/local/include/ && \
-    ldconfig && \
-    echo "=== Checking finufft at paths setup.py requires ===" && \
-    ls -la /tmp/finufft/include/finufft.h && \
-    ls -la /tmp/finufft/build/src/libfinufft.so && \
-    echo "=== Checking FFTW headers cmake fetched ===" && \
-    ls -la /tmp/finufft/build/_deps/fftw3-src/api/fftw3.h && \
-    ls /tmp/finufft/build/_deps/fftw3-build/ | head -5 && \
-    echo "=== System install check ===" && \
-    ldconfig -p | grep finufft | head -5 || true
-
-# Set up library paths for finufft
-ENV LD_LIBRARY_PATH=/tmp/finufft/build/src:/usr/local/lib
-ENV PKG_CONFIG_PATH=/usr/local/lib/pkgconfig
-
 RUN mkdir /app
 
-# Clone sensor_preprocessing_cpp and install senpy locally with finufft available
-RUN mkdir -p /opt/sensor_preprocessing_cpp && \
-    git clone https://github.com/Arcascope/sensor_preprocessing_cpp.git /opt/sensor_preprocessing_cpp
-
-RUN cd /opt/sensor_preprocessing_cpp/senpy && \
-    git checkout nufft-fix && \
-    # Verify finufft is available before building
-    echo "Checking for finufft..." && \
-    test -f /tmp/finufft/include/finufft.h && echo "✓ finufft.h found" || echo "✗ finufft.h NOT found - NUFFT will be disabled!" && \
-    test -f /tmp/finufft/build/src/libfinufft.so && echo "✓ libfinufft.so found" || echo "✗ libfinufft.so NOT found - NUFFT will be disabled!" && \
-    # Build senpy with verbose output and capture to file
-    echo "=== Starting senpy build ===" && \
-    pip install -v . 2>&1 | tee /tmp/senpy_build.log && \
-    echo "=== Build complete, saving log ===" && \
-    cp /tmp/senpy_build.log /app/senpy_build.log || true
 
 # Set working directory
 WORKDIR /app
