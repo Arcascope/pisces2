@@ -197,7 +197,7 @@ def run_from_json(json_dict: dict):
 
     # Load datasets
     print("Loading datasets...")
-    all_dataset_names = list(set(training_sets + validation_sets + testing_sets))
+    all_dataset_names = sorted(set(training_sets + validation_sets + testing_sets))
     datasets = load_datasets(all_dataset_names)
 
     if not datasets:
@@ -364,7 +364,7 @@ def run_hpo_from_json(json_dict: dict):
     title_tag = json_dict.get("title_tag")
 
     # Load data sets
-    all_set_names = list(set(
+    all_set_names = sorted(set(
         cv_config.training_sets + cv_config.testing_sets + cv_config.validation_sets
     ))
     data_sets = load_datasets(all_set_names)
@@ -561,7 +561,7 @@ def run_sklearn_rf_hpo_from_json(
     # ------------------------------------------------------------------ #
     # Load datasets
     # ------------------------------------------------------------------ #
-    all_dataset_names = list(
+    all_dataset_names = sorted(
         set(cv_config.training_sets + cv_config.validation_sets + cv_config.testing_sets)
     )
     datasets = load_datasets(all_dataset_names)

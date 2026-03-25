@@ -396,19 +396,14 @@ def leave_one_out_with_scorer(
         fit_seed = int(time())
     all_results = []
 
+    # Sort the bundle itself so downstream masking/indexing stays aligned.
+    sort_key = np.lexsort((io_bundle.subject_ids, io_bundle.datasets))
+    io_bundle = io_bundle[sort_key]
+
     X_data = io_bundle.X
     y_data = io_bundle.y
-
     subject_ids = io_bundle.subject_ids
     dataset_names = io_bundle.datasets
-
-    # sort by subject ID, then data set name.
-    sort_key = np.lexsort((subject_ids, dataset_names))
-
-    subject_ids = subject_ids[sort_key]
-    dataset_names = dataset_names[sort_key]
-    X_data = X_data[sort_key]
-    y_data = y_data[sort_key]
 
     X_val = None
     y_val = None
@@ -501,17 +496,14 @@ def k_fold_with_scorer(
     if fit_seed is None:
         fit_seed = int(time())
 
+    # Sort the bundle itself so downstream masking/indexing stays aligned.
+    sort_key = np.lexsort((io_bundle.subject_ids, io_bundle.datasets))
+    io_bundle = io_bundle[sort_key]
+
     X_data = io_bundle.X
     y_data = io_bundle.y
     subject_ids = io_bundle.subject_ids
     dataset_names = io_bundle.datasets
-
-    # Sort for deterministic fold assignment
-    sort_key = np.lexsort((subject_ids, dataset_names))
-    subject_ids = subject_ids[sort_key]
-    dataset_names = dataset_names[sort_key]
-    X_data = X_data[sort_key]
-    y_data = y_data[sort_key]
 
     # Carve out validation subjects (used only for threshold selection)
     X_val = None
