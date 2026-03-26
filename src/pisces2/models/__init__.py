@@ -25,6 +25,7 @@ from pisces2.models.spectral_unet_transformer import (
 )
 from pisces2.models.makara_net import MakaraModel, MakaraConfig
 from pisces2.models.mast import MASTModel, MASTConfig
+from pisces2.models.spectro_transformer import SpectroTransformer, SpectroTransformerConfig
 from pisces2.saving import PiscesArchive
 
 
