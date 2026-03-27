@@ -269,7 +269,7 @@ def evaluate_predictions(
     # so != wake_class_label is equivalent to "> 0" when wake is 0.
     sleep_mask = y_true_filtered != wake_class_label
     sleep_pred_filtered = y_pred_filtered != wake_class_label
-    metrics["threshold"] = float(sleep_threshold)
+    metrics["threshold"] = float(sleep_threshold) if sleep_threshold is not None else float("nan")
     metrics["sleep_accuracy"] = np.mean(sleep_pred_filtered[sleep_mask])
     true_sleep_time = np.sum(sleep_mask) * psg_dt_minutes
     pred_sleep_time = np.sum(sleep_pred_filtered) * psg_dt_minutes
