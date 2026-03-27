@@ -120,7 +120,8 @@ class CrossValidationScorer(CSVLogger):
         "true_waso_minutes", "true_waso_count",
     )
 
-    # Threshold-dependent metrics — each produces {key}_val_threshold and {key}_test_threshold
+    # Threshold-dependent metrics — each produces {key}_val_threshold,
+    # {key}_test_threshold, and {key}_most_likely
     THRESHOLD_METRICS = (
         "sleep_accuracy", "wake_accuracy", "overall_accuracy",
         TST_ERROR_COL, PRED_SLEEP_COL, PRED_WAKE_COL,
@@ -133,7 +134,7 @@ class CrossValidationScorer(CSVLogger):
         "sleep_tp", "sleep_fp", "sleep_tn", "sleep_fn",
     )
 
-    THRESHOLD_SUFFIXES = ("_val_threshold", "_test_threshold")
+    THRESHOLD_SUFFIXES = ("_val_threshold", "_test_threshold", "_most_likely")
 
     def __init__(
         self,
@@ -309,14 +310,14 @@ class CrossValidationScorer(CSVLogger):
         self,
         y_true: np.ndarray,
         y_pred_proba: np.ndarray,
-        threshold: float,
+        threshold: float | None,
     ) -> Dict[str, float]:
         """Evaluate predictions using a specific threshold.
 
         Args:
             y_true: True labels
             y_pred_proba: Predicted probabilities
-            threshold: Threshold for sleep classification
+            threshold: Threshold for sleep classification, or None for argmax (max likelihood decoding)
 
         Returns:
             Dictionary of metrics
@@ -350,16 +351,17 @@ class CrossValidationScorer(CSVLogger):
             test_threshold: Threshold from test set
 
         Returns:
-            Dictionary of metrics including both threshold results
+            Dictionary of metrics including validation, test, and most-likely results
         """
         metrics_val = self.evaluate_with_threshold(y_true, y_pred_proba, val_threshold)
         metrics_test = self.evaluate_with_threshold(y_true, y_pred_proba, test_threshold)
+        metrics_abs = self.evaluate_with_threshold(y_true, y_pred_proba, None)
 
-        # Compute WASO MAPE for both thresholds.
+        # Compute WASO MAPE for each decoding mode.
         # Subjects with true WASO < 5 min are excluded (NaN) — small true values
         # inflate MAPE for minor absolute errors, making aggregation misleading.
         _MIN_STAGE_MINUTES = 5.0
-        for metrics in [metrics_val, metrics_test]:
+        for metrics in [metrics_val, metrics_test, metrics_abs]:
             true_waso = metrics.get("true_waso_minutes", 0.0)
             pred_waso = metrics.get("pred_waso_minutes", 0.0)
             if true_waso >= _MIN_STAGE_MINUTES:
@@ -394,6 +396,7 @@ class CrossValidationScorer(CSVLogger):
         by_threshold = {
             self.THRESHOLD_SUFFIXES[0]: metrics_val,
             self.THRESHOLD_SUFFIXES[1]: metrics_test,
+            self.THRESHOLD_SUFFIXES[2]: metrics_abs,
         }
 
         metrics: Dict[str, float] = {}

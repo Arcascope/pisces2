@@ -191,7 +191,7 @@ def argmax_with_wake_preference(
 def evaluate_predictions(
     y_test: np.ndarray,
     y_pred: np.ndarray,
-    sleep_threshold: float,
+    sleep_threshold: float | None,
     sleep_class_label: int,
     wake_class_label: int,
     num_classes: int,
@@ -204,7 +204,7 @@ def evaluate_predictions(
     Args:
         y_test: Ground-truth labels (values < 0 are treated as masked).
         y_pred: Model output, shape ``(time, num_classes)`` or ``(1, time, num_classes)``.
-        sleep_threshold: Probability threshold for the wake-vs-sleep decision.
+        sleep_threshold: Probability threshold for the wake-vs-sleep decision, or None to use argmax.
         sleep_class_label: Integer label for the "sleep" superclass.
         wake_class_label: Integer label for wake (usually 0).
         num_classes: Number of classes.
