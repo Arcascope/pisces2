@@ -15,6 +15,7 @@ from pisces2.models import CVModel
 import pisces2.constants as constants
 
 if TYPE_CHECKING:
+    from pisces2.live_plotting import LiveCVPlotter
     from pisces2.scoring import MetricCSVLogger
 
 
@@ -826,6 +827,8 @@ def leave_one_out_with_logger(
     shard_residue: int | None = None,
     shard_mod: int | None = None,
     extra: Dict[str, Any] | None = None,
+    plotter: LiveCVPlotter | None = None,
+    psg_dt_minutes: float = 0.5,
 ) -> MetricCSVLogger:
     """Leave-one-out cross-validation using a MetricCSVLogger for evaluation.
 
@@ -854,6 +857,8 @@ def leave_one_out_with_logger(
             i % shard_mod == shard_residue.
         shard_mod: Modulus for sharding.
         extra: Extra data forwarded to logger.evaluate() for each subject.
+        plotter: Optional LiveCVPlotter for generating debug plots each split.
+        psg_dt_minutes: PSG epoch length in minutes (for debug plot x-axis).
 
     Returns:
         The logger (for convenience / chaining).
@@ -1009,6 +1014,32 @@ def leave_one_out_with_logger(
             identity=identity,
             extra=extra,
         )
+
+        if plotter is not None:
+            num_classes = y_pred_proba_subj.shape[-1]
+            class_info_map = {
+                2: {0: "Wake", 1: "Sleep"},
+                3: {0: "Wake", 1: "NREM", 2: "REM"},
+                4: {0: "Wake", 1: "Light", 2: "Deep", 3: "REM"},
+            }
+            try:
+                plotter.debug_plot(
+                    subject_id=subject_id,
+                    dataset_name=pretty_test_set,
+                    num_classes=num_classes,
+                    class_info=class_info_map.get(num_classes, {i: str(i) for i in range(num_classes)}),
+                    y_true_subj=y_true_subj,
+                    y_pred_proba_subj=y_pred_proba_subj,
+                    test_x=X_test,
+                    test_x_idx=0,
+                    unique_key_suffix=unique_run_id,
+                    output_dir=Path(logger.filepath).parent if logger.filepath else plotter.output_dir,
+                    row_data=row,
+                    psg_dt_minutes=psg_dt_minutes,
+                )
+            except Exception as e:
+                print(f"Warning: Failed to generate debug plot: {e}")
+                raise e
 
         n_evaluated += 1
         loop_iter_times.append(time() - loop_start)

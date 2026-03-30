@@ -245,7 +245,7 @@ def run_from_json(json_dict: dict):
         output_dir = RESULTS_BASE_DIR / cv_config.run_extn
         scorer = _build_scorer_from_config(metrics_config, output_dir, num_classes)
         # Disable plotting when using MetricCSVLogger (no plotter integration yet)
-        enable_plotting = False
+        enable_plotting = True
         print(f"Using MetricCSVLogger with {len(scorer.metrics)} metrics")
 
     # Create orchestrator

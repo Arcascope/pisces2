@@ -2538,7 +2538,7 @@ class LiveCVPlotter:
                 height_map |= {2: 0.5}
             return height_map.get(idx, 1.0)
 
-        threshold = row_data["val_threshold"]
+        threshold = row_data.get("val_threshold", 0.5)
         time_indices = np.arange(len(y_true_subj))
         sleep_proba = 1 - y_pred_proba_subj[..., wake_class]
         pred_labels = (sleep_proba >= threshold).astype(int)
@@ -2559,12 +2559,12 @@ class LiveCVPlotter:
         fig, axes = plt.subplots(n_rows, 1, figsize=(15, 3 * n_rows), sharex=True)
         # Ax 0: predicted sleep probability
         axes[0].plot(time_indices, sleep_proba, label="Predicted Sleep Probability")
-        axes[0].axhline(
-            y=threshold,
-            color="r",
-            linestyle="--",
-            label=f"{100 * row_data['wake_accuracy_val_threshold']:.2f}% wake acc @ {threshold}",
-        )
+        # axes[0].axhline(
+        #     y=threshold,
+        #     color="r",
+        #     linestyle="--",
+        #     label=f"{100 * row_data['wake_accuracy_val_threshold']:.2f}% wake acc @ {threshold}",
+        # )
         axes[0].set_ylabel("Sleep Probability")
         axes[0].set_ylim(-0.05, 1.05)
         axes[0].legend()
@@ -2783,20 +2783,25 @@ class LiveCVPlotter:
         axes[-1].set_xlim(0, features_times[-1])
         axes[-1].set_xlabel("Time Index")
         # Build suptitle: subject description + AUROC, then MAPE lines
-        tn = "val_threshold"  # use val threshold for title stats
+        # tn = "val_threshold"  # use val threshold for title stats
         title_line = (
-            f"Subject {subject_id} from {row_data['test_dataset']} "
+            f"Subject {subject_id} from {row_data['dataset']} "
             f"(tr:{row_data['train_dataset']}) "
-            f"AUROC: {row_data['auroc']:0.3f}"
         )
+        if auc := row_data.get('auroc') is not None:
+            title_line += f"AUROC: {auc:0.3f}"
+
 
         # TST MAPE and absolute error
-        tst_mape = row_data.get(f"tst_mape_{tn}", float("nan"))
-        tst_abs = abs(row_data.get(f"tst_error_{tn}", float("nan")))
+        tst_mape = row_data.get(f"tst_mape", float("nan"))
+        tst_abs = abs(
+            row_data.get(f"pred_tst_minutes", 0)
+            - row_data.get("true_tst_minutes", 0)
+        )
         # WASO MAPE and absolute error
-        waso_mape = row_data.get(f"waso_mape_{tn}", float("nan"))
+        waso_mape = row_data.get(f"waso_mape", float("nan"))
         waso_abs = abs(
-            row_data.get(f"pred_waso_minutes_{tn}", 0)
+            row_data.get(f"pred_waso_minutes", 0)
             - row_data.get("true_waso_minutes", 0)
         )
         mape_line = (
@@ -2814,7 +2819,7 @@ class LiveCVPlotter:
             stage_names = []
 
         for stage_key, stage_label in stage_names:
-            mape_val = row_data.get(f"{stage_key}_mape_{tn}", float("nan"))
+            mape_val = row_data.get(f"{stage_key}_mape", float("nan"))
             true_count = row_data.get(f"{stage_key}_count", 0)
             pred_count = row_data.get(f"{stage_key}_pred_count", 0)
             abs_min = abs(pred_count - true_count) * psg_dt_minutes

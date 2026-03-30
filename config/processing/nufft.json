@@ -1,10 +1,10 @@
 {
     "type": "nufft",
     "fs": 32.0,
-    "window_seconds": 32,
+    "window_seconds": 30,
     "window_step_seconds": 30,
     "fmin": 0.0,
-    "fmax": 5.0,
+    "fmax": 15.0,
     "time_downsample_rate": 1,
     "normalization_mode": "original_norm",
     "feature_index": 0,

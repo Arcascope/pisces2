@@ -388,7 +388,10 @@ class CVOrchestrator:
 
         if isinstance(self.scorer, MetricCSVLogger):
             return leave_one_out_with_logger(
-                logger=self.scorer, **common_kwargs
+                logger=self.scorer,
+                plotter=self.plotter,
+                psg_dt_minutes=getattr(self.model_config, "psg_dt_minutes", 0.5),
+                **common_kwargs,
             )
         return leave_one_out_with_scorer(
             scorer=self.scorer, **common_kwargs
