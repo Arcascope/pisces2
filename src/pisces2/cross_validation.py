@@ -1,5 +1,7 @@
+from __future__ import annotations
+
 from time import time
-from typing import List, Callable
+from typing import List, Callable, Dict, Any, TYPE_CHECKING
 from pathlib import Path
 import numpy as np
 import keras
@@ -11,6 +13,9 @@ from pisces2.cv_scorer import CrossValidationScorer
 from pisces2.model_io import ModelIOBundle
 from pisces2.models import CVModel
 import pisces2.constants as constants
+
+if TYPE_CHECKING:
+    from pisces2.scoring import MetricCSVLogger
 
 
 def print_timing_report(timings: List[float], tag: str = ""):
@@ -781,3 +786,233 @@ def leave_one_out_x_channels(
 
     print(f"\nCompleted {len(all_results)} leave-one-out iterations")
     return scorer
+
+
+# ---------------------------------------------------------------------------
+# MetricCSVLogger-compatible CV loops
+# ---------------------------------------------------------------------------
+
+
+def _infer_probabilities(model: CVModel, x: np.ndarray) -> np.ndarray:
+    """Run model inference and return class probabilities as a numpy array.
+
+    Handles the logit-vs-probability distinction automatically.
+    """
+    import tensorflow as tf
+    from pisces2.utils import to_numpy
+
+    raw = model.infer(x)
+    if model.returns_logits():
+        return to_numpy(tf.nn.softmax(raw, axis=-1))
+    return np.asarray(raw)
+
+
+def leave_one_out_with_logger(
+    model_factory: Callable[[], CVModel],
+    io_bundle: ModelIOBundle,
+    logger: MetricCSVLogger,
+    training_sets: List[str] | None = None,
+    validation_sets: List[str] | None = None,
+    testing_sets: List[str] | None = None,
+    initial_lr: float = 1e-3,
+    weight_decay: float = 1e-5,
+    epochs: int = 100,
+    batch_size: int = 32,
+    callbacks_factory: Callable[[str], List[keras.callbacks.Callback]] | None = None,
+    checkpoint_path_factory: Callable[[str], Path] | None = None,
+    verbose: int = 0,
+    allow_cache: bool = True,
+    fit_seed: int | None = None,
+    shard_residue: int | None = None,
+    shard_mod: int | None = None,
+    extra: Dict[str, Any] | None = None,
+) -> MetricCSVLogger:
+    """Leave-one-out cross-validation using a MetricCSVLogger for evaluation.
+
+    Unlike ``leave_one_out_with_scorer``, this function performs model
+    inference itself and passes pre-computed (y_true, y_pred_proba) to
+    ``logger.evaluate()``, decoupling the CV loop from any specific
+    metric implementation.
+
+    Args:
+        model_factory: Creates a fresh compiled model.
+        io_bundle: Data bundle with X, y, subject_ids, datasets.
+        logger: MetricCSVLogger instance for evaluation and logging.
+        training_sets: Datasets used for training.
+        validation_sets: Datasets used for validation (held out from LOO).
+        testing_sets: Datasets whose subjects are evaluated.
+        initial_lr: Learning rate.
+        weight_decay: Weight decay.
+        epochs: Training epochs.
+        batch_size: Batch size.
+        callbacks_factory: Produces Keras callbacks given a split ID.
+        checkpoint_path_factory: Produces a checkpoint path given a split ID.
+        verbose: Keras fit verbosity.
+        allow_cache: Cache trained models for disjoint test sets.
+        fit_seed: Random seed for reproducibility.
+        shard_residue: For distributed runs — process only subjects where
+            i % shard_mod == shard_residue.
+        shard_mod: Modulus for sharding.
+        extra: Extra data forwarded to logger.evaluate() for each subject.
+
+    Returns:
+        The logger (for convenience / chaining).
+    """
+    if fit_seed is None:
+        fit_seed = int(time())
+    extra = extra or {}
+
+    sort_key = np.lexsort((io_bundle.subject_ids, io_bundle.datasets))
+    io_bundle = io_bundle[sort_key]
+
+    X_data = io_bundle.X
+    y_data = io_bundle.y
+    subject_ids = io_bundle.subject_ids
+    dataset_names = io_bundle.datasets
+
+    X_val, y_val = None, None
+    if validation_sets:
+        val_select = np.isin(dataset_names, validation_sets)
+        X_val = X_data[val_select]
+        y_val = y_data[val_select]
+        X_data = X_data[~val_select]
+        y_data = y_data[~val_select]
+        dataset_names = dataset_names[~val_select]
+        subject_ids = subject_ids[~val_select]
+
+    cached_models: dict = {}
+    n_subjects = len(X_data)
+    training_times: List[float] = []
+    loop_iter_times: List[float] = []
+    n_evaluated = 0
+
+    for i in range(n_subjects):
+        if shard_mod is not None and shard_residue is not None:
+            if i % shard_mod != shard_residue:
+                continue
+
+        loop_start = time()
+        subject_id = subject_ids[i]
+        data_set_i = dataset_names[i]
+        id_str = f"{subject_id} ({data_set_i})"
+        pretty_test_set = constants.SET_NAMES_PRETTY.get(data_set_i, data_set_i)
+
+        if testing_sets is not None and data_set_i not in testing_sets:
+            if verbose:
+                print(f"Skipping {id_str} (not in testing_sets)")
+            continue
+
+        print(f"\nLOO {i + 1}/{n_subjects}: Testing {id_str}")
+        fold_0_padded = str(i).zfill(3)
+        unique_run_id = (
+            f"LOO_{data_set_i}_{subject_id}_fold_{fold_0_padded}_seed_{fit_seed}"
+        )
+
+        # --- train / test split ---
+        train_idx = [j for j in range(n_subjects) if j != i]
+        if training_sets is not None:
+            train_idx = [j for j in train_idx if dataset_names[j] in training_sets]
+            train_idx = [j for j in train_idx if subject_ids[j] != subject_id]
+
+        if len(train_idx) == 0:
+            print(f"Warning: No training data for {subject_id}, skipping")
+            continue
+
+        X_train = X_data[train_idx]
+        y_train = y_data[train_idx]
+        X_test = X_data[i : i + 1]
+        y_test = y_data[i : i + 1]
+
+        train_datasets = sorted({dataset_names[j] for j in train_idx})
+        train_datasets_pretty = [
+            constants.SET_NAMES_PRETTY.get(s, s) for s in train_datasets
+        ]
+        train_dataset_name = "+".join(train_datasets_pretty)
+
+        test_dataset_not_in_training = (
+            training_sets and data_set_i not in np.unique(training_sets)
+        )
+        cache_key = (train_dataset_name, fit_seed)
+
+        # --- train or reuse model ---
+        model: CVModel
+        if allow_cache and test_dataset_not_in_training and cache_key in cached_models:
+            print(f"Using cached model for {data_set_i} (seed {fit_seed})")
+            model = cached_models[cache_key]
+        else:
+            print(f"Training on {len(train_idx)} subjects...")
+            model = model_factory()
+            callbacks = (
+                callbacks_factory(unique_run_id)
+                if callbacks_factory is not None
+                else []
+            )
+            checkpoint_path = (
+                checkpoint_path_factory(unique_run_id)
+                if checkpoint_path_factory is not None
+                else None
+            )
+            pisces_path = None
+            if checkpoint_path is not None:
+                pisces_path = checkpoint_path.with_suffix(".pisces")
+
+            if pisces_path is not None and pisces_path.exists():
+                print(f"Loading trained model at {pisces_path}!")
+                model.loadz(pisces_path)
+            else:
+                train_start = time()
+                model.train_with_callbacks(
+                    train_x=X_train,
+                    train_y=y_train,
+                    val_x=X_val,
+                    val_y=y_val,
+                    initial_lr=initial_lr,
+                    weight_decay=weight_decay,
+                    epochs=epochs,
+                    batch_size=batch_size,
+                    callbacks=callbacks,
+                    checkpoint_path=checkpoint_path,
+                    train_verbose=verbose,
+                    fit_seed=fit_seed,
+                )
+                if pisces_path is not None:
+                    model.savez(pisces_path)
+                training_times.append(time() - train_start)
+                print_timing_report(training_times, "TRAINING")
+
+            if allow_cache and test_dataset_not_in_training:
+                cached_models[cache_key] = model
+
+        # --- inference ---
+        y_pred_proba = _infer_probabilities(model, X_test)
+
+        # Flatten batch dim: (1, T, C) → (T, C) and (1, T) → (T,)
+        y_true_subj = y_test[0]
+        y_pred_proba_subj = y_pred_proba[0]
+
+        # --- evaluate & log ---
+        identity = {
+            "subject_id": subject_id,
+            "dataset": pretty_test_set,
+            "train_dataset": train_dataset_name,
+            "fold": unique_run_id,
+        }
+        # Only include identity keys that are in the logger's identity_columns
+        identity = {
+            k: v for k, v in identity.items()
+            if k in logger._identity_columns
+        }
+
+        row = logger.evaluate(
+            y_true=y_true_subj,
+            y_pred_proba=y_pred_proba_subj,
+            identity=identity,
+            extra=extra,
+        )
+
+        n_evaluated += 1
+        loop_iter_times.append(time() - loop_start)
+        print_timing_report(loop_iter_times, "LOOP")
+
+    print(f"\nCompleted {n_evaluated} leave-one-out iterations")
+    return logger

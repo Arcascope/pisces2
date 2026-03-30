@@ -18,9 +18,11 @@ import pisces2.processing as proc
 import pisces2.data_sets as pds
 from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig, ProcessingConfig
 from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig, MetricSpec
+from pisces2.scoring import CSVLogger
 from pisces2.cross_validation import (
     k_fold_with_scorer,
     leave_one_out_with_scorer,
+    leave_one_out_with_logger,
     lr_scheduler_callback,
 )
 from pisces2.model_io import ModelIOBundle
@@ -54,6 +56,7 @@ class CVOrchestrator:
         processing_config: Optional[ProcessingConfig] = None,
         shard_residue: Optional[int] = None,
         shard_mod: Optional[int] = None,
+        scorer: Optional[CSVLogger] = None,
     ):
         self.model_factory = model_config.make_model
         self.model_config = model_config
@@ -94,8 +97,11 @@ class CVOrchestrator:
                 output_dir=self.shard_output_dir,
             )
 
-        # Initialize scorer
-        self._setup_scorer()
+        # Use caller-provided scorer, or build default CrossValidationScorer
+        if scorer is not None:
+            self.scorer = scorer
+        else:
+            self._setup_scorer()
 
     @property
     def feature_cache_dir(self) -> Path | None:
@@ -173,8 +179,11 @@ class CVOrchestrator:
         """Execute the complete cross-validation experiment.
 
         Returns:
-            DataFrame containing CV results for all folds
+            DataFrame containing CV results for all folds.
+            When using a MetricCSVLogger, reads the CSV back into a DataFrame.
         """
+        from pisces2.scoring import MetricCSVLogger
+
         print("\n" + "=" * 80)
         print("PREPARING DATA")
         print("=" * 80)
@@ -218,6 +227,10 @@ class CVOrchestrator:
         if self.plotter:
             self._update_visualizations()
 
+        if isinstance(self.scorer, MetricCSVLogger):
+            if self.scorer.has_output_dir:
+                return pd.read_csv(self.scorer.filepath)
+            return pd.DataFrame()
         return results.results
 
     def _prepare_data(self) -> ModelIOBundle:
@@ -349,13 +362,15 @@ class CVOrchestrator:
 
     def _run_loo(self, io_bundle: ModelIOBundle, mc_iter: int = 0):
         """Run leave-one-out cross-validation."""
+        from pisces2.scoring import MetricCSVLogger
+
         fit_seed = self.training_config.run_seed
         if fit_seed is not None and mc_iter is not None:
             fit_seed += mc_iter
-        return leave_one_out_with_scorer(
+
+        common_kwargs = dict(
             model_factory=self.model_factory,
             io_bundle=io_bundle,
-            scorer=self.scorer,
             training_sets=self.cv_config.training_sets,
             validation_sets=self.cv_config.validation_sets,
             testing_sets=self.cv_config.testing_sets,
@@ -369,6 +384,14 @@ class CVOrchestrator:
             fit_seed=fit_seed,
             shard_residue=self.shard_residue,
             shard_mod=self.shard_mod,
+        )
+
+        if isinstance(self.scorer, MetricCSVLogger):
+            return leave_one_out_with_logger(
+                logger=self.scorer, **common_kwargs
+            )
+        return leave_one_out_with_scorer(
+            scorer=self.scorer, **common_kwargs
         )
     
     def _run_k_fold(self, io_bundle: ModelIOBundle, k: int, mc_iter: int = 0):

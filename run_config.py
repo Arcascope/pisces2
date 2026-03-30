@@ -133,6 +133,37 @@ def load_datasets(dataset_names: List[str]) -> List[DataSetObject]:
     return datasets
 
 
+def _build_scorer_from_config(
+    metrics_config: dict,
+    output_dir: Path,
+    num_classes: int,
+) -> "MetricCSVLogger":
+    """Build a MetricCSVLogger from a metrics_config dict.
+
+    If metrics_config does not specify num_classes, it is filled from
+    the model config.
+    """
+    from pisces2.scoring import MetricCSVLogger, build_metrics_from_config
+
+    cfg = metrics_config.copy()
+    cfg.setdefault("num_classes", num_classes)
+    metrics = build_metrics_from_config(cfg)
+
+    identity_columns = cfg.get(
+        "identity_columns",
+        ["subject_id", "dataset", "train_dataset", "fold"],
+    )
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    csv_path = output_dir / f"cv_results_{num_classes}_stages.csv"
+
+    return MetricCSVLogger(
+        filepath=str(csv_path),
+        identity_columns=identity_columns,
+        metrics=metrics,
+    )
+
+
 def run_from_json(json_dict: dict):
     """Run cross-validation experiment from JSON configuration.
 
@@ -148,6 +179,7 @@ def run_from_json(json_dict: dict):
             - run_seed: Random seed (optional)
             - run_time: Timestamp for run ID (optional)
             - enable_plotting: Whether to enable live plotting (optional, default True)
+            - metrics_config: Optional dict controlling MetricCSVLogger metrics
     """
     # Parse JSON configuration
     run_time = json_dict.get("run_time")
@@ -206,6 +238,16 @@ def run_from_json(json_dict: dict):
     print(f"\nSuccessfully loaded {len(datasets)} datasets")
     print()
 
+    # Build scorer: use MetricCSVLogger when metrics_config is provided
+    scorer = None
+    metrics_config = json_dict.get("metrics_config")
+    if metrics_config is not None:
+        output_dir = RESULTS_BASE_DIR / cv_config.run_extn
+        scorer = _build_scorer_from_config(metrics_config, output_dir, num_classes)
+        # Disable plotting when using MetricCSVLogger (no plotter integration yet)
+        enable_plotting = False
+        print(f"Using MetricCSVLogger with {len(scorer.metrics)} metrics")
+
     # Create orchestrator
     print("Initializing cross-validation orchestrator...")
     orchestrator = CVOrchestrator(
@@ -220,6 +262,7 @@ def run_from_json(json_dict: dict):
         processing_config=processing_config,
         shard_residue=shard_residue,
         shard_mod=shard_mod,
+        scorer=scorer,
     )
 
     print(f"Output directory: {orchestrator.output_dir}")
@@ -938,6 +981,12 @@ Examples:
         metavar="JSON_FILE",
         help="Path to training config JSON file"
     )
+    parser.add_argument(
+        "--metrics-config", "-mtc",
+        type=str,
+        metavar="JSON_FILE",
+        help="Path to metrics config JSON file (enables MetricCSVLogger instead of CrossValidationScorer)"
+    )
 
     # Shard / fan-out options
     parser.add_argument(
@@ -1070,6 +1119,13 @@ Examples:
 
     if args.diagnosis_csv:
         json_dict["diagnosis_csv"] = Path(args.diagnosis_csv)
+
+    if hasattr(args, "metrics_config") and args.metrics_config:
+        p = Path(args.metrics_config)
+        if not p.exists():
+            raise FileNotFoundError(f"Metrics config file not found: {p}")
+        print(f"Loading metrics_config from: {p}")
+        json_dict["metrics_config"] = json.loads(p.read_text())
 
     if args.title_tag:
         json_dict["title_tag"] = args.title_tag
