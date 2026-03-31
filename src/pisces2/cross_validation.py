@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from time import time
 from typing import List, Callable, Dict, Any, TYPE_CHECKING
 from pathlib import Path
@@ -1014,6 +1015,13 @@ def leave_one_out_with_logger(
             identity=identity,
             extra=extra,
         )
+
+        if checkpoint_path is not None:
+            checkpoint_parent = checkpoint_path.parent
+            o_path = checkpoint_parent / "model_outputs"
+            os.makedirs(o_path, exist_ok=True)
+            np.savetxt(o_path / f"{identity}_predictions.csv", y_pred_proba_subj, delimiter=",")
+            np.savetxt(o_path / f"{identity}_labels.csv", y_true_subj, delimiter=",")
 
         if plotter is not None:
             num_classes = y_pred_proba_subj.shape[-1]

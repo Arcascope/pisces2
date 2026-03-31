@@ -2783,31 +2783,31 @@ class LiveCVPlotter:
         axes[-1].set_xlim(0, features_times[-1])
         axes[-1].set_xlabel("Time Index")
         # Build suptitle: subject description + AUROC, then MAPE lines
-        # tn = "val_threshold"  # use val threshold for title stats
         title_line = (
             f"Subject {subject_id} from {row_data['dataset']} "
-            f"(tr:{row_data['train_dataset']}) "
+            f"(tr:{row_data['train_dataset']})"
         )
-        if auc := row_data.get('auroc') is not None:
-            title_line += f"AUROC: {auc:0.3f}"
+        auc = row_data.get('auroc')
+        if auc is not None:
+            title_line += f" AUROC: {auc:0.3f}"
 
+        # TST / WASO MAPE line — only include each metric if both mape and abs are available
+        mape_parts = []
+        tst_mape = row_data.get("tst_mape")
+        true_tst = row_data.get("true_tst_minutes")
+        pred_tst = row_data.get("pred_tst_minutes")
+        if tst_mape is not None and true_tst is not None and pred_tst is not None:
+            tst_abs = abs(pred_tst - true_tst)
+            mape_parts.append(f"{tst_mape:.0f}% ({tst_abs:.0f} min) TST")
 
-        # TST MAPE and absolute error
-        tst_mape = row_data.get(f"tst_mape", float("nan"))
-        tst_abs = abs(
-            row_data.get(f"pred_tst_minutes", 0)
-            - row_data.get("true_tst_minutes", 0)
-        )
-        # WASO MAPE and absolute error
-        waso_mape = row_data.get(f"waso_mape", float("nan"))
-        waso_abs = abs(
-            row_data.get(f"pred_waso_minutes", 0)
-            - row_data.get("true_waso_minutes", 0)
-        )
-        mape_line = (
-            f"{tst_mape:.0f}% ({tst_abs:.0f} min) TST -- "
-            f"{waso_mape:.0f}% ({waso_abs:.0f} min) WASO"
-        )
+        waso_mape = row_data.get("waso_mape")
+        true_waso = row_data.get("true_waso_minutes")
+        pred_waso = row_data.get("pred_waso_minutes")
+        if waso_mape is not None and true_waso is not None and pred_waso is not None:
+            waso_abs = abs(pred_waso - true_waso)
+            mape_parts.append(f"{waso_mape:.0f}% ({waso_abs:.0f} min) WASO")
+
+        mape_line = " -- ".join(mape_parts) if mape_parts else ""
 
         # Per-class MAPE (only for stages beyond wake/sleep)
         stage_mape_parts = []
@@ -2819,22 +2819,20 @@ class LiveCVPlotter:
             stage_names = []
 
         for stage_key, stage_label in stage_names:
-            mape_val = row_data.get(f"{stage_key}_mape", float("nan"))
-            true_count = row_data.get(f"{stage_key}_count", 0)
-            pred_count = row_data.get(f"{stage_key}_pred_count", 0)
-            abs_min = abs(pred_count - true_count) * psg_dt_minutes
-            if np.isnan(mape_val):
-                stage_mape_parts.append(f"{stage_label}: N/A")
+            mape_val = row_data.get(f"{stage_key}_mape")
+            true_count = row_data.get(f"{stage_key}_count")
+            pred_count = row_data.get(f"{stage_key}_pred_count")
+            if mape_val is None:
+                continue
+            if true_count is not None and pred_count is not None:
+                abs_min = abs(pred_count - true_count) * psg_dt_minutes
+                stage_mape_parts.append(f"{mape_val:.0f}% ({abs_min:.0f} min) {stage_label}")
             else:
-                stage_mape_parts.append(
-                    f"{mape_val:.0f}% ({abs_min:.0f} min) {stage_label}"
-                )
+                stage_mape_parts.append(f"{mape_val:.0f}% {stage_label}")
 
         per_class_line = " -- ".join(stage_mape_parts) if stage_mape_parts else ""
 
-        suptitle_parts = [title_line, mape_line]
-        if per_class_line:
-            suptitle_parts.append(per_class_line)
+        suptitle_parts = [p for p in [title_line, mape_line, per_class_line] if p]
 
         fig.suptitle("\n".join(suptitle_parts), fontsize=20)
         plt.tight_layout(rect=[0, 0.03, 1, 0.95])
