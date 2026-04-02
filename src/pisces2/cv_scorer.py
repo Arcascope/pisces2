@@ -449,6 +449,8 @@ class CrossValidationScorer(CSVLogger):
         test_y: np.ndarray,
         test_set_names: List[str],
         test_ids: List[str],
+        fmin: float,
+        fmax: float,
         train_dataset_name: str = "mixed",
         unique_key_suffix: str = "",
         verbose: bool = False,
@@ -669,6 +671,7 @@ class CrossValidationScorer(CSVLogger):
                     unique_key_suffix=unique_key_suffix,
                     output_dir=Path(self.filepath).parent,
                     psg_dt_minutes=self.config.psg_dt_minutes,
+                    fmin=fmin, fmax=fmax
                 )
 
         # Run model analysis once per fold (after per-subject loop)

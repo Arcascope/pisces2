@@ -2480,6 +2480,8 @@ class LiveCVPlotter:
         row_data: Dict[str, float],
         wake_class: int = 0,
         psg_dt_minutes: float = 0.5,
+        fmin: float = 0.0,
+        fmax: float = None
     ):
         """Generate and save debug plots for a single subject."""
 
@@ -2539,6 +2541,7 @@ class LiveCVPlotter:
             return height_map.get(idx, 1.0)
 
         threshold = row_data.get("val_threshold", 0.5)
+        subject_dataset = row_data.get("dataset", row_data.get("test_dataset", "(unknown set)"))
         time_indices = np.arange(len(y_true_subj))
         sleep_proba = 1 - y_pred_proba_subj[..., wake_class]
         pred_labels = (sleep_proba >= threshold).astype(int)
@@ -2761,7 +2764,7 @@ class LiveCVPlotter:
                 10 * np.log10(10 * denormalized_spec[:, ::2]),
                 aspect="auto",
                 origin="lower",
-                extent=[features_times[0], features_times[-1], 0, 3],
+                extent=[features_times[0], features_times[-1], fmin, fmax],
             )
             
 
@@ -2784,7 +2787,7 @@ class LiveCVPlotter:
         axes[-1].set_xlabel("Time Index")
         # Build suptitle: subject description + AUROC, then MAPE lines
         title_line = (
-            f"Subject {subject_id} from {row_data['dataset']} "
+            f"Subject {subject_id} from {subject_dataset} "
             f"(tr:{row_data['train_dataset']})"
         )
         auc = row_data.get('auroc')

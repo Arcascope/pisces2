@@ -45,6 +45,7 @@ class ProcessingConfig:
     target_X_length: Optional[int] = None
     target_Y_length: Optional[int] = None
     norm_stats: Optional[Dict[str, Dict[str, list]]] = field(default=None)
+    make_plots: bool = True
 
     # ------------------------------------------------------------------
     # Serialization
@@ -271,8 +272,6 @@ class ProcessingConfig:
     def _fit_per_dataset(self, dataset_features: dict) -> None:
         norm_stats: Dict[str, Dict[str, list]] = {}
         for dataset_name, feature_list in dataset_features.items():
-            for f in feature_list:
-                print(f.shape)
             all_X = np.concatenate(feature_list, axis=0)
             all_X[np.isnan(all_X)] = 0.0
             mean, std = self._compute_stats(all_X)

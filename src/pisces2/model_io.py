@@ -13,30 +13,33 @@ from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
 class ModelIOBundle:
     X: np.ndarray
     y: np.ndarray
-    time: np.ndarray
     datasets: np.ndarray
     subject_ids: np.ndarray
+    time: np.ndarray
+    freq: np.ndarray | None = None
 
     @classmethod
     def from_npz(cls, npz_path: Path) -> "ModelIOBundle":
         input_bundle = np.load(npz_path, allow_pickle=True)
-        X, y, time, datasets, subids = (
+        X, y, datasets, subids, time, freq = (
             input_bundle["X"],
             input_bundle["y"],
-            input_bundle["time"],
             input_bundle["datasets"],
-            input_bundle["subject_ids"]
+            input_bundle["subject_ids"],
+            input_bundle["time"],
+            input_bundle["freq"]
         )
-        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subids)
+        return cls(X=X, y=y, time=time, freq=freq, datasets=datasets, subject_ids=subids)
 
     def save_npz(self, npz_path: Path):
         np.savez_compressed(
             npz_path,
             X=self.X,
             y=self.y,
-            time=self.time,
             datasets=self.datasets,
             subject_ids=self.subject_ids,
+            time=self.time,
+            freq=self.freq
         )
     
     @staticmethod
@@ -52,6 +55,7 @@ class ModelIOBundle:
     def __getitem__(self, key) -> 'ModelIOBundle':
         return ModelIOBundle(
             time=self.time,
+            freq=self.freq,
             X=self._ensure_batch(self.X[key], self.X.ndim),
             y=self._ensure_batch(self.y[key], self.y.ndim),
             datasets=self._ensure_batch(self.datasets[key], self.datasets.ndim),
@@ -67,9 +71,10 @@ class ModelIOBundle:
         X = np.concatenate([b.X for b in bundles], axis=0)
         y = np.concatenate([b.y for b in bundles], axis=0)
         time = bundles[0].time
+        freq = bundles[0].freq
         datasets = np.concatenate([b.datasets for b in bundles], axis=0)
         subject_ids = np.concatenate([b.subject_ids for b in bundles], axis=0)
-        return cls(X=X, y=y, time=time, datasets=datasets, subject_ids=subject_ids)
+        return cls(X=X, y=y, time=time, freq=freq, datasets=datasets, subject_ids=subject_ids)
     
     def y_for_n_classes(self, num_classes: int) -> np.ndarray:
         """Return self.y remapped to num_classes sleep stages.
@@ -236,6 +241,10 @@ class ModelIOBundle:
                     target_y_length: int, y_padding_value: int) -> None:
         bundle.X = utils.pad_or_truncate(bundle.X, target_length=target_X_length, pad_value=x_padding, axis=1)
         bundle.y = utils.pad_or_truncate(bundle.y, target_length=target_y_length, pad_value=y_padding_value, axis=1)
+    
+    @property
+    def has_freq(self) -> bool:
+        return self.freq is not None and self.freq.size > 0
 
 
     def plot(self, index: int, saveto: Path, spectrogram: bool = False):
@@ -243,11 +252,12 @@ class ModelIOBundle:
 
         fig, ax = plt.subplots(2, 1, figsize=(12, 6), sharex=True)
         if spectrogram:
+            fmin, fmax = (0, self.X.shape[2]) if not self.has_freq else (self.freq[0], self.freq[-1])
             im = ax[0].imshow(
                 self.X[index, :, :].T,
                 aspect="auto",
                 origin="lower",
-                extent=[self.time[0], self.time[-1], 0, self.X.shape[2]],
+                extent=[self.time[0], self.time[-1], fmin, fmax],
             )
             ax[0].set_title(f"Spectrogram for subject {self.subject_ids[index]}")
             ax[0].set_ylabel("Frequency Bin")
@@ -265,27 +275,3 @@ class ModelIOBundle:
         plt.xlabel("Time")
         plt.savefig(saveto)
         plt.close(fig)
-
-    # def normalize_by_feature(self, 
-    #                          feature_index: int,
-    #                          normalize_below: float):
-    #     unique_data_sets = np.unique(self.datasets)
-
-    #     for dataset_name in unique_data_sets :
-    #         select = self.datasets == dataset_name
-    #         # Stack all sequences for this dataset
-    #         dataset_X = self.X[select]
-    #         if self.feature_mask is not None:
-    #             dataset_not_padded = self.feature_mask[select]
-    #             dataset_X = dataset_X[dataset_not_padded]
-                
-    #         # 2 is the freq sum axis
-    #         dataset_to_normalize = dataset_to_normalize.reshape(-1, dataset_X.shape[-1])
-    #         inactive_sel = dataset_to_normalize[..., feature_index] < normalize_below
-    #         mean_value = np.mean(dataset_to_normalize[inactive_sel], axis=0)
-    #         std_value = np.std(dataset_to_normalize[inactive_sel], axis=0)
-    #         dataset_X = (dataset_X - mean_value) / (std_value + 1e-7)
-    #         dataset_X[~dataset_not_padded] = 0.0  # zero out padding
-    #         dataset_X[~big_X_channel_0_select[select]] = 
-    #         big_X_inputs[select] = dataset_X
-

@@ -80,7 +80,6 @@ def plot_peaks(
     import matplotlib.pyplot as plt
     import os
 
-    print(all_peak_indices.shape)
     for i in range(sxx_plot.shape[0]):
         plt.figure(figsize=(15, 8))
         plt.plot(freqs, sxx_plot[i])
