@@ -30,15 +30,21 @@ class CVKerasWrapper(CVModel):
     def save_weights_to_directory(self, weights_dir: Path) -> None:
         """Save Keras model weights to the weights directory.
 
+        Saves weights by index position (not by Keras variable name) so that
+        load_weights_from_directory works correctly regardless of how far the
+        global Keras layer-naming counter has advanced at load time.
+
         Args:
             weights_dir: Directory to save weights to
         """
         if self.model is not None:
-            # Save only weights, not the compiled model
-            self.model.save_weights(weights_dir / "model.weights.h5")
-
-            # Also save input shape for reconstruction
             import json
+
+            # Save weights as positional numpy arrays
+            weights = self.model.get_weights()
+            np.savez(weights_dir / "model_weights.npz", *weights)
+
+            # Save input shape for model reconstruction
             shape_file = weights_dir / "input_shape.json"
             input_shape = self.model.input_shape[1:]  # Remove batch dimension
             shape_file.write_text(json.dumps(list(input_shape)))
@@ -49,23 +55,30 @@ class CVKerasWrapper(CVModel):
         Args:
             weights_dir: Directory containing saved weights
         """
-        weights_path = weights_dir / "model.weights.h5"
+        import json
+
+        weights_path = weights_dir / "model_weights.npz"
         shape_file = weights_dir / "input_shape.json"
 
         if weights_path.exists() and shape_file.exists():
-            # Load input shape and build model
-            import json
             input_shape = tuple(json.loads(shape_file.read_text()))
 
-            # Build model if not already built
             if self.model is None:
-                # Subclasses should implement _build_model
                 self.model = self._build_model(input_shape)
 
-            # Load weights
-            self.model.load_weights(weights_path)
+            data = np.load(weights_path, allow_pickle=False)
+            # Keys are 'arr_0', 'arr_1', ... in positional order
+            weights = [data[k] for k in sorted(data.files, key=lambda s: int(s[4:]))]
+            self.model.set_weights(weights)
+        elif not weights_path.exists() and not shape_file.exists():
+            # Untrained model: no weights were saved, nothing to load
+            pass
         else:
-            raise ValueError(f"Incorrect format for .pisces archives! Must have 'weights/{weights_path.name}' and 'weights/{shape_file.name}'")
+            raise ValueError(
+                f"Incorrect format for .pisces archives! "
+                f"Expected both 'weights/model_weights.npz' and 'weights/input_shape.json' "
+                f"but only one was found in {weights_dir}."
+            )
 
     def infer(self, input_x: np.ndarray) -> np.ndarray:
         """Run inference on input data.
