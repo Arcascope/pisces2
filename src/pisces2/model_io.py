@@ -27,7 +27,7 @@ class ModelIOBundle:
             input_bundle["datasets"],
             input_bundle["subject_ids"],
             input_bundle["time"],
-            input_bundle["freq"]
+            input_bundle.get("freq")
         )
         return cls(X=X, y=y, time=time, freq=freq, datasets=datasets, subject_ids=subids)
 
