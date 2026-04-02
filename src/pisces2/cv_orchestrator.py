@@ -5,6 +5,7 @@ the modular components from pisces2.models, pisces2.cv_scorer, and
 pisces2.cross_validation.
 """
 
+import os
 from pathlib import Path
 from datetime import datetime
 from typing import List, Callable, Dict, Optional, Tuple
@@ -258,6 +259,7 @@ class CVOrchestrator:
                 cache_path = cache_dir / proc.get_features_cache_name(
                     dataset_name, subject_id
                 )
+                os.makedirs(cache_dir / "plots", exist_ok=True)
 
             if cache_path is not None and cache_path.exists():
                 print(f"Loading cached features for {dataset_name} subject {subject_id}")
@@ -267,7 +269,8 @@ class CVOrchestrator:
             else:
                 aligned = proc.align_and_mask(named_df)
                 accel_np = aligned.accel_df.to_numpy()
-                features = self.processing_config(accel_np, normalize=False, padding=False)
+                features = self.processing_config.apply(accel_np, normalize=False, padding=False, 
+                                                        save_plots_to=None if cache_path is None else (cache_dir / "plots" / f"{dataset_name}_{subject_id}.png"))
                 y = aligned.psg_df[pds.PSG_COL].to_numpy()
                 bundle = ModelIOBundle(
                     X=features[None],

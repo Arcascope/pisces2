@@ -153,10 +153,12 @@ class ProcessingConfig:
                 feature_kwargs=feature_kwargs,
             )
 
-    def extract_features(self, accel: np.ndarray) -> np.ndarray:
+    def extract_features(self, accel: np.ndarray, save_plots_to: Path | None = None) -> np.ndarray:
         """Run the pipeline on a single (N, 4) accel array. Returns (T, F) features."""
         pipeline = self._build_pipeline()
-        features = pipeline.transform(accel)
+        features = pipeline.plot_transform(accel, save_plots_to) \
+            if save_plots_to is not None \
+                else pipeline.transform(accel)
         if features.ndim == 1:
             features = features[:, np.newaxis]
         return features
@@ -288,16 +290,13 @@ class ProcessingConfig:
             norm_stats[dataset_name] = {"mean": mean.tolist(), "std": std.tolist()}
         self.norm_stats = norm_stats
 
-    # ------------------------------------------------------------------
-    # __call__
-    # ------------------------------------------------------------------
-
-    def __call__(
+    def apply(
         self,
         accel_array: np.ndarray,
         data_set_name: Optional[str] = None,
         normalize: bool = True,
         padding: bool = False,
+        save_plots_to: Path | None = None
     ) -> np.ndarray:
         """Transform a single accel recording into model features.
 
@@ -314,7 +313,7 @@ class ProcessingConfig:
         Returns:
             np.ndarray of shape (T, F) or (target_X_length, F).
         """
-        features = self.extract_features(accel_array)
+        features = self.extract_features(accel_array, save_plots_to)
 
         if normalize:
             features = self.normalize(features, data_set_name=data_set_name)

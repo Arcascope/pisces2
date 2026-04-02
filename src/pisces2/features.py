@@ -337,7 +337,10 @@ class HeartRateFeature(FrequencyBandPeaks):
     """Extract heart rate as the dominant peak frequency in the 0.5--2.0 Hz band (30--120 BPM)."""
 
     def __init__(self, **kwargs):
-        super().__init__(fmin=30 / 60, fmax=120 / 60, peak_scalar=1.0, **kwargs)
+        kwargs['fmin'] = 30 / 60
+        kwargs['fmax'] = 120 / 60
+        super().__init__(
+            peak_scalar=1.0, **kwargs)
 
     @property
     def name(self):
