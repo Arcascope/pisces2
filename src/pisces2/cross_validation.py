@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from time import time
 from typing import List, Callable, Dict, Any, TYPE_CHECKING
 from pathlib import Path
@@ -207,6 +208,8 @@ def run_single_loo_fold(
     cached_models: dict,
     training_times: list,
     loop_iter_times: list,
+    fmin: float,
+    fmax: float | None
 ) -> list | None:
     """Run a single LOO fold iteration.
 
@@ -347,6 +350,8 @@ def run_single_loo_fold(
         train_dataset_name=train_dataset_name,
         unique_key_suffix=unique_key_suffix,
         verbose=True,
+        fmin=fmin,
+        fmax=fmax
     )
 
     print(f"Wake accuracy: {results[0]['wake_accuracy_val_threshold']:.3f}")
@@ -376,6 +381,8 @@ def leave_one_out_with_scorer(
     fit_seed: int | None = None,
     shard_residue: int | None = None,
     shard_mod: int | None = None,
+    fmin: float = 0.0,
+    fmax: float | None = None
 ) -> CrossValidationScorer:
     """Leave-one-out cross-validation with CrossValidationScorer integration.
 
@@ -452,6 +459,8 @@ def leave_one_out_with_scorer(
             cached_models=cached_models,
             training_times=training_times,
             loop_iter_times=loop_iter_times,
+            fmin=fmin,
+            fmax=fmax
         )
         if fold_results is not None:
             all_results.extend(fold_results)
@@ -478,6 +487,8 @@ def k_fold_with_scorer(
     fit_seed: int | None = None,
     shard_residue: int | None = None,
     shard_mod: int | None = None,
+    fmin: float = 0.0,
+    fmax: float | None = None
 ) -> CrossValidationScorer:
     """K-fold cross-validation with CrossValidationScorer integration.
 
@@ -611,181 +622,11 @@ def k_fold_with_scorer(
             test_set_names=pretty_test_names,
             test_ids=test_subject_ids,
             verbose=verbose > 0,
+            fmin=fmin,
+            fmax=fmax
         )
 
     print(f"\nCompleted {k}-fold cross-validation")
-    return scorer
-
-
-def leave_one_out_x_channels(
-    model_factory: Callable[[], CVModel],
-    X_data: np.ndarray,
-    y_data: np.ndarray,
-    subject_ids: List[str],
-    dataset_names: List[str],
-    scorer: CrossValidationScorer,
-    training_channels: List[int] = [0],
-    training_sets: List[str] | None = None,
-    validation_sets: List[str] | None = None,
-    testing_sets: List[str] | None = None,
-    initial_lr: float = 1e-3,
-    weight_decay: float = 1e-5,
-    epochs: int = 100,
-    batch_size: int = 32,
-    callbacks_factory: Callable[[str], List[keras.callbacks.Callback]] | None = None,
-    verbose: int = 0,
-    allow_cache: bool = False,
-    fit_seed: int | None = None,
-):
-    """LOOX: Leave-one-out cross validation that enables scoring on a variety of 'versions' of a test subject.
-
-    LOO splits are done on axis 0 of the X_data. For each split, train on the provided channels treated as separate training examples. Then, evaluate the left-out subject channel by channel and report accuracy metrics per channel.
-    """
-    all_results = []
-
-    subject_ids = np.array(subject_ids)
-    dataset_names = np.array(dataset_names)
-
-    # sort by subject ID, then data set name.
-    sort_key = np.lexsort((dataset_names, subject_ids))
-
-    subject_ids = subject_ids[sort_key]
-    dataset_names = dataset_names[sort_key]
-    X_data = X_data[sort_key]
-    y_data = y_data[sort_key]
-
-    X_val = None
-    y_val = None
-
-    if validation_sets:
-        val_select = np.isin(dataset_names, validation_sets)
-        X_val = X_data[val_select]
-        y_val = y_data[val_select]
-        X_data = X_data[~val_select]
-        y_data = y_data[~val_select]
-        dataset_names = dataset_names[~val_select]
-        subject_ids = subject_ids[~val_select]
-
-    # Optimization: Cache models for test datasets not in training sets
-    cached_models = {}  # key: (test_dataset, fit_seed), value: trained_model
-    n_subjects = len(X_data)
-    for i in range(n_subjects):
-        subject_id = subject_ids[i]
-        data_set_i = dataset_names[i]
-
-        # Check if this subject should be tested
-        id_str = f"{subject_id} ({data_set_i})"
-        if testing_sets is not None and data_set_i not in testing_sets:
-            print(f"Skipping {id_str} (not in testing_sets)")
-            continue
-        print(f"\nLeave-one-out iteration {i+1}/{n_subjects}: Testing {id_str}")
-        fold_0_padded = str(i).zfill(3)
-        unique_run_id = f"LOO_{data_set_i}_{subject_id}_fold_{fold_0_padded}"
-        unique_key_suffix = f"LOO_fold_{fold_0_padded}"
-        pretty_test_set = constants.SET_NAMES_PRETTY.get(data_set_i, data_set_i)
-
-        if scorer.has_split_records(
-            dataset_name=pretty_test_set,
-            subject_id=subject_id,
-            unique_suffix=unique_key_suffix,
-        ):
-            print(f"Records found for this split. Skipping!")
-            continue
-
-        # Create train/test split
-        test_idx = i
-        train_idx = [j for j in range(n_subjects) if j != i]
-
-        # Filter training set if specified
-        if training_sets is not None:
-            train_idx = [j for j in train_idx if dataset_names[j] in training_sets]
-            # Also ensure we don't train on the test subject even
-            # if their dataset is in training_sets
-            train_idx = [j for j in train_idx if subject_ids[j] != subject_id]
-
-        if len(train_idx) == 0:
-            print(f"Warning: No training data for {subject_id}, skipping")
-            continue
-
-        X_train = X_data.copy()[train_idx]
-        y_train = y_data.copy()[train_idx]
-        X_test = X_data.copy()[test_idx : test_idx + 1]  # Keep batch dimension
-        y_test = y_data.copy()[test_idx : test_idx + 1]
-
-        # Determine training dataset name(s)
-        train_datasets = sorted(set([dataset_names[j] for j in train_idx]))
-        train_datasets_pretty = [
-            constants.SET_NAMES_PRETTY.get(s, s) for s in train_datasets
-        ]
-        train_dataset_name = "+".join(train_datasets_pretty)
-
-        test_dataset_not_in_training = training_sets and data_set_i not in np.unique(
-            training_sets
-        )
-        cache_key = (data_set_i, fit_seed)
-
-        # Use cached model if available, otherwise train once for this dataset
-        model: CVModel
-        if (
-            allow_cache
-            and test_dataset_not_in_training
-            and (cache_key in cached_models)
-        ):
-            print(f"Using cached model for dataset {data_set_i} (seed {fit_seed})")
-            model = cached_models[cache_key]
-        else:
-            # Create and train model
-            print(f"Training on {len(train_idx)} subjects...")
-            model = model_factory()
-            callbacks = (
-                callbacks_factory(unique_run_id)
-                if callbacks_factory is not None
-                else []
-            )
-            X_train = X_train[..., training_channels]
-            X_train = X_train.reshape(-1, X_train.shape[1:-1])
-            if len(training_channels) > 1:
-                y_train = np.repeat(y_train, len(training_channels), axis=0)
-            model.train_with_callbacks(
-                train_x=X_train,
-                train_y=y_train,
-                val_x=X_val,
-                val_y=y_val,
-                initial_lr=initial_lr,
-                weight_decay=weight_decay,
-                epochs=epochs,
-                batch_size=batch_size,
-                callbacks=callbacks,
-                train_verbose=verbose,
-                fit_seed=fit_seed,
-            )
-
-            if allow_cache and test_dataset_not_in_training:
-                print(
-                    "Caching trained model for later test subjects from disjoing data set."
-                )
-                cached_models[cache_key] = model
-
-        # Evaluate and log using scorer
-        results = scorer.evaluate(
-            model=model,
-            val_x=X_val,
-            val_y=y_val,
-            test_x=X_test,
-            test_y=y_test,
-            test_set_names=[pretty_test_set],
-            test_ids=[subject_id],
-            train_dataset_name=train_dataset_name,
-            unique_key_suffix=unique_key_suffix,
-            verbose=True,
-        )
-
-        all_results.extend(results)
-
-        print(f"Wake accuracy: {results[0]['wake_accuracy_val_threshold']:.3f}")
-        print(f"Sleep accuracy: {results[0]['sleep_accuracy_val_threshold']:.3f}")
-
-    print(f"\nCompleted {len(all_results)} leave-one-out iterations")
     return scorer
 
 
@@ -829,6 +670,8 @@ def leave_one_out_with_logger(
     extra: Dict[str, Any] | None = None,
     plotter: LiveCVPlotter | None = None,
     psg_dt_minutes: float = 0.5,
+    fmin: float = 0.0,
+    fmax: float | None = None,
 ) -> MetricCSVLogger:
     """Leave-one-out cross-validation using a MetricCSVLogger for evaluation.
 
@@ -865,6 +708,8 @@ def leave_one_out_with_logger(
     """
     if fit_seed is None:
         fit_seed = int(time())
+    # if fmax is None:
+    #     io_bundle.
     extra = extra or {}
 
     sort_key = np.lexsort((io_bundle.subject_ids, io_bundle.datasets))
@@ -1015,6 +860,13 @@ def leave_one_out_with_logger(
             extra=extra,
         )
 
+        if checkpoint_path is not None:
+            checkpoint_parent = checkpoint_path.parent
+            o_path = checkpoint_parent / "model_outputs"
+            os.makedirs(o_path, exist_ok=True)
+            np.savetxt(o_path / f"{identity}_predictions.csv", y_pred_proba_subj, delimiter=",")
+            np.savetxt(o_path / f"{identity}_labels.csv", y_true_subj, delimiter=",")
+
         if plotter is not None:
             num_classes = y_pred_proba_subj.shape[-1]
             class_info_map = {
@@ -1036,6 +888,8 @@ def leave_one_out_with_logger(
                     output_dir=Path(logger.filepath).parent if logger.filepath else plotter.output_dir,
                     row_data=row,
                     psg_dt_minutes=psg_dt_minutes,
+                    fmin=fmin,
+                    fmax=fmax
                 )
             except Exception as e:
                 print(f"Warning: Failed to generate debug plot: {e}")

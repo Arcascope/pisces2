@@ -5,6 +5,7 @@ the modular components from pisces2.models, pisces2.cv_scorer, and
 pisces2.cross_validation.
 """
 
+import os
 from pathlib import Path
 from datetime import datetime
 from typing import List, Callable, Dict, Optional, Tuple
@@ -258,6 +259,8 @@ class CVOrchestrator:
                 cache_path = cache_dir / proc.get_features_cache_name(
                     dataset_name, subject_id
                 )
+                os.makedirs(cache_dir / "plots", exist_ok=True)
+
 
             if cache_path is not None and cache_path.exists():
                 print(f"Loading cached features for {dataset_name} subject {subject_id}")
@@ -267,7 +270,10 @@ class CVOrchestrator:
             else:
                 aligned = proc.align_and_mask(named_df)
                 accel_np = aligned.accel_df.to_numpy()
-                features = self.processing_config(accel_np, normalize=False, padding=False)
+                features = self.processing_config.apply(accel_np,
+                                                        normalize=False,
+                                                        padding=False, 
+                                                        save_plots_to=None if cache_path is None else (cache_dir / "plots" / f"{dataset_name}_{subject_id}.png"))
                 y = aligned.psg_df[pds.PSG_COL].to_numpy()
                 bundle = ModelIOBundle(
                     X=features[None],
@@ -300,10 +306,16 @@ class CVOrchestrator:
             for yi in all_y
         ])
 
+        freqs = None
+        if (self.processing_config.fmax is not None) and X.ndim > 2:
+            freqs = np.linspace(self.processing_config.fmin,
+                                self.processing_config.fmax,
+                                X.shape[2])
         io_bundle = ModelIOBundle(
             X=X,
             y=y_padded,
             time=None,
+            freq=freqs,
             datasets=np.array(all_datasets),
             subject_ids=np.array(all_subject_ids),
         )
@@ -327,7 +339,6 @@ class CVOrchestrator:
             for dataset_name in relevant_sets:
                 # Create a temporary mask and combine with OR
                 temp_mask = io_bundle.datasets == dataset_name
-                print("temp mask shape: ", temp_mask.shape)
                 set_mask = set_mask | temp_mask  # Use regular OR, not in-place
         else:
             set_mask = np.ones(n_subjects, dtype=bool)
@@ -356,6 +367,7 @@ class CVOrchestrator:
             X=io_bundle.X[final_mask],
             y=io_bundle.y[final_mask],
             time=io_bundle.time,
+            freq=io_bundle.freq,
             subject_ids=io_bundle.subject_ids[final_mask],
             datasets=io_bundle.datasets[final_mask]
         )
@@ -384,6 +396,8 @@ class CVOrchestrator:
             fit_seed=fit_seed,
             shard_residue=self.shard_residue,
             shard_mod=self.shard_mod,
+            fmin=self.processing_config.fmin,
+            fmax=self.processing_config.fmax
         )
 
         if isinstance(self.scorer, MetricCSVLogger):

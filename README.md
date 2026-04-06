@@ -24,14 +24,6 @@ If you're on a Mac with Apple Silicon, you may need to install `tensorflow-metal
 
 ## Quick Start
 
-Run a logistic regression experiment with leave-one-out cross-validation:
-
-```shell
-python run_config.py -j example_configs/LogReg_train_healthy_test_hcdw.json
-```
-
-Browse `example_configs/` for more experiment configurations. You can also compose experiments from separate config files:
-
 ```shell
 python run_config.py \
     -pc config/processing/spectrogram.json \
