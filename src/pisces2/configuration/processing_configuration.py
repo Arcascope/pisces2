@@ -193,6 +193,12 @@ class ProcessingConfig:
         if self.normalization_mode == "none":
             return features
 
+        if self.normalization_mode == "znorm_axis1":
+            norm_axis = 0 if features.shape[1] == 1 else 1
+            mean = np.mean(features, axis=norm_axis, keepdims=True)
+            std = np.std(features, axis=norm_axis, keepdims=True)
+            return (features - mean) / (std + 1e-7)
+
         if data_set_name is not None:
             # Use stored stats
             if self.norm_stats is None or data_set_name not in self.norm_stats:
@@ -205,11 +211,6 @@ class ProcessingConfig:
         else:
             # Normalize this recording against itself
             mean, std = self._compute_stats(features)
-
-        if self.normalization_mode == "znorm_axis1":
-            norm_axis = 0 if features.shape[1] == 1 else 1
-            mean = np.mean(features, axis=norm_axis, keepdims=True)
-            std = np.std(features, axis=norm_axis, keepdims=True)
 
         return (features - mean) / (std + 1e-7)
 
