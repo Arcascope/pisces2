@@ -184,6 +184,9 @@ class ProcessingConfig:
         features = features.copy()
         features[np.isnan(features)] = 0.0
 
+        if self.normalization_mode == "none":
+            return features
+
         if data_set_name is not None:
             # Use stored stats
             if self.norm_stats is None or data_set_name not in self.norm_stats:
@@ -246,7 +249,9 @@ class ProcessingConfig:
             dataset_features[dataset_name].append(features)
 
         # Fit: compute and store norm_stats
-        if self.normalization_mode == "znorm_global":
+        if self.normalization_mode == "none":
+            self.norm_stats = {}
+        elif self.normalization_mode == "znorm_global":
             self._fit_global(dataset_features)
         elif self.normalization_mode == "znorm_axis1":
             self.norm_stats = {}
@@ -258,7 +263,10 @@ class ProcessingConfig:
 
         result = []
         for features, dataset_name in recordings:
-            normed = self.normalize(features, data_set_name=dataset_name)
+            if self.normalization_mode == "none":
+                normed = features
+            else:
+                normed = self.normalize(features, data_set_name=dataset_name)
             padded = utils.pad_or_truncate(
                 normed, target_length=self.target_X_length, pad_value=0.0, axis=0
             )
@@ -269,8 +277,6 @@ class ProcessingConfig:
     def _fit_per_dataset(self, dataset_features: dict) -> None:
         norm_stats: Dict[str, Dict[str, list]] = {}
         for dataset_name, feature_list in dataset_features.items():
-            for f in feature_list:
-                print(f.shape)
             all_X = np.concatenate(feature_list, axis=0)
             all_X[np.isnan(all_X)] = 0.0
             mean, std = self._compute_stats(all_X)
