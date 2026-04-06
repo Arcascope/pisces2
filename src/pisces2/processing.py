@@ -71,6 +71,9 @@ class Resampling(ProcessingStep[np.ndarray, senpy.AccelerometerData]):
 
 # Input: senpy.AccelerometerData, Output: senpy.JerkData
 class ComputeJerk(ProcessingStep[senpy.AccelerometerData, senpy.JerkData]):
+    def __init__(self, use_diff: bool = True):
+        self.use_diff = use_diff
+
     @property
     def name(self) -> str:
         return "jerk"
@@ -81,7 +84,8 @@ class ComputeJerk(ProcessingStep[senpy.AccelerometerData, senpy.JerkData]):
             x=accel.x,
             y=accel.y,
             z=accel.z,
-            ts_unit='us'
+            ts_unit='us',
+            use_diff=self.use_diff
         )
         return jerk
 
@@ -124,21 +128,21 @@ class ComputeJerkNUFFT(ProcessingStep[np.ndarray, senpy.JerkData]):
     Input: numpy (N,4) with timestamps in microseconds (col 0), x/y/z (cols 1-3)
     Output: JerkData — non-uniform jerk timestamps preserved
     """
+    def __init__(self, use_diff: bool = True):
+        self.use_diff = use_diff
+
     @property
     def name(self) -> str:
         return "jerk_nufft"
 
     def transform(self, X: np.ndarray) -> senpy.JerkData:
         return senpy.compute_jerk(
-            # np.ascontiguousarray(X[..., 0]),
-            # np.ascontiguousarray(X[..., 1]),
-            # np.ascontiguousarray(X[..., 2]),
-            # np.ascontiguousarray(X[..., 3]),
             X[..., 0],
             X[..., 1],
             X[..., 2],
             X[..., 3],
-            ts_unit="ms" if X[0, 0] > 1e9 else "s"
+            ts_unit="ms" if X[0, 0] > 1e9 else "s",
+            use_diff=self.use_diff
         )
 
 
@@ -356,15 +360,16 @@ def make_jerk_spectrogram_features(
     n_fft: int,
     hop_length: int,
     features: List[str],
+    use_diff: bool,
     feature_kwargs: dict = {},
 ) -> CompositeStep:
     """Creates the chain: Jerk -> Spectrogram -> GetFeatures (No Resampling)"""
-    cjerk = ComputeJerk()
+    cjerk = ComputeJerk(use_diff=use_diff)
     cspec = ComputeSpectrogram(
         sample_rate_hz=sample_rate_hz, n_fft=n_fft, hop_length=hop_length
     )
     spec_feat = GetFeatures(features=features, feature_kwargs=feature_kwargs)
-    
+
     return CompositeStep(substeps=[cjerk, cspec, spec_feat])
 
 
@@ -374,6 +379,7 @@ def spectrogram_based_features(
     hop_length: int,
     features: List[str],
     feature_kwargs: dict = {},
+    use_diff: bool = True,
 ) -> CompositeStep:
     """Standard pipeline: Resampling -> Jerk -> Spectrogram -> Features"""
     resampler = Resampling(target_hz=target_hz)
@@ -384,7 +390,8 @@ def spectrogram_based_features(
         n_fft=n_fft,
         hop_length=hop_length,
         features=features,
-        feature_kwargs=feature_kwargs
+        feature_kwargs=feature_kwargs,
+        use_diff=use_diff
     )
 
     return CompositeStep(substeps=[resampler, rest_of_pipeline])
@@ -396,6 +403,7 @@ def nufft_based_features(
     features: List[str],
     target_fs: float = 0.0,
     feature_kwargs: dict = {},
+    use_diff: bool = True
 ) -> CompositeStep:
     """NUFFT pipeline: raw (N,4) → JerkNUFFT → NUFFTSpectrogram → Features.
 
@@ -409,11 +417,13 @@ def nufft_based_features(
         target_fs: Target sampling rate for frequency grid resampling (0 = no resampling)
         feature_kwargs: Additional kwargs for feature computation
     """
-    cjerk = ComputeJerkNUFFT()
+    cjerk = ComputeJerkNUFFT(use_diff=use_diff)
     cspec = ComputeSpectrogramNUFFT(secperseg=secperseg, secoverlap=secoverlap, target_fs=target_fs)
     regularise = RegulariseNUFFTGrid(hop_seconds=secperseg - secoverlap)
     spec_feat = GetFeatures(features=features, feature_kwargs=feature_kwargs)
-    return CompositeStep(substeps=[cjerk, cspec, regularise, spec_feat])
+
+    steps = [cjerk, cspec, regularise, spec_feat]
+    return CompositeStep(substeps=steps)
 
 
 def noise_augmented_features(

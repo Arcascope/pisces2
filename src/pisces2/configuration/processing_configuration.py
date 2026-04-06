@@ -46,6 +46,7 @@ class ProcessingConfig:
     target_Y_length: Optional[int] = None
     norm_stats: Optional[Dict[str, Dict[str, list]]] = field(default=None)
     make_plots: bool = True
+    jerk_diff: bool = True
 
     # ------------------------------------------------------------------
     # Serialization
@@ -143,6 +144,7 @@ class ProcessingConfig:
                 features=["spectrogram"],
                 target_fs=self.fs,
                 feature_kwargs=feature_kwargs,
+                use_diff=self.jerk_diff
             )
         else:
             from pisces2.processing import spectrogram_based_features
@@ -152,6 +154,7 @@ class ProcessingConfig:
                 hop_length=hop_length,
                 features=self.type.split(","),
                 feature_kwargs=feature_kwargs,
+                use_diff=self.jerk_diff
             )
 
     def extract_features(self, accel: np.ndarray, save_plots_to: Path | None = None) -> np.ndarray:
