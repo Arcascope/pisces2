@@ -2796,14 +2796,14 @@ class LiveCVPlotter:
 
         # TST / WASO MAPE line — only include each metric if both mape and abs are available
         mape_parts = []
-        tst_mape = row_data.get("tst_mape")
+        tst_mape = row_data.get("tst_mape_val_threshold") or row_data.get("tst_mape_test_threshold") or row_data.get("tst_mape")
         true_tst = row_data.get("true_tst_minutes")
         pred_tst = row_data.get("pred_tst_minutes")
         if tst_mape is not None and true_tst is not None and pred_tst is not None:
             tst_abs = abs(pred_tst - true_tst)
             mape_parts.append(f"{tst_mape:.0f}% ({tst_abs:.0f} min) TST")
 
-        waso_mape = row_data.get("waso_mape")
+        waso_mape = row_data.get("waso_mape_val_threshold") or row_data.get("waso_mape_test_threshold") or row_data.get("waso_mape")
         true_waso = row_data.get("true_waso_minutes")
         pred_waso = row_data.get("pred_waso_minutes")
         if waso_mape is not None and true_waso is not None and pred_waso is not None:

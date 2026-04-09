@@ -115,15 +115,22 @@ class CVModel:
         PiscesArchive(self).save(Path(filepath))
 
     @classmethod
-    def loadz(cls, filepath: str | Path) -> "CVModel":
+    def loadz(
+        cls,
+        filepath: str | Path,
+        input_shape: tuple[int, ...] | None = None,
+    ) -> "CVModel":
         """Load model from .pisces archive.
 
         Args:
             filepath: Path to the .pisces archive
+            input_shape: Optional override for the saved input shape.
+                         Useful when running inference on sequences longer
+                         than the model was trained on.
 
         Returns:
             New instance of the model with restored weights
         """
         from pisces2.saving import PiscesArchive
 
-        return PiscesArchive.load(Path(filepath), cls)
+        return PiscesArchive.load(Path(filepath), cls, input_shape=input_shape)

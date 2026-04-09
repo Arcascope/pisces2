@@ -49,11 +49,16 @@ class CVKerasWrapper(CVModel):
             input_shape = self.model.input_shape[1:]  # Remove batch dimension
             shape_file.write_text(json.dumps(list(input_shape)))
 
-    def load_weights_from_directory(self, weights_dir: Path) -> None:
+    def load_weights_from_directory(
+        self, weights_dir: Path, input_shape: tuple[int, ...] | None = None
+    ) -> None:
         """Load Keras model weights from the weights directory.
 
         Args:
             weights_dir: Directory containing saved weights
+            input_shape: Optional override for the saved input shape.
+                         Useful when running inference on sequences longer
+                         than the model was trained on.
         """
         import json
 
@@ -61,7 +66,8 @@ class CVKerasWrapper(CVModel):
         shape_file = weights_dir / "input_shape.json"
 
         if weights_path.exists() and shape_file.exists():
-            input_shape = tuple(json.loads(shape_file.read_text()))
+            if input_shape is None:
+                input_shape = tuple(json.loads(shape_file.read_text()))
 
             if self.model is None:
                 self.model = self._build_model(input_shape)

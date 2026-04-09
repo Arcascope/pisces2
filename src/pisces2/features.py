@@ -26,6 +26,11 @@ def plot_output(
 ):
     import matplotlib.pyplot as plt
 
+    if spectrogram_result.Sxx.size == 0:
+        import warnings
+        warnings.warn("Spectrogram has no data (Sxx is empty), skipping plot.")
+        return
+
     filt_min = (
         freq_min if freq_min is not None else spectrogram_result.frequencies.min()
     )

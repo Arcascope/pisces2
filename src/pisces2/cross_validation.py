@@ -852,6 +852,7 @@ def leave_one_out_with_logger(
             k: v for k, v in identity.items()
             if k in logger._identity_columns
         }
+        identity_str = ".".join(map(lambda kv : f"{kv[0]}_{kv[1]}",identity.items()))
 
         row = logger.evaluate(
             y_true=y_true_subj,
@@ -864,8 +865,8 @@ def leave_one_out_with_logger(
             checkpoint_parent = checkpoint_path.parent
             o_path = checkpoint_parent / "model_outputs"
             os.makedirs(o_path, exist_ok=True)
-            np.savetxt(o_path / f"{identity}_predictions.csv", y_pred_proba_subj, delimiter=",")
-            np.savetxt(o_path / f"{identity}_labels.csv", y_true_subj, delimiter=",")
+            np.savetxt(o_path / f"{identity_str}_predictions.csv", y_pred_proba_subj, delimiter=",")
+            np.savetxt(o_path / f"{identity_str}_labels.csv", y_true_subj, delimiter=",")
 
         if plotter is not None:
             num_classes = y_pred_proba_subj.shape[-1]
