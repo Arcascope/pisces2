@@ -281,6 +281,50 @@ class ProcessingConfig:
 
         return np.stack(result, axis=0)  # (B, target_X_length, F)
 
+    def transform(
+        self,
+        recordings: List[Tuple[np.ndarray, str]],
+    ) -> np.ndarray:
+        """Normalize and pad recordings using already-fitted norm_stats.
+
+        Like fit_transform() but skips fitting — uses existing self.norm_stats.
+        Call fit_transform() first (or load a ProcessingConfig that already has
+        norm_stats) before using this method.
+
+        Args:
+            recordings: List of (features, dataset_name) where features is (T, F).
+
+        Returns:
+            np.ndarray of shape (B, target_X_length, F) — normalized and padded.
+        """
+        if self.target_X_length is None:
+            raise ValueError(
+                "target_X_length must be set on ProcessingConfig before calling transform."
+            )
+        if (
+            self.normalization_mode not in ("none", "znorm_axis1")
+            and not self.norm_stats
+        ):
+            raise RuntimeError(
+                "No norm_stats available. Call fit_transform() first or load a "
+                "ProcessingConfig with pre-fitted stats."
+            )
+
+        from pisces2 import utils
+
+        result = []
+        for features, dataset_name in recordings:
+            if self.normalization_mode == "none":
+                normed = features
+            else:
+                normed = self.normalize(features, data_set_name=dataset_name)
+            padded = utils.pad_or_truncate(
+                normed, target_length=self.target_X_length, pad_value=0.0, axis=0
+            )
+            result.append(padded)
+
+        return np.stack(result, axis=0)  # (B, target_X_length, F)
+
     def _fit_per_dataset(self, dataset_features: dict) -> None:
         norm_stats: Dict[str, Dict[str, list]] = {}
         for dataset_name, feature_list in dataset_features.items():

@@ -5,18 +5,15 @@ the modular components from pisces2.models, pisces2.cv_scorer, and
 pisces2.cross_validation.
 """
 
-import os
 from pathlib import Path
 from datetime import datetime
-from typing import List, Callable, Dict, Optional, Tuple
+from typing import List, Dict, Optional
 import numpy as np
 import pandas as pd
 import keras
 
-from pisces2 import constants, utils
+from pisces2 import constants
 from pisces2.live_plotting import LiveCVPlotter
-import pisces2.processing as proc
-import pisces2.data_sets as pds
 from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig, ProcessingConfig
 from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig, MetricSpec
 from pisces2.scoring import CSVLogger
@@ -27,10 +24,10 @@ from pisces2.cross_validation import (
     lr_scheduler_callback,
 )
 from pisces2.model_io import ModelIOBundle
+from pisces2.data_pipeline import extract_all_bundles, normalize_and_combine
 from pisces2.data_sets import DataSetObject
 from pisces2.utils import get_git_commit_hash
 from pisces2.models import get_model_analyzer
-from typing import Tuple
 
 
 class CVOrchestrator:
@@ -236,91 +233,19 @@ class CVOrchestrator:
 
     def _prepare_data(self) -> ModelIOBundle:
         """Extract features per subject (with caching), normalize, and combine."""
-        cache_dir = proc.resolve_feature_cache_dir(
-            self.processing_config, self.cv_config.feature_cache_dir
+        bundles = extract_all_bundles(
+            self.data_sets,
+            self.processing_config,
+            cache_dir=self.cv_config.feature_cache_dir,
         )
-        if cache_dir is not None:
-            cache_dir.mkdir(parents=True, exist_ok=True)
-
-        # load_data skips CSV loading for subjects with existing NPZ caches
-        data_tuples = proc.load_data(self.data_sets, cache_dir=cache_dir)
-
-        all_features: List[Tuple[np.ndarray, str]] = []
-        all_y: List[np.ndarray] = []
-        all_datasets: List[str] = []
-        all_subject_ids: List[str] = []
-
-        for named_df in data_tuples:
-            subject_id = named_df.subject_id
-            dataset_name = named_df.data_set_name
-
-            cache_path = None
-            if cache_dir is not None:
-                cache_path = cache_dir / proc.get_features_cache_name(
-                    dataset_name, subject_id
-                )
-                os.makedirs(cache_dir / "plots", exist_ok=True)
-
-
-            if cache_path is not None and cache_path.exists():
-                print(f"Loading cached features for {dataset_name} subject {subject_id}")
-                bundle = ModelIOBundle.from_npz(cache_path)
-                features = bundle.X[0]  # (T, F)
-                y = bundle.y[0]         # (T,)
-            else:
-                aligned = proc.align_and_mask(named_df)
-                accel_np = aligned.accel_df.to_numpy()
-                features = self.processing_config.apply(accel_np,
-                                                        normalize=False,
-                                                        padding=False, 
-                                                        save_plots_to=None if cache_path is None else (cache_dir / "plots" / f"{dataset_name}_{subject_id}.png"))
-                y = aligned.psg_df[pds.PSG_COL].to_numpy()
-                bundle = ModelIOBundle(
-                    X=features[None],
-                    y=y[None],
-                    time=None,
-                    datasets=np.array([dataset_name]),
-                    subject_ids=np.array([subject_id]),
-                )
-                if cache_path is not None:
-                    bundle.save_npz(cache_path)
-                    print(f"Cached features for {dataset_name} subject {subject_id}")
-
-            all_features.append((features, dataset_name))
-            all_y.append(y)
-            all_datasets.append(dataset_name)
-            all_subject_ids.append(subject_id)
-
-        # fit_transform: fits per-dataset norm stats, normalizes, pads → (B, target_X_length, F)
-        X = self.processing_config.fit_transform(all_features)
-
-        target_y = self.processing_config.target_Y_length
-        if target_y is None:
-            target_y = (
-                self.processing_config.target_X_length // 2
-                if self.processing_config.target_X_length
-                else max(yi.shape[0] for yi in all_y)
-            )
-        y_padded = np.stack([
-            utils.pad_or_truncate(yi, target_length=target_y, pad_value=-2, axis=0)
-            for yi in all_y
-        ])
-
-        freqs = None
-        if (self.processing_config.fmax is not None) and X.ndim > 2:
-            freqs = np.linspace(self.processing_config.fmin,
-                                self.processing_config.fmax,
-                                X.shape[2])
-        io_bundle = ModelIOBundle(
-            X=X,
-            y=y_padded,
-            time=None,
-            freq=freqs,
-            datasets=np.array(all_datasets),
-            subject_ids=np.array(all_subject_ids),
+        return normalize_and_combine(
+            bundles,
+            self.processing_config,
+            target_X_length=self.processing_config.target_X_length,
+            target_Y_length=self.processing_config.target_Y_length,
+            num_classes=self.model_config.num_classes,
+            fit=True,
         )
-        io_bundle.y = io_bundle.y_for_n_classes(self.model_config.num_classes)
-        return io_bundle
 
     def _filter_subjects(self, io_bundle: ModelIOBundle) -> ModelIOBundle:
         """Filter subjects based on training/testing sets and ignore lists."""

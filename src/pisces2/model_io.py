@@ -114,7 +114,7 @@ class ModelIOBundle:
         Args:
             normalization_mode: One of:
                 - "znorm_axis0" (default): Per-dataset Z-norm using the normalization region (axis=0).
-                - "original_norm": Same as "znorm_axis0" but std is computed as np.mean (replicates a historical bug).
+                - "original_norm": Same as "znorm_axis0" but std is replaced with mean. This leads to (X/mean) - 1 scaling, sometimes known as "percent mean deviation".
                 - "znorm_axis1": Per-sample (per-time-step) normalization; each time step is
                   normalized by its own mean and std over the feature dimension. Does not use
                   the normalization region.
