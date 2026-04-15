@@ -1,0 +1,74 @@
+# syntax=docker/dockerfile:1
+
+# Use NVIDIA Jax container as base
+FROM nvcr.io/nvidia/jax:26.03-py3
+
+# Define build arguments
+# `ubuntu` already exists
+ARG USERNAME=ubuntu  
+ARG USER_ID=1000
+ARG GROUP_ID=1000
+
+# Create group if it doesn't exist
+RUN if ! getent group ${USERNAME} > /dev/null; then \
+    groupadd -g ${GROUP_ID} ${USERNAME}; \
+    fi
+
+# Create user if it doesn't exist
+RUN if ! getent passwd ${USERNAME} > /dev/null; then \
+    useradd -u ${USER_ID} -g ${GROUP_ID} -m -s /bin/bash ${USERNAME}; \
+    fi
+
+# Debug: Verify UID
+RUN id -u ${USERNAME}
+# Debug: Verify User exists
+RUN getent passwd ${USERNAME}
+
+# Set ulimits for memlock and stack (equivalent to --ulimit flags)
+RUN echo "* soft memlock unlimited" >> /etc/security/limits.conf && \
+    echo "* hard memlock unlimited" >> /etc/security/limits.conf && \
+    echo "* soft stack 65536" >> /etc/security/limits.conf && \
+    echo "* hard stack 65536" >> /etc/security/limits.conf
+
+# Install nvtop for GPU monitoring and git, plus build dependencies
+RUN apt-get update && apt-get install -y nvtop git cmake build-essential && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir /pisces2
+
+
+# Set working directory
+WORKDIR /pisces2
+
+# Copy only the necessary files for package installation
+COPY pyproject.toml .
+COPY README.md .
+
+# Copy the Python source code
+COPY src/ src/
+
+# Copy the warning grep script
+COPY warning_grep.sh .
+
+# Install pisces2
+RUN pip install .
+# Switch to non-root user
+USER $USERNAME
+
+# Switch to user workspace dir
+WORKDIR /home/${USERNAME}/workspace
+
+# Copy run config into workspace
+COPY run_config.py .
+
+# Set environment variables for better container behavior
+ENV NVIDIA_VISIBLE_DEVICES=all
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility,video
+
+# Set the default command
+CMD ["/bin/bash"]
+
+# Add labels with recommended runtime options for documentation
+LABEL runtime.options.gpu="--gpus all"
+LABEL runtime.options.ipc="--ipc=host"
+LABEL runtime.options.security="--security-opt label=disable"
+LABEL runtime.example="docker run -it --gpus all --ipc=host --security-opt label=disable -v /path/to/data:/home/pisces/workspace pisces2:latest"
