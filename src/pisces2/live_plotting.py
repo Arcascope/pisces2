@@ -2794,23 +2794,38 @@ class LiveCVPlotter:
         if auc is not None:
             title_line += f" AUROC: {auc:0.3f}"
 
-        # TST / WASO MAPE line — only include each metric if both mape and abs are available
-        mape_parts = []
-        tst_mape = row_data.get("tst_mape_val_threshold") or row_data.get("tst_mape_test_threshold") or row_data.get("tst_mape")
+        # Always show both TST and WASO on the debug plot, even when values are missing.
+        def _format_debug_metric(metric_name: str, mape_val, true_val, pred_val) -> str:
+            mape_str = f"{mape_val:.0f}%" if pd.notna(mape_val) else "NA%"
+            abs_str = (
+                f"{abs(pred_val - true_val):.0f} min"
+                if pd.notna(true_val) and pd.notna(pred_val)
+                else "NA min"
+            )
+            return f"{mape_str} ({abs_str}) {metric_name}"
+
+        tst_mape = (
+            row_data.get("tst_mape_val_threshold")
+            or row_data.get("tst_mape_test_threshold")
+            or row_data.get("tst_mape")
+        )
         true_tst = row_data.get("true_tst_minutes")
         pred_tst = row_data.get("pred_tst_minutes")
-        if tst_mape is not None and true_tst is not None and pred_tst is not None:
-            tst_abs = abs(pred_tst - true_tst)
-            mape_parts.append(f"{tst_mape:.0f}% ({tst_abs:.0f} min) TST")
 
-        waso_mape = row_data.get("waso_mape_val_threshold") or row_data.get("waso_mape_test_threshold") or row_data.get("waso_mape")
+        waso_mape = (
+            row_data.get("waso_mape_val_threshold")
+            or row_data.get("waso_mape_test_threshold")
+            or row_data.get("waso_mape")
+        )
         true_waso = row_data.get("true_waso_minutes")
         pred_waso = row_data.get("pred_waso_minutes")
-        if waso_mape is not None and true_waso is not None and pred_waso is not None:
-            waso_abs = abs(pred_waso - true_waso)
-            mape_parts.append(f"{waso_mape:.0f}% ({waso_abs:.0f} min) WASO")
 
-        mape_line = " -- ".join(mape_parts) if mape_parts else ""
+        mape_line = " -- ".join(
+            [
+                _format_debug_metric("TST", tst_mape, true_tst, pred_tst),
+                _format_debug_metric("WASO", waso_mape, true_waso, pred_waso),
+            ]
+        )
 
         # Per-class MAPE (only for stages beyond wake/sleep)
         stage_mape_parts = []
