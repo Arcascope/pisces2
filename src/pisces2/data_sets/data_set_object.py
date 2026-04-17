@@ -202,7 +202,7 @@ class DataSetObject:
         file = feature_ids.get(id)
         if file is None:
             # raise ValueError
-            print(f"No {feature} file found for {id} not found in {self.name}")
+            print(f"No {feature} file found for {id} in {self.name}")
             return None
         return self.get_feature_path(feature).joinpath(file)
 
