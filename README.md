@@ -71,11 +71,10 @@ Configs support YAML format and `$ref` resolution for reusable fragments. See `c
 
 Pisces2 expects datasets in `data/<dataset_name>/` directories. The following public datasets are supported:
 
-1. **Walch et al.**: [PhysioNet](https://physionet.org/content/sleep-accel/1.0.0/) -- unpack into `data/walch_et_al/`
+1. **SleepAccel (Walch et al.)**: [PhysioNet](https://physionet.org/content/sleep-accel/1.0.0/) -- unpack into `data/walch_et_al/`
 2. **DREAMT**: [PhysioNet](https://physionet.org/content/dreamt/2.1.0/) -- unpack into `data/dreamt/`
-3. **HF clinical**: Available on request from the authors -- unpack into `data/hf_cleaned/`
-
-The data from Weaver et al. 2026 is not publicly available at this time. To run experiments without it, remove `"weaver"` from the `testing_sets` in `config/cv/*_hdw_*.json`.
+3. **SleepAccel-Clinical**: Unpack into `data/hf_cleaned/`
+4. **Weaver et al**: not publicly available at this time. To run experiments without it, remove `"weaver"` from the `testing_sets` in `config/cv/*_hdw_*.json`.
 
 Each dataset directory should contain per-subject subdirectories with accelerometer CSVs and PSG label files. See `DataSetObject` in `src/pisces2/data_sets/` for the expected format.
 
@@ -89,8 +88,7 @@ Each dataset directory should contain per-subject subdirectories with accelerome
 | `rf` / `random_forest` | Random Forest | Sklearn or YDF random forest |
 | `transformer` | Transformer | Multi-head attention transformer |
 | `2path` | TwoPathSleepModel | Two-path convolutional model |
-| `se_unet` / `se_resunet` | SE-ResUNet | Squeeze-and-Excitation residual U-Net |
-| `sunet_transformer` | SpectralUNetTransformer | Spectral U-Net with transformer blocks |
+| `trunet` | SpectralUNetTransformer | Spectral U-Net with transformer blocks |
 | `tpca` | TimePCAClassifier | Time-domain PCA + Gaussian process |
 | `pca_forest` | PCAForestModel | PCA + Random Forest ensemble |
 

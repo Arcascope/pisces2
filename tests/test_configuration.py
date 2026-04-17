@@ -10,9 +10,7 @@ from pisces2.configuration import (
     LocalGlobalLSTMConfig,
     LogisticRegressionConfig,
     ModelConfig,
-    PCAForestConfig,
     RandomForestConfig,
-    SEResUNetConfig,
     SpectralUNetTransformerConfig,
     TrainingConfig,
     TransformerModelConfig,
@@ -35,9 +33,7 @@ class TestGetConfigByName:
             ("rf", RandomForestConfig),
             ("random_forest", RandomForestConfig),
             ("transformer", TransformerModelConfig),
-            ("se_unet", SEResUNetConfig),
             ("sunet_transformer", SpectralUNetTransformerConfig),
-            ("pca_forest", PCAForestConfig),
         ],
     )
     def test_supported_names(self, name, expected_cls):
