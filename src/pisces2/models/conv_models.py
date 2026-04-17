@@ -167,7 +167,10 @@ class ConvBlock(layers.Layer):
     def call(self, inputs, training=False):
         x = self._input_reshaper(inputs)
         x = self.conv(x)
-        x = self.norm(x, training=training)
+        if self.use_batchnorm:
+            x = self.norm(x, training=training)
+        else:
+            x = self.norm(x)
         x = self.act(x)
         x = self._output_reshaper(x)
         return x
