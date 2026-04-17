@@ -27,7 +27,6 @@ from pisces2.model_io import ModelIOBundle
 from pisces2.data_pipeline import extract_all_bundles, normalize_and_combine
 from pisces2.data_sets import DataSetObject
 from pisces2.utils import get_git_commit_hash
-from pisces2.models import get_model_analyzer
 
 
 class CVOrchestrator:
@@ -89,11 +88,6 @@ class CVOrchestrator:
 
         # Optionally set up model analysis (extensible; returns None for unsupported models)
         self.model_analyzer = None
-        if make_plots:
-            self.model_analyzer = get_model_analyzer(
-                config=model_config,
-                output_dir=self.shard_output_dir,
-            )
 
         # Use caller-provided scorer, or build default CrossValidationScorer
         if scorer is not None:

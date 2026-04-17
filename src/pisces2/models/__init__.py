@@ -13,7 +13,6 @@ from pisces2.models.easy_to_classify_wake import (
     EasyToClassifyWakeClassifier,
     EasyToClassifyWakeConfig,
 )
-from pisces2.models.pca_forest import PCAForestModel, PCAForestConfig
 from pisces2.models.random_forests import RandomForest, RandomForestConfig
 from pisces2.models.weaver_lstm import LocalGlobalLSTM, LocalGlobalLSTMConfig
 from pisces2.models.gp_kl import TimePCAClassifier, TimePCAClassifierConfig
@@ -23,9 +22,6 @@ from pisces2.models.spectral_unet_transformer import (
     SpectralUNetTransformerModel,
     SpectralUNetTransformerConfig,
 )
-from pisces2.models.makara_net import MakaraModel, MakaraConfig
-from pisces2.models.mast import MASTModel, MASTConfig
-from pisces2.models.spectro_transformer import SpectroTransformer, SpectroTransformerConfig
 from pisces2.saving import PiscesArchive
 
 
@@ -35,12 +31,9 @@ MODEL_REGISTRY: Dict[str, Type[CVModel]] = {
     "LocalGlobalLSTM": LocalGlobalLSTM,
     "EasyToClassifyWakeClassifier": EasyToClassifyWakeClassifier,
     "RandomForest": RandomForest,
-    "PCAForestModel": PCAForestModel,
     "TimePCAClassifier": TimePCAClassifier,
     "TransformerModel": TransformerModel,
     "SpectralUNetTransformerModel": SpectralUNetTransformerModel,
-    "MakaraModel": MakaraModel,
-    "MASTModel": MASTModel,
     "LogisticRegression": LogisticRegression,
 }
 
@@ -99,9 +92,6 @@ def get_model_factory_from_config(config: ModelConfig) -> Callable[[], CVModel]:
     elif isinstance(config, TimePCAClassifierConfig):
         print("tpca")
         ModelClass = TimePCAClassifier
-    elif isinstance(config, PCAForestConfig):
-        print("PCA Forest")
-        ModelClass = PCAForestModel
     elif isinstance(config, RandomForestConfig):
         print("Random Forest")
         ModelClass = RandomForest
@@ -111,12 +101,6 @@ def get_model_factory_from_config(config: ModelConfig) -> Callable[[], CVModel]:
     elif isinstance(config, SpectralUNetTransformerConfig):
         print("Spectral U-Net Transformer")
         ModelClass = SpectralUNetTransformerModel
-    elif isinstance(config, MakaraConfig):
-        print("MakaraNet")
-        ModelClass = MakaraModel
-    elif isinstance(config, MASTConfig):
-        print("MAST")
-        ModelClass = MASTModel
     elif isinstance(config, LogisticRegressionConfig):
         print("Logistic Regression")
         ModelClass = LogisticRegression
@@ -130,32 +114,3 @@ def get_model_factory_from_config(config: ModelConfig) -> Callable[[], CVModel]:
 
     return model_factory
 
-
-def get_model_analyzer(
-    config: ModelConfig, output_dir: Path
-) -> Optional[ModelAnalyzer]:
-    """Return the appropriate ModelAnalyzer for a given model config, or None.
-
-    This is the extension point: add new model types here as they get analyzers.
-    Analyzers are imported lazily to avoid circular imports and optional deps.
-
-    Args:
-        config: The model configuration for this experiment.
-        output_dir: Experiment root directory. Analyzer saves to
-                    output_dir / "model_analysis/".
-
-    Returns:
-        A ModelAnalyzer instance, or None if no analyzer is registered for
-        this config type.
-    """
-    if isinstance(config, PCAForestConfig):
-        from pisces2.models.pca_forest_analysis import PCAForestAnalyzer
-        return PCAForestAnalyzer(output_dir=output_dir)
-    # Future analyzers:
-    # if isinstance(config, LogRegConfig):
-    #     from pisces2.models.logreg_analysis import LogRegAnalyzer
-    #     return LogRegAnalyzer(output_dir=output_dir)
-    # if isinstance(config, LocalGlobalLSTMConfig):
-    #     from pisces2.models.lstm_analysis import LSTMAnalyzer
-    #     return LSTMAnalyzer(output_dir=output_dir)
-    return None
