@@ -38,7 +38,6 @@ from pisces2.cv_orchestrator import CVOrchestrator
 from pisces2.model_io import ModelIOBundle
 from pisces2.data_sets import DataSetObject
 from pisces2 import templates
-from pisces2.models.hpo import HPOConfig, HPOOrchestrator
 from pisces2.models.random_forests import RandomForestConfig
 import pisces2.processing as proc
 
