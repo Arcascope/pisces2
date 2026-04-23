@@ -4,7 +4,6 @@ Sleep staging models for wearable sensor data.
 
 ## Architecture Docs
 
-- [LocalGlobalTransformer](docs/LocalGlobalTransformer.md) -- Transformer with local-then-global attention, mirroring the LSTM architecture
 - [Adding a New Model](docs/AddingANewModel.md) -- How to implement and register a new model type
 
 ## Model Files
