@@ -96,12 +96,9 @@ Each dataset directory should contain per-subject subdirectories with accelerome
 
 See [Adding a New Model](src/pisces2/models/docs/AddingANewModel.md) for a guide on implementing and registering new model architectures.
 
-## Hyperparameter Optimization
-
-Pisces2 supports hyperparameter optimization via Optuna and sklearn's grid/random search. See `example_configs/HPO_*.json` and `example_configs/RF_sklearn_hpo_healthy.json` for examples. HPO configs define parameter search spaces alongside the standard experiment configuration.
-
 ## Saving and Loading Models
 
+# TODO: update this, probably outdated
 `CVModel` instances can be saved and loaded using `.savez()` and `.loadz()`. Model files use the `.pisces` extension -- a zip archive with this structure:
 
 ```
