@@ -527,10 +527,6 @@ Examples:
     if args.title_tag:
         json_dict["title_tag"] = args.title_tag
 
-    # ------------------------------------------------------------------ #
-    # Standard CV / Optuna HPO mode
-    # ------------------------------------------------------------------ #
-
     # Fan-out: --shard-mod N alone spawns N worker subprocesses
     if args.shard_mod is not None and args.shard_residue is None:
         return_codes = spawn_shard_workers(args.shard_mod)
