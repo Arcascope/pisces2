@@ -7,7 +7,7 @@ name = "pisces2"
 dynamic = ["version"]
 description = 'Tools for Sleep Classification'
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = "MIT"
 keywords = []
 authors = [
@@ -18,7 +18,7 @@ authors = [
 classifiers = [
   "Development Status :: 4 - Beta",
   "Programming Language :: Python",
-  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: Implementation :: CPython",
   "Programming Language :: Python :: Implementation :: PyPy",
 ]
@@ -33,9 +33,13 @@ dependencies = [
   "seaborn",
   "tqdm",
   "psutil",
-  "senpy @ git+ssh://git@github.com/Arcascope/sensor_preprocessing_cpp.git@main#subdirectory=senpy",
+  "senpy @ git+https://github.com/Arcascope/sensor_preprocessing_cpp.git@main#subdirectory=senpy",
   "ydf",
   "pytest",
+  # HPO and configuration management
+  "pyyaml>=6.0",         # YAML configuration support
+  "plotly>=5.0.0",       # Interactive HPO visualizations
+  "kaleido>=0.2.1",      # Static image export for Plotly
 ]
 
 [project.urls]
@@ -52,6 +56,10 @@ extra-dependencies = ["mypy>=1.0.0"]
 check = "mypy --install-types --non-interactive {args:src/pisces2 tests}"
 [tool.hatch.metadata]
 allow-direct-references = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: marks tests as slow (deselect with '-m \"not slow\"')"]
 
 [tool.coverage.run]
 source_pkgs = ["pisces2", "tests"]

@@ -105,6 +105,37 @@ class CrossValidationScorer(CSVLogger):
         ...                test_set_names=["dataset1"], test_ids=["subj1"])
     """
 
+    # --- Single source of truth for metric-to-column mapping ---
+    # These are raw keys as returned by evaluate_predictions() in scoring.py.
+    # Both _build_fieldnames() and evaluate_single_subject() derive from these.
+
+    HEADER_COLUMNS = (
+        "unique_key", "subject_id", "test_dataset", "train_dataset",
+        "val_threshold", "test_threshold", "auroc",
+    )
+
+    # Threshold-independent metrics (truth values, taken from val evaluation)
+    TRUTH_METRICS = (
+        TRUE_WAKE_COL, TRUE_SLEEP_COL,
+        "true_waso_minutes", "true_waso_count",
+    )
+
+    # Threshold-dependent metrics — each produces {key}_val_threshold,
+    # {key}_test_threshold, and {key}_most_likely
+    THRESHOLD_METRICS = (
+        "sleep_accuracy", "wake_accuracy", "overall_accuracy",
+        TST_ERROR_COL, PRED_SLEEP_COL, PRED_WAKE_COL,
+        "pred_waso_minutes", "pred_waso_count", "waso_mape", "kappa",
+        "f1_sleep_wake",
+        # Per-class sleep stage MAPE (NaN if true stage time < 5 min)
+        "light_mape", "deep_mape", "rem_mape", "nrem_mape",
+        # Binary wake/sleep confusion matrix
+        "wake_tp", "wake_fp", "wake_tn", "wake_fn",
+        "sleep_tp", "sleep_fp", "sleep_tn", "sleep_fn",
+    )
+
+    THRESHOLD_SUFFIXES = ("_val_threshold", "_test_threshold", "_most_likely")
+
     def __init__(
         self,
         output_dir: Path | str | None,
@@ -112,6 +143,7 @@ class CrossValidationScorer(CSVLogger):
         custom_metrics: List[MetricSpec] = None,
         unique_key_prefix: str = "",
         plotter: LiveCVPlotter | None = None,
+        model_analyzer=None,
     ):
         """Initialize the CrossValidationScorer.
 
@@ -133,6 +165,8 @@ class CrossValidationScorer(CSVLogger):
         fieldnames = self._build_fieldnames()
 
         self.plotter = plotter
+        self.model_analyzer = model_analyzer
+        self._fold_count = 0
         if output_dir is None and plotter is not None:
             output_dir = plotter.output_dir
 
@@ -144,13 +178,32 @@ class CrossValidationScorer(CSVLogger):
 
         self.results: pd.DataFrame = pd.DataFrame(columns=self.fieldnames)
         self.roc_curves: roca.ROCResultCollection = roca.ROCResultCollection([])
+        self.stages_roc_curves: dict = {}  # Dict[int, roca.ROCResultCollection]
 
         if self.has_output_dir and filepath.exists():
             os.makedirs(self.output_dir / "training_artifacts", exist_ok=True)
             cached_results, cached_roc = load_results_from_dirs([output_dir])
+
+            # Align cached results schema with current fieldnames
+            # Add missing columns with NaN, reorder to match current schema
+            if not cached_results.empty:
+                for col in self.fieldnames:
+                    if col not in cached_results.columns:
+                        cached_results[col] = pd.NA
+                # Reorder columns to match current schema and drop any extra columns
+                cached_results = cached_results[self.fieldnames]
+
             self.results = cached_results
             if cached_roc is not None:
                 self.roc_curves = cached_roc
+
+            stages_npz = output_dir / "stages_roc_curves.npz"
+            if stages_npz.exists():
+                try:
+                    self.stages_roc_curves = roca.stages_roc_from_npz(stages_npz)
+                except Exception as e:
+                    print(f"Warning: could not load stages ROC curves: {e}")
+
             print(
                 f"Loaded {len(cached_results)} existing split records and {len(self.roc_curves.roc_list)} ROC curves"
             )
@@ -173,47 +226,35 @@ class CrossValidationScorer(CSVLogger):
         return class_info_map[self.config.num_classes]
 
     def _build_fieldnames(self) -> List[str]:
-        """Build the list of fieldnames for the CSV based on configuration."""
-        fieldnames = [
-            "unique_key",
-            "subject_id",
-            "test_dataset",
-            "train_dataset",
-            "val_threshold",  # Threshold achieving target sleep acc onval
-            "test_threshold",  # Threshold achieving target sleep acc on test
-            "auroc",
-        ]
+        """Build the list of fieldnames for the CSV based on configuration.
 
-        # Add per-class accuracy and count columns
+        Derived from HEADER_COLUMNS, per-class metrics, TRUTH_METRICS,
+        THRESHOLD_METRICS, and custom_metrics.
+        """
+        fieldnames = list(self.HEADER_COLUMNS)
+
+        # Per-class accuracy, count, and F1 columns (from val threshold evaluation)
         for class_name in self.class_names:
             fieldnames.append(f"{class_name.lower()}_accuracy")
             fieldnames.append(f"{class_name.lower()}_count")
+            fieldnames.append(f"{class_name.lower()}_pred_count")
+            fieldnames.append(f"{class_name.lower()}_f1")
 
-        # Add sleep/wake aggregated metrics
-        fieldnames.extend(
-            [
-                "sleep_accuracy_val_threshold",  # Sleep acc on test using val threshold
-                "wake_accuracy_val_threshold",  # Wake acc on test using val threshold
-                "sleep_accuracy_test_threshold",  # Sleep acc on test using test threshold
-                "wake_accuracy_test_threshold",  # Wake acc on test using test threshold
-                "overall_accuracy_val_threshold",
-                "overall_accuracy_test_threshold",
-                TRUE_WAKE_COL,
-                TRUE_SLEEP_COL,
-                f"{TST_ERROR_COL}_val_threshold",
-                f"{PRED_SLEEP_COL}_val_threshold",
-                f"{PRED_WAKE_COL}_val_threshold",
-                f"{TST_ERROR_COL}_test_threshold",
-                f"{PRED_SLEEP_COL}_test_threshold",
-                f"{PRED_WAKE_COL}_test_threshold",
-                "true_waso_minutes",
-                "pred_waso_minutes",
-                "true_waso_count",
-                "pred_waso_count",
-            ]
-        )
+        # Threshold-independent metrics (truth values)
+        fieldnames.extend(self.TRUTH_METRICS)
 
-        # Add custom metrics
+        # Threshold-dependent metrics: one column per (metric, suffix) pair
+        for raw_key in self.THRESHOLD_METRICS:
+            for suffix in self.THRESHOLD_SUFFIXES:
+                fieldnames.append(f"{raw_key}{suffix}")
+
+        # Stage confusion matrix: n^2 columns per threshold (cm_{true}_{pred})
+        for true_name in self.class_names:
+            for pred_name in self.class_names:
+                for suffix in self.THRESHOLD_SUFFIXES:
+                    fieldnames.append(f"cm_{true_name.lower()}_{pred_name.lower()}{suffix}")
+
+        # Custom metrics
         for metric_spec in self.custom_metrics:
             fieldnames.append(metric_spec.name)
 
@@ -269,14 +310,14 @@ class CrossValidationScorer(CSVLogger):
         self,
         y_true: np.ndarray,
         y_pred_proba: np.ndarray,
-        threshold: float,
+        threshold: float | None,
     ) -> Dict[str, float]:
         """Evaluate predictions using a specific threshold.
 
         Args:
             y_true: True labels
             y_pred_proba: Predicted probabilities
-            threshold: Threshold for sleep classification
+            threshold: Threshold for sleep classification, or None for argmax (max likelihood decoding)
 
         Returns:
             Dictionary of metrics
@@ -300,7 +341,7 @@ class CrossValidationScorer(CSVLogger):
         y_pred_proba: np.ndarray,
         val_threshold: float,
         test_threshold: float,
-    ) -> Tuple[Dict[str, float], roca.ROCResult]:
+    ) -> Dict[str, float]:
         """Evaluate a single subject with both validation and test thresholds.
 
         Args:
@@ -310,59 +351,77 @@ class CrossValidationScorer(CSVLogger):
             test_threshold: Threshold from test set
 
         Returns:
-            Dictionary of metrics including both threshold results
+            Dictionary of metrics including validation, test, and most-likely results
         """
-        # Evaluate with train threshold
-        print("!!!... on validation threshold")
-        metrics_val_thresh = self.evaluate_with_threshold(
-            y_true, y_pred_proba, val_threshold
-        )
+        metrics_val = self.evaluate_with_threshold(y_true, y_pred_proba, val_threshold)
+        metrics_test = self.evaluate_with_threshold(y_true, y_pred_proba, test_threshold)
+        metrics_abs = self.evaluate_with_threshold(y_true, y_pred_proba, None)
 
-        # Evaluate with test threshold
-        print("!!!... on testing threshold")
-        metrics_test_thresh = self.evaluate_with_threshold(
-            y_true, y_pred_proba, test_threshold
-        )
+        # Compute WASO MAPE for each decoding mode.
+        # Subjects with true WASO < 5 min are excluded (NaN) — small true values
+        # inflate MAPE for minor absolute errors, making aggregation misleading.
+        _MIN_STAGE_MINUTES = 5.0
+        for metrics in [metrics_val, metrics_test, metrics_abs]:
+            true_waso = metrics.get("true_waso_minutes", 0.0)
+            pred_waso = metrics.get("pred_waso_minutes", 0.0)
+            if true_waso >= _MIN_STAGE_MINUTES:
+                denom = max(true_waso, 1e-6)
+                metrics["waso_mape"] = abs(pred_waso - true_waso) / denom * 100
+            else:
+                metrics["waso_mape"] = np.nan
 
-        # Combine metrics, renaming to distinguish threshold sources
-        metrics = {}
+            # Per-class MAPE for sleep sub-stages.
+            # 3-class: nrem, rem.  4-class: light, deep, rem.
+            # Uses {stage}_count and {stage}_pred_count from evaluate_predictions().
+            # NaN when true stage time < 5 min (same logic as WASO).
+            # Stages not present in this model's class set get NaN.
+            _stage_mape_candidates = ("light", "deep", "rem", "nrem")
+            _active_stages = {n.lower() for n in self.class_names}
+            for stage in _stage_mape_candidates:
+                if stage not in _active_stages:
+                    metrics[f"{stage}_mape"] = np.nan
+                    continue
+                true_count = metrics.get(f"{stage}_count", 0)
+                pred_count = metrics.get(f"{stage}_pred_count", 0)
+                true_min = true_count * self.config.psg_dt_minutes
+                pred_min = pred_count * self.config.psg_dt_minutes
+                if true_min >= _MIN_STAGE_MINUTES:
+                    metrics[f"{stage}_mape"] = (
+                        abs(pred_min - true_min) / max(true_min, 1e-6) * 100
+                    )
+                else:
+                    metrics[f"{stage}_mape"] = np.nan
 
-        # Copy all per-class accuracies and counts from val_threshold evaluation
+
+        by_threshold = {
+            self.THRESHOLD_SUFFIXES[0]: metrics_val,
+            self.THRESHOLD_SUFFIXES[1]: metrics_test,
+            self.THRESHOLD_SUFFIXES[2]: metrics_abs,
+        }
+
+        metrics: Dict[str, float] = {}
+
+        # Per-class accuracies, counts, and F1 (from val threshold evaluation)
         for class_name in self.class_names:
-            key_acc = f"{class_name.lower()}_accuracy"
-            key_count = f"{class_name.lower()}_count"
-            metrics[key_acc] = metrics_val_thresh[key_acc]
-            metrics[key_count] = metrics_val_thresh[key_count]
+            for s in ("_accuracy", "_count", "_f1"):
+                key = f"{class_name.lower()}{s}"
+                metrics[key] = metrics_val[key]
 
-        # Add sleep/wake with train threshold
-        metrics["sleep_accuracy_val_threshold"] = metrics_val_thresh["sleep_accuracy"]
-        metrics["wake_accuracy_val_threshold"] = metrics_val_thresh["wake_accuracy"]
+        # Threshold-independent metrics (truth values, same for both thresholds)
+        for raw_key in self.TRUTH_METRICS:
+            metrics[raw_key] = metrics_val[raw_key]
 
-        # Add sleep/wake with test threshold
-        metrics["sleep_accuracy_test_threshold"] = metrics_test_thresh["sleep_accuracy"]
-        metrics["wake_accuracy_test_threshold"] = metrics_test_thresh["wake_accuracy"]
+        # Threshold-dependent metrics
+        for raw_key in self.THRESHOLD_METRICS:
+            for suffix, source in by_threshold.items():
+                metrics[f"{raw_key}{suffix}"] = source[raw_key]
 
-        # Use val threshold results for other metrics (primary)
-        metrics["overall_accuracy_val_threshold"] = metrics_val_thresh[
-            "overall_accuracy"
-        ]
-        metrics["overall_accuracy_test_threshold"] = metrics_test_thresh[
-            "overall_accuracy"
-        ]
-        metrics[TRUE_SLEEP_COL] = metrics_val_thresh[TRUE_SLEEP_COL]
-        metrics[TRUE_WAKE_COL] = metrics_val_thresh[TRUE_WAKE_COL]
-        metrics[f"{PRED_SLEEP_COL}_val_threshold"] = metrics_val_thresh[PRED_SLEEP_COL]
-        metrics[f"{TST_ERROR_COL}_val_threshold"] = metrics_val_thresh[TST_ERROR_COL]
-        metrics[f"{PRED_SLEEP_COL}_test_threshold"] = metrics_test_thresh[
-            PRED_SLEEP_COL
-        ]
-        metrics[f"{TST_ERROR_COL}_test_threshold"] = metrics_test_thresh[TST_ERROR_COL]
-        metrics[f"{PRED_WAKE_COL}_val_threshold"] = metrics_val_thresh[PRED_WAKE_COL]
-        metrics[f"{PRED_WAKE_COL}_test_threshold"] = metrics_val_thresh[PRED_WAKE_COL]
-        metrics["true_waso_minutes"] = metrics_val_thresh["true_waso_minutes"]
-        metrics["pred_waso_minutes"] = metrics_val_thresh["pred_waso_minutes"]
-        metrics["true_waso_count"] = metrics_val_thresh["true_waso_count"]
-        metrics["pred_waso_count"] = metrics_val_thresh["pred_waso_count"]
+        # Stage confusion matrix (n^2 per threshold)
+        for true_name in self.class_names:
+            for pred_name in self.class_names:
+                raw_key = f"cm_{true_name.lower()}_{pred_name.lower()}"
+                for suffix, source in by_threshold.items():
+                    metrics[f"{raw_key}{suffix}"] = source[raw_key]
 
         return metrics
 
@@ -390,6 +449,8 @@ class CrossValidationScorer(CSVLogger):
         test_y: np.ndarray,
         test_set_names: List[str],
         test_ids: List[str],
+        fmin: float,
+        fmax: float,
         train_dataset_name: str = "mixed",
         unique_key_suffix: str = "",
         verbose: bool = False,
@@ -419,7 +480,8 @@ class CrossValidationScorer(CSVLogger):
             List of result dictionaries (one per test subject)
         """
         # Ensure test_x is batched
-        if test_x.ndim == val_x.ndim - 1:
+        expected_ndim = val_x.ndim if val_x is not None else test_x.ndim
+        if test_x.ndim == expected_ndim - 1:
             test_x = test_x[np.newaxis, ...]
             test_y = test_y[np.newaxis, ...]
 
@@ -436,33 +498,31 @@ class CrossValidationScorer(CSVLogger):
                 f"test batch size ({n_test_subjects})"
             )
 
-        # Get predictions for training data (for threshold finding)
-        # Always flatten training data for threshold finding
-        if verbose:
-            print("Getting predictions on training data for threshold finding...")
+        # Find validation threshold for sleep accuracy
+        val_threshold = None
+        if val_x is not None and val_y is not None:
+            if verbose:
+                print("Getting predictions on validation data for threshold finding...")
 
-        # Get predictions
-        val_pred_logits = model.infer(val_x)
-
-        val_pred_proba = to_numpy(
-            tf.nn.softmax(val_pred_logits, axis=-1)
-            if model.returns_logits()
-            else val_pred_logits
-        )
-
-        # Find threshold on training data
-        if verbose:
-            print(
-                f"Finding threshold for {self.config.target_sleep_accuracy:.1%} sleep accuracy on training data..."
+            val_pred_logits = model.infer(val_x)
+            val_pred_proba = to_numpy(
+                tf.nn.softmax(val_pred_logits, axis=-1)
+                if model.returns_logits()
+                else val_pred_logits
             )
-        val_threshold = self.find_threshold_for_sleep_accuracy(
-            y_true=val_y,
-            y_pred_proba=val_pred_proba,
-            verbose=False,
-        )
 
-        if verbose:
-            print(f"Validation threshold: {val_threshold:.4f}")
+            if verbose:
+                print(
+                    f"Finding threshold for {self.config.target_sleep_accuracy:.1%} sleep accuracy on validation data..."
+                )
+            val_threshold = self.find_threshold_for_sleep_accuracy(
+                y_true=val_y,
+                y_pred_proba=val_pred_proba,
+                verbose=False,
+            )
+
+            if verbose:
+                print(f"Validation threshold: {val_threshold:.4f}")
 
         #
 
@@ -494,6 +554,10 @@ class CrossValidationScorer(CSVLogger):
         if verbose:
             print(f"Test threshold: {test_threshold:.4f}")
 
+        # Fall back to test threshold if no validation threshold available
+        if val_threshold is None:
+            val_threshold = test_threshold
+
         # Evaluate each test subject individually
         results = []
         for i in range(n_test_subjects):
@@ -515,9 +579,14 @@ class CrossValidationScorer(CSVLogger):
                     / f"{subject_id}_pred_from_{train_dataset_name}.csv",
                     y_pred_proba_subj.reshape(-1, n_classes),
                 )
+                np.savetxt(
+                    self.output_dir
+                    / "training_artifacts"
+                    / f"{subject_id}_true_from_{train_dataset_name}.csv",
+                    y_true_subj.reshape(-1),
+                )
 
             # Evaluate with both thresholds
-            print(f"!!! EVALUATING {subject_id}")
             metrics = self.evaluate_single_subject(
                 y_true=y_true_subj,
                 y_pred_proba=y_pred_proba_subj,
@@ -559,11 +628,32 @@ class CrossValidationScorer(CSVLogger):
                 **metrics,
             }
 
+            # 1-vs-rest ROC for each stage
+            for class_idx, class_name in self.class_info.items():
+                roc_ovr = roca.ROCResult.from_predictions_ovr(
+                    y_true=y_true_subj,
+                    y_proba=y_pred_proba_subj,
+                    class_idx=class_idx,
+                    unique_id=f"{unique_key}_c{class_idx}",
+                    test_id=subject_id,
+                    test_data_set=dataset_name,
+                    train_data_set=train_dataset_name,
+                    legend_key=legend_key,
+                )
+                if class_idx not in self.stages_roc_curves:
+                    self.stages_roc_curves[class_idx] = roca.ROCResultCollection([])
+                self.stages_roc_curves[class_idx].add(roc_ovr)
+
             # Log individual result
             self.log(row_data)
             results.append(row_data)
             self.roc_curves.add(roc_result)
-            self.roc_curves.to_npz(self.output_dir / "roc_curves.npz")
+            if self.has_output_dir:
+                self.roc_curves.to_npz(self.output_dir / "roc_curves.npz")
+                roca.stages_roc_to_npz(
+                    self.stages_roc_curves,
+                    self.output_dir / "stages_roc_curves.npz",
+                )
 
             if verbose:
                 print(f"Logged results for {subject_id} from {dataset_name}")
@@ -580,20 +670,41 @@ class CrossValidationScorer(CSVLogger):
                     row_data=row_data,
                     unique_key_suffix=unique_key_suffix,
                     output_dir=Path(self.filepath).parent,
+                    psg_dt_minutes=self.config.psg_dt_minutes,
+                    fmin=fmin, fmax=fmax
                 )
+
+        # Run model analysis once per fold (after per-subject loop)
+        if self.model_analyzer is not None:
+            fold_label = test_ids[0] if test_ids else unique_key_suffix
+            try:
+                self.model_analyzer.analyze_fold(
+                    model=model,
+                    fold_index=self._fold_count,
+                    fold_label=fold_label,
+                )
+            except Exception as e:
+                print(f"Warning: model_analyzer.analyze_fold failed: {e}")
+            self._fold_count += 1
 
         # Add results to DataFrame
         for row in results:
             self.results.loc[len(self.results)] = row
         if self.plotter is not None:
-            self.plotter.create_summary_figure(
+            self.plotter.create_accuracy_plots(
                 df=self.results, roc_curves=self.roc_curves
             )
             self.plotter.make_roc_two_boxen_story(
                 df=self.results, roc_curves=self.roc_curves
             )
+            self.plotter.plot_roc_grid_heatmap(self.roc_curves,
+                                               etc_curves=None)
             if self.config.num_classes > 2:
-                self.plotter.create_stages_accuracy(df=self.results)
+                self.plotter.create_stages_mape_grid(df=self.results)
+            self.plotter.create_f1_plots(df=self.results)
+            self.plotter.plot_stages_roc_grid(
+                self.stages_roc_curves, self.class_info
+            )
         return results
 
     @property

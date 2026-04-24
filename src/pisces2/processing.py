@@ -10,6 +10,7 @@ from sklearn.pipeline import Pipeline
 
 
 from pisces2.model_io import ModelIOBundle
+from pisces2.configuration.processing_configuration import ProcessingConfig
 import pisces2.features as pf
 import pisces2.data_sets as pds
 import pisces2.utils as utils
@@ -70,6 +71,9 @@ class Resampling(ProcessingStep[np.ndarray, senpy.AccelerometerData]):
 
 # Input: senpy.AccelerometerData, Output: senpy.JerkData
 class ComputeJerk(ProcessingStep[senpy.AccelerometerData, senpy.JerkData]):
+    def __init__(self, use_diff: bool = True):
+        self.use_diff = use_diff
+
     @property
     def name(self) -> str:
         return "jerk"
@@ -80,7 +84,8 @@ class ComputeJerk(ProcessingStep[senpy.AccelerometerData, senpy.JerkData]):
             x=accel.x,
             y=accel.y,
             z=accel.z,
-            ts_unit='us'
+            ts_unit='us',
+            use_diff=self.use_diff
         )
         return jerk
 
@@ -114,6 +119,119 @@ class ComputeSpectrogram(ProcessingStep[senpy.JerkData, senpy.SpectrogramResult]
         output = self.transform(X)
         pf.plot_output(output, freq_min=0.0, freq_max=None, saveto=saveto)
         return output
+
+
+# Input: np.ndarray (raw accel), Output: senpy.JerkData (non-uniform timestamps)
+class ComputeJerkNUFFT(ProcessingStep[np.ndarray, senpy.JerkData]):
+    """Compute jerk from raw (N,4) accel array without resampling.
+
+    Input: numpy (N,4) with timestamps in microseconds (col 0), x/y/z (cols 1-3)
+    Output: JerkData — non-uniform jerk timestamps preserved
+    """
+    def __init__(self, use_diff: bool = True):
+        self.use_diff = use_diff
+
+    @property
+    def name(self) -> str:
+        return "jerk_nufft"
+
+    def transform(self, X: np.ndarray) -> senpy.JerkData:
+        timestamps = X[..., 0]
+        median_dt = np.median(np.diff(timestamps))
+        ts_unit = "ms" if median_dt > 10 else "s"
+        return senpy.compute_jerk(
+            timestamps,
+            X[..., 1],
+            X[..., 2],
+            X[..., 3],
+            ts_unit=ts_unit,
+            use_diff=self.use_diff
+        )
+
+
+# Input: senpy.JerkData (non-uniform), Output: senpy.SpectrogramResult
+class ComputeSpectrogramNUFFT(ProcessingStep[senpy.JerkData, senpy.SpectrogramResult]):
+    """Compute spectrogram using NUFFT directly on non-uniform timestamps.
+
+    This bypasses resampling entirely, avoiding spectral artifacts that
+    interpolation introduces in the 0–10 Hz band.
+    """
+    def __init__(self, secperseg: float, secoverlap: float, target_fs: float = 0.0):
+        self.secperseg = secperseg
+        self.secoverlap = secoverlap
+        self.target_fs = target_fs
+
+    @property
+    def name(self) -> str:
+        return f"nufft_spectrogram({self.secperseg}s,overlap={self.secoverlap}s)"
+
+    def transform(self, jerk: senpy.JerkData) -> senpy.SpectrogramResult:
+        return senpy.compute_spectrogram_nufft(
+            timestamps=jerk.timestamps_s,
+            signal=jerk.jerk,
+            secperseg=self.secperseg,
+            secoverlap=self.secoverlap,
+            target_fs=self.target_fs,
+        )
+
+    def plot_transform(self, X: senpy.JerkData, saveto: Path) -> senpy.SpectrogramResult:
+        output = self.transform(X)
+        pf.plot_output(output, freq_min=0.0, freq_max=None, saveto=saveto)
+        return output
+
+
+# Input: senpy.SpectrogramResult (sparse), Output: senpy.SpectrogramResult (dense uniform grid)
+class RegulariseNUFFTGrid(ProcessingStep[senpy.SpectrogramResult, senpy.SpectrogramResult]):
+    """Map sparse NUFFT spectrogram output onto a dense uniform time grid.
+
+    The NUFFT backend skips any window with fewer than 4 samples, so recordings
+    with gaps produce a sparse, shorter-than-expected time axis. This step
+    reconstructs the expected uniform grid (0, hop, 2*hop, …, t_end) and fills
+    positions that have no nearby NUFFT window with zero-power rows.
+
+    This makes the NUFFT output shape-compatible with the standard spectrogram
+    path (which always produces a full uniform grid because it resamples first).
+    Gap positions get zero power, which is consistent with the PSG masking that
+    already marks those epochs as -2.
+    """
+
+    def __init__(self, hop_seconds: float):
+        self.hop_seconds = hop_seconds
+
+    @property
+    def name(self) -> str:
+        return "regularise_nufft_grid"
+
+    def transform(self, result: senpy.SpectrogramResult) -> senpy.SpectrogramResult:
+        times = result.times   # sparse, relative to recording start
+        Sxx = result.Sxx       # (T_sparse, F)
+
+        if len(times) == 0:
+            return result
+
+        n_freqs = Sxx.shape[1]
+        t_end = times[-1]
+        hop = self.hop_seconds
+        tol = hop / 2.0
+
+        # Build the expected uniform grid
+        expected_times = np.arange(0.0, t_end + tol, hop)
+
+        # For each expected slot, find the nearest actual window
+        dense_Sxx = np.zeros((len(expected_times), n_freqs), dtype=Sxx.dtype)
+        for i, t_exp in enumerate(expected_times):
+            dists = np.abs(times - t_exp)
+            j = int(np.argmin(dists))
+            if dists[j] <= tol:
+                dense_Sxx[i] = Sxx[j]
+            # else: gap — leave as zeros
+
+        return senpy.SpectrogramResult(
+            frequencies=result.frequencies,
+            times=expected_times,
+            Sxx=dense_Sxx,
+        )
+
 
 class AddSinusoidalNoise(ProcessingStep[senpy.AccelerometerData, Dict[tuple, senpy.AccelerometerData]]):
     def __init__(
@@ -245,15 +363,16 @@ def make_jerk_spectrogram_features(
     n_fft: int,
     hop_length: int,
     features: List[str],
+    use_diff: bool,
     feature_kwargs: dict = {},
 ) -> CompositeStep:
     """Creates the chain: Jerk -> Spectrogram -> GetFeatures (No Resampling)"""
-    cjerk = ComputeJerk()
+    cjerk = ComputeJerk(use_diff=use_diff)
     cspec = ComputeSpectrogram(
         sample_rate_hz=sample_rate_hz, n_fft=n_fft, hop_length=hop_length
     )
     spec_feat = GetFeatures(features=features, feature_kwargs=feature_kwargs)
-    
+
     return CompositeStep(substeps=[cjerk, cspec, spec_feat])
 
 
@@ -263,20 +382,51 @@ def spectrogram_based_features(
     hop_length: int,
     features: List[str],
     feature_kwargs: dict = {},
+    use_diff: bool = True,
 ) -> CompositeStep:
     """Standard pipeline: Resampling -> Jerk -> Spectrogram -> Features"""
     resampler = Resampling(target_hz=target_hz)
-    
+
     # Reuse the new helper for the rest of the chain
     rest_of_pipeline = make_jerk_spectrogram_features(
         sample_rate_hz=target_hz,
         n_fft=n_fft,
         hop_length=hop_length,
         features=features,
-        feature_kwargs=feature_kwargs
+        feature_kwargs=feature_kwargs,
+        use_diff=use_diff
     )
 
     return CompositeStep(substeps=[resampler, rest_of_pipeline])
+
+
+def nufft_based_features(
+    secperseg: float,
+    secoverlap: float,
+    features: List[str],
+    target_fs: float = 0.0,
+    feature_kwargs: dict = {},
+    use_diff: bool = True
+) -> CompositeStep:
+    """NUFFT pipeline: raw (N,4) → JerkNUFFT → NUFFTSpectrogram → Features.
+
+    No resampling step — computes jerk directly on non-uniform timestamps
+    and uses NUFFT to avoid spectral artifacts from interpolation.
+
+    Args:
+        secperseg: Window duration in seconds
+        secoverlap: Overlap duration in seconds
+        features: List of feature names to compute
+        target_fs: Target sampling rate for frequency grid resampling (0 = no resampling)
+        feature_kwargs: Additional kwargs for feature computation
+    """
+    cjerk = ComputeJerkNUFFT(use_diff=use_diff)
+    cspec = ComputeSpectrogramNUFFT(secperseg=secperseg, secoverlap=secoverlap, target_fs=target_fs)
+    regularise = RegulariseNUFFTGrid(hop_seconds=secperseg - secoverlap)
+    spec_feat = GetFeatures(features=features, feature_kwargs=feature_kwargs)
+
+    steps = [cjerk, cspec, regularise, spec_feat]
+    return CompositeStep(substeps=steps)
 
 
 def noise_augmented_features(
@@ -433,18 +583,20 @@ def load_data(
     for data_set in data_sets:
         for subject_id in data_set.ids:
             if cache_dir is not None:
-                cache_name = cache_dir / get_features_cache_name(data_set, subject_id)
+                cache_name = cache_dir / get_features_cache_name(data_set.name, subject_id)
                 if cache_name.exists():
-                    print("Cached features found at:", str(cache_name.resolve()))
+                    print(f"[load_data] cache HIT: {cache_name}")
                     loaded_data.append(
                         NamedDF(
                             subject_id=subject_id,
-                            data_set_name=data_set,
+                            data_set_name=data_set.name,
                             accel_df=None,
                             psg_df=None,
                         )
                     )
                     continue
+            if cache_dir is not None:
+                print(f"[load_data] cache MISS: {cache_name}")
             accel_df, psg_df = pds.get_subject_data(data_set, subject_id)
             id_str = f"{data_set.name} subject {subject_id}"
             if accel_df is None:
@@ -465,7 +617,9 @@ def load_data(
             if "dreamt" in data_set.name:
                 psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_DREAMT)
                 accel_df.iloc[:, 1:] /= 64.0
-            if "hf" in data_set.name:
+            if ("hf" in data_set.name
+                or "SURF" in data_set.name 
+                or "Somerset" in data_set.name):
                 psg_df = pds.psg_map(psg_df, mapping_dict=pds.PSG_MAPPING_NO_N4)
             if "weaver" in data_set.name:
                 psg_df = pds.psg_map(psg_df, pds.PSG_MAPPING_WEAVER)
@@ -495,129 +649,17 @@ def align_and_mask(named_dfs: NamedDF) -> NamedDF:
     )
 
 
-def tuple_processing_with_caching(
-    data_tuples: List[NamedDF],
+def resolve_feature_cache_dir(
+    processing_config: ProcessingConfig,
     feature_cache_dir: Path | None,
-    steps_and_features: CompositeStep,
-    plots: bool = True,
-    target_x_length: int = constants.MAX_INPUT_LEN,
-    target_y_length: int | None = None,
-) -> ModelIOBundle:
-    use_caching = feature_cache_dir is not None
-    if use_caching:
-        feature_cache_dir.mkdir(parents=True, exist_ok=True)
-    model_ios = []
-    for named_df in data_tuples:
-        subject_id = named_df.subject_id
-        data_set_name = named_df.data_set_name
-        if use_caching:
-            feature_cache_name = get_features_cache_name(data_set_name, subject_id)
-            single_subject_io_path = feature_cache_dir / feature_cache_name
-            if single_subject_io_path.exists():
-                print(
-                    f"Loading cached features for {data_set_name} subject {subject_id} from {single_subject_io_path}"
-                )
-                this_io = ModelIOBundle.from_npz(single_subject_io_path)
-                model_ios.append(this_io)
-                continue
+) -> Path | None:
+    """Return the fully-resolved (type + Hz) feature cache directory.
 
-        aligned_dfs = align_and_mask(named_df)
-        accel_df_aligned, psg_df_aligned = aligned_dfs.accel_df, aligned_dfs.psg_df
-        accel_np = accel_df_aligned.to_numpy()
-        features = (
-            steps_and_features.transform(accel_np)
-            if (not plots) or (not use_caching)
-            else steps_and_features.plot_transform(
-                accel_np,
-                feature_cache_dir / f"{data_set_name}_subject_{subject_id}_spec.png",
-            )
-        )
-        labels = psg_df_aligned[pds.PSG_COL].to_numpy()
-        # cache
-        this_io = ModelIOBundle(
-            X=features[None, ...],
-            y=labels[None, ...],
-            time=None,
-            datasets=np.array([data_set_name]),
-            subject_ids=np.array([subject_id]),
-        )
-        if use_caching:
-            this_io.save_npz(single_subject_io_path)
-            print(
-                f"Saved cached features for {data_set_name} subject {subject_id} to {single_subject_io_path}"
-            )
-            if plots:
-                this_io.plot(
-                    0,
-                    saveto=feature_cache_dir
-                    / f"{data_set_name}_subject_{subject_id}_features.png",
-                )
+    ``prepare_io`` appends ``{fs}Hz/`` itself, so pass the type-level
+    directory here. Use this to tell ``load_data`` where to check for
+    already-cached subjects before loading CSVs.
+    """
+    if feature_cache_dir is None:
+        return None
+    return feature_cache_dir / processing_config.type / f"{processing_config.fs}Hz"
 
-        model_ios.append(this_io)
-    if target_x_length is None:
-        target_x_length = np.max([io.X.shape[1] for io in model_ios])
-        target_y_length = np.max([io.y.shape[1] for io in model_ios])
-    elif target_y_length is None:
-        target_y_length = target_x_length // 2
-    combined_ios = ModelIOBundle.combine_and_normalize(
-        model_ios,
-        feature_index=0,
-        normalize_below=4.0,
-        target_X_length=target_x_length,
-        target_y_length=target_y_length,
-    )
-    return combined_ios
-
-
-def prepare_io(
-    processing_type: str,
-    data_tuples: List[NamedDF],
-    feature_cache_dir: Optional[Path] = None,
-    plots: bool = True,
-    fs=32.0,
-    window_seconds=32,
-    window_step_seconds=15,
-    target_x_length: int = constants.MAX_INPUT_LEN,
-    target_y_length: int | None = None,
-    processing_kwargs: dict = {},
-) -> ModelIOBundle:
-    
-    overlap_seconds = window_seconds - window_step_seconds
-    window_length = int(fs * window_seconds)
-    window_hop = int(fs * window_step_seconds)
-
-    # Logic to choose the pipeline
-    if processing_type == "noise_added":
-        steps = noise_augmented_features(
-            target_hz=fs,
-            n_fft=window_length,
-            hop_length=window_hop,
-            noise_kwargs=processing_kwargs
-        )
-    else:
-        # Standard behavior (comma separated feature list)
-        steps = spectrogram_based_features(
-            target_hz=fs,
-            n_fft=window_length,
-            hop_length=window_hop,
-            features=processing_type.split(","),
-            feature_kwargs=processing_kwargs,
-        )
-
-    # Note: logic for tuple_processing_with_caching remains untouched as requested.
-    # Warning: If steps returns a Dict (from noise_added), the current 
-    # tuple_processing_with_caching will fail when creating ModelIOBundle
-    # because it expects a numpy array. You will likely need to handle 
-    # the Dict output (flattening it) inside tuple_processing_with_caching 
-    # or add a FlattenDictStep to the end of the pipeline.
-
-    io_bundle = tuple_processing_with_caching(
-        data_tuples=data_tuples,
-        feature_cache_dir=feature_cache_dir,
-        steps_and_features=steps,
-        plots=plots,
-        target_x_length=target_x_length,
-        target_y_length=target_y_length,
-    )
-
-    return io_bundle

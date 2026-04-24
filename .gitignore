@@ -28,3 +28,15 @@ kernel-analysis/taylor_first_term.*
 kernel-analysis/lstm_receptor_field.*
 !kernel-analysis/lstm_receptor_field_expansion.tex
 kernel-analysis/lstm_receptor_field_expansion.*
+.env
+samconfig.toml
+!config/processing/
+!config/cv/
+!config/models/
+!config/training/
+example_configs/*
+CLAUDE.md
+**/training_artifacts/*
+run_scripts/*
+final_figures/*.jpeg
+final_figures/*/*.jpeg

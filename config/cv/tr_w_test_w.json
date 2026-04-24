@@ -1,0 +1,15 @@
+{
+  "run_extn": null,
+  "training_sets": [
+    "weaver"
+  ],
+  "testing_sets": [
+    "weaver"
+  ],
+  "validation_sets": [
+    "hf_healthy"
+  ],
+  "cv_type": "LOO",
+  "leave_k_out": null,
+  "mc_iterations": 1
+}

@@ -5,32 +5,28 @@ the modular components from pisces2.models, pisces2.cv_scorer, and
 pisces2.cross_validation.
 """
 
-import json
 from pathlib import Path
 from datetime import datetime
-from typing import List, Callable, Dict, Optional
+from typing import List, Dict, Optional
 import numpy as np
 import pandas as pd
 import keras
 
 from pisces2 import constants
 from pisces2.live_plotting import LiveCVPlotter
-import pisces2.processing as proc
-from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig
-from pisces2.constants import PSG_MAPPING_WLDR, PSG_MAPPING_WNR, PSG_MAPPING_WS
+from pisces2.configuration import ModelConfig, CrossValidationConfig, TrainingConfig, ProcessingConfig
 from pisces2.cv_scorer import CrossValidationScorer, ScorerConfig, MetricSpec
+from pisces2.scoring import CSVLogger
 from pisces2.cross_validation import (
+    k_fold_with_scorer,
     leave_one_out_with_scorer,
-    # leave_k_out_with_scorer,
-    lr_adjust_and_early_stopping_callbacks,
+    leave_one_out_with_logger,
     lr_scheduler_callback,
 )
-from pisces2.models import CVModel, get_model_factory_from_config
 from pisces2.model_io import ModelIOBundle
-from pisces2.data_sets import DataSetObject, psg_map, psg_to_sleep_wake
-from pisces2.masked_metrics import MaskedMetrics
+from pisces2.data_pipeline import extract_all_bundles, normalize_and_combine
+from pisces2.data_sets import DataSetObject
 from pisces2.utils import get_git_commit_hash
-from sklearn.metrics import cohen_kappa_score
 
 
 class CVOrchestrator:
@@ -54,31 +50,28 @@ class CVOrchestrator:
         make_plots: bool = True,
         title_tag: Optional[str] = None,
         diagnosis_csv: str | Path | None = None,
-        processing_type: Optional[str] = None,
-        processing_kwargs: dict = {},
+        processing_config: Optional[ProcessingConfig] = None,
+        shard_residue: Optional[int] = None,
+        shard_mod: Optional[int] = None,
+        scorer: Optional[CSVLogger] = None,
     ):
-        """Initialize the orchestrator.
-
-        Args:
-            model_factory: Function that creates fresh model instances
-            model_config: Model architecture configuration
-            cv_config: Cross-validation configuration
-            data_sets: List of DataSetObject instances
-            ignore_ids: Optional dict mapping dataset names to subject IDs to ignore
-        """
         self.model_factory = model_config.make_model
         self.model_config = model_config
         self.cv_config = cv_config
         self.training_config = training_config
         self.data_sets = data_sets
         self.ignore_ids = ignore_ids or {}
-        self.processing_type = processing_type or constants.DEFAULT_FEATURES
-        self.processing_kwargs = processing_kwargs
+        self.shard_residue = shard_residue
+        self.shard_mod = shard_mod
 
-        # Set up MaskedMetrics global configuration
-        MaskedMetrics.num_classes = model_config.num_classes
-        if training_config.focal_alpha is not None:
-            MaskedMetrics.focal_alpha = training_config.focal_alpha
+        self.processing_config = processing_config or ProcessingConfig(
+            type=constants.DEFAULT_FEATURES
+        )
+        # Fill padding lengths from model config if not set on the processing config
+        if self.processing_config.target_X_length is None:
+            self.processing_config.target_X_length = model_config.x_length
+        if self.processing_config.target_Y_length is None:
+            self.processing_config.target_Y_length = model_config.y_length
 
         # Set up directories
         self._setup_directories()
@@ -86,20 +79,38 @@ class CVOrchestrator:
         # Optionally set up live plotting
         self.plotter = None
         if make_plots:
+            self.shard_output_dir.mkdir(parents=True, exist_ok=True)
             self.plotter = LiveCVPlotter(
-                output_dir=self.output_dir,
+                output_dir=self.shard_output_dir,
                 diagnosis_csv=diagnosis_csv,
                 title_tag=title_tag,
             )
 
-        # Initialize scorer
-        self._setup_scorer()
+        # Optionally set up model analysis (extensible; returns None for unsupported models)
+        self.model_analyzer = None
+
+        # Use caller-provided scorer, or build default CrossValidationScorer
+        if scorer is not None:
+            self.scorer = scorer
+        else:
+            self._setup_scorer()
 
     @property
     def feature_cache_dir(self) -> Path | None:
         if self.cv_config.feature_cache_dir is None:
             return None
-        return self.cv_config.feature_cache_dir / self.processing_type
+        return self.cv_config.feature_cache_dir / self.processing_config.type
+
+    @property
+    def shard_output_dir(self) -> Path:
+        """Per-shard output directory for scorer and plotter artifacts.
+
+        Returns output_dir unchanged when not sharding, or
+        output_dir/shards/<R>_of_<N>/ when both shard params are set.
+        """
+        if self.shard_mod is not None and self.shard_residue is not None:
+            return self.output_dir / "shards" / f"{self.shard_residue}_of_{self.shard_mod}"
+        return self.output_dir
 
     def _setup_directories(self):
         """Create output directories based on configuration."""
@@ -141,20 +152,17 @@ class CVOrchestrator:
             target_sleep_accuracy=self.cv_config.target_sleep_accuracy,
         )
 
-        csv_path = (
-            self.output_dir / f"cv_results_{self.model_config.num_classes}_stages.csv"
-        )
+        scorer_output_dir = self.shard_output_dir
+        scorer_output_dir.mkdir(parents=True, exist_ok=True)
 
-        # Define custom metrics
-        custom_metrics = [
-            MetricSpec("kappa", MaskedMetrics.masked_kappa),
-        ]
+        csv_path = scorer_output_dir / f"cv_results_{self.model_config.num_classes}_stages.csv"
 
         self.scorer = CrossValidationScorer(
-            output_dir=self.plotter.output_dir,
+            output_dir=scorer_output_dir,
             config=scorer_config,
-            custom_metrics=custom_metrics,
+            custom_metrics=[],
             plotter=self.plotter,
+            model_analyzer=self.model_analyzer,
         )
 
         print(f"Results will be logged to: {csv_path}")
@@ -163,19 +171,25 @@ class CVOrchestrator:
         """Execute the complete cross-validation experiment.
 
         Returns:
-            DataFrame containing CV results for all folds
+            DataFrame containing CV results for all folds.
+            When using a MetricCSVLogger, reads the CSV back into a DataFrame.
         """
+        from pisces2.scoring import MetricCSVLogger
+
         print("\n" + "=" * 80)
         print("PREPARING DATA")
         print("=" * 80)
 
-        # 1. Prepare data using model's preprocessing
+        # 1. Prepare data — fits processing_config norm_stats as a side effect
         io_bundle = self._prepare_data()
 
-        # 2. Filter subjects based on training/testing sets and ignore lists
-        X, y, subject_ids, dataset_names = self._filter_subjects(io_bundle)
+        # 2. Save configs now that processing_config has fitted norm_stats
+        self._save_configs()
 
-        print(f"\nTotal subjects after filtering: {len(subject_ids)}")
+        # 2. Filter subjects based on training/testing sets and ignore lists
+        filtered_io = self._filter_subjects(io_bundle)
+
+        print(f"\nTotal subjects after filtering: {len(io_bundle.subject_ids)}")
         print(f"Training sets: {self.cv_config.training_sets}")
         print(f"Testing sets: {self.cv_config.testing_sets}")
 
@@ -189,61 +203,45 @@ class CVOrchestrator:
             print(f"\n=== MC_LOO Iteration {progress_str} ===\n")
             if self.cv_config.cv_type == "LOO":
                 results = self._run_loo(
-                    X, y, subject_ids, dataset_names, mc_iter=mc_iter
+                    filtered_io, mc_iter=mc_iter
                 )
-            elif self.cv_config.cv_type == "LKO":
-                results = self._run_lko(
-                    X, y, subject_ids, dataset_names, mc_iter=mc_iter
+            elif self.cv_config.cv_type in ["KFOLD", "K_FOLD"]:
+                k = self.cv_config.leave_k_out
+                if k is None:
+                    raise ValueError("cv_type=KFOLD requires leave_k_out to specify the number of folds.")
+                results = self._run_k_fold(
+                    filtered_io, k=k, mc_iter=mc_iter
                 )
             else:
                 raise ValueError(f"Unknown cv_type: {self.cv_config.cv_type}")
-
-        # 5. Save configurations
-        self._save_configs()
 
         # 6. Create final visualizations if plotter is available
         if self.plotter:
             self._update_visualizations()
 
+        if isinstance(self.scorer, MetricCSVLogger):
+            if self.scorer.has_output_dir:
+                return pd.read_csv(self.scorer.filepath)
+            return pd.DataFrame()
         return results.results
 
     def _prepare_data(self) -> ModelIOBundle:
-        """Prepare features using model's preprocessing pipeline."""
-
-        io_bundle: ModelIOBundle
-
-        loaded_sets = proc.load_data(
+        """Extract features per subject (with caching), normalize, and combine."""
+        bundles = extract_all_bundles(
             self.data_sets,
-            cache_dir=self.feature_cache_dir,
+            self.processing_config,
+            cache_dir=self.cv_config.feature_cache_dir,
+        )
+        return normalize_and_combine(
+            bundles,
+            self.processing_config,
+            target_X_length=self.processing_config.target_X_length,
+            target_Y_length=self.processing_config.target_Y_length,
+            num_classes=self.model_config.num_classes,
+            fit=True,
         )
 
-        io_bundle = proc.prepare_io(
-            processing_type=self.processing_type,
-            processing_kwargs=self.processing_kwargs,
-            data_tuples=loaded_sets,
-            feature_cache_dir=self.feature_cache_dir,
-            target_x_length=self.model_config.x_length,
-            target_y_length=self.model_config.y_length,
-        )
-
-        # map y values to the appropriate ones for the CV config
-        io_bundle.y = self._prepare_y(io_bundle.y, self.model_config.num_classes)
-
-        return io_bundle
-
-    def _prepare_y(self, psg: np.ndarray, num_classes: int) -> np.ndarray:
-        # create a numpy function to map psg values
-        psg_mapping = {}
-        if num_classes == 2:
-            psg_mapping = PSG_MAPPING_WS
-        elif num_classes == 3:
-            psg_mapping = PSG_MAPPING_WNR
-        elif num_classes == 4:
-            psg_mapping = PSG_MAPPING_WLDR
-        psg_map = np.vectorize(lambda x: psg_mapping.get(x, x))
-        return psg_map(psg)
-
-    def _filter_subjects(self, io_bundle: ModelIOBundle):
+    def _filter_subjects(self, io_bundle: ModelIOBundle) -> ModelIOBundle:
         """Filter subjects based on training/testing sets and ignore lists."""
         # Start with all subjects
         n_subjects = len(io_bundle.subject_ids)
@@ -260,7 +258,6 @@ class CVOrchestrator:
             for dataset_name in relevant_sets:
                 # Create a temporary mask and combine with OR
                 temp_mask = io_bundle.datasets == dataset_name
-                print("temp mask shape: ", temp_mask.shape)
                 set_mask = set_mask | temp_mask  # Use regular OR, not in-place
         else:
             set_mask = np.ones(n_subjects, dtype=bool)
@@ -285,24 +282,62 @@ class CVOrchestrator:
         )
         print(f"mask shape: {final_mask.shape}, num kept: {np.sum(final_mask)}")
 
-        return (
-            io_bundle.X[final_mask],
-            io_bundle.y[final_mask],
-            io_bundle.subject_ids[final_mask],
-            io_bundle.datasets[final_mask],
+        return ModelIOBundle(
+            X=io_bundle.X[final_mask],
+            y=io_bundle.y[final_mask],
+            time=io_bundle.time,
+            freq=io_bundle.freq,
+            subject_ids=io_bundle.subject_ids[final_mask],
+            datasets=io_bundle.datasets[final_mask]
         )
 
-    def _run_loo(self, X, y, subject_ids, dataset_names, mc_iter: int = 0):
+    def _run_loo(self, io_bundle: ModelIOBundle, mc_iter: int = 0):
         """Run leave-one-out cross-validation."""
+        from pisces2.scoring import MetricCSVLogger
+
         fit_seed = self.training_config.run_seed
         if fit_seed is not None and mc_iter is not None:
             fit_seed += mc_iter
-        return leave_one_out_with_scorer(
+
+        common_kwargs = dict(
             model_factory=self.model_factory,
-            X_data=X,
-            y_data=y,
-            subject_ids=subject_ids,
-            dataset_names=dataset_names,
+            io_bundle=io_bundle,
+            training_sets=self.cv_config.training_sets,
+            validation_sets=self.cv_config.validation_sets,
+            testing_sets=self.cv_config.testing_sets,
+            initial_lr=self.training_config.lr,
+            weight_decay=self.training_config.weight_decay,
+            epochs=self.training_config.epochs,
+            batch_size=self.training_config.batch_size,
+            callbacks_factory=self._get_callbacks,
+            checkpoint_path_factory=self._get_checkpoint_path,
+            verbose=1,
+            fit_seed=fit_seed,
+            shard_residue=self.shard_residue,
+            shard_mod=self.shard_mod,
+            fmin=self.processing_config.fmin,
+            fmax=self.processing_config.fmax
+        )
+
+        if isinstance(self.scorer, MetricCSVLogger):
+            return leave_one_out_with_logger(
+                logger=self.scorer,
+                plotter=self.plotter,
+                psg_dt_minutes=getattr(self.model_config, "psg_dt_minutes", 0.5),
+                **common_kwargs,
+            )
+        return leave_one_out_with_scorer(
+            scorer=self.scorer, **common_kwargs
+        )
+    
+    def _run_k_fold(self, io_bundle: ModelIOBundle, k: int, mc_iter: int = 0):
+        fit_seed = self.training_config.run_seed
+        if fit_seed is not None and mc_iter is not None:
+            fit_seed += mc_iter
+        return k_fold_with_scorer(
+            k=k,
+            model_factory=self.model_factory,
+            io_bundle=io_bundle,
             scorer=self.scorer,
             training_sets=self.cv_config.training_sets,
             validation_sets=self.cv_config.validation_sets,
@@ -315,31 +350,10 @@ class CVOrchestrator:
             checkpoint_path_factory=self._get_checkpoint_path,
             verbose=1,
             fit_seed=fit_seed,
+            shard_residue=self.shard_residue,
+            shard_mod=self.shard_mod,
         )
 
-    def _run_lko(self, X, y, subject_ids, dataset_names):
-        """Run leave-k-out cross-validation."""
-        raise NotImplementedError("LKO is not implemented at this time.")
-        if self.cv_config.leave_k_out is None:
-            raise ValueError("leave_k_out must be specified for LKO cross-validation")
-
-        return leave_k_out_with_scorer(
-            model_factory=self.model_factory,
-            X_data=X,
-            y_data=y,
-            subject_ids=subject_ids,
-            dataset_names=dataset_names,
-            scorer=self.scorer,
-            k=self.cv_config.leave_k_out,
-            n_iterations=self.cv_config.mc_iterations,
-            training_sets=self.cv_config.training_sets,
-            testing_sets=self.cv_config.testing_sets,
-            epochs=self.cv_config.epochs,
-            batch_size=self.cv_config.batch_size,
-            callbacks=self._get_callbacks(),
-            verbose=1,
-            random_seed=self.cv_config.run_seed,
-        )
 
     def _get_checkpoint_path(self, split_id: str) -> Path:
         return self.training_artifacts / f"{split_id}_best_model.keras"
@@ -360,21 +374,14 @@ class CVOrchestrator:
         return lr_scheduler_callback()
 
     def _save_configs(self):
-        """Save model and CV configs to JSON for reproducibility."""
+        """Save model, CV, and processing configs to JSON for reproducibility."""
         print("\nSaving configurations...")
         self.model_config.to_json(self.output_dir / "model_config.json")
         self.cv_config.to_json(self.output_dir / "cv_config.json")
-        with open(self.output_dir / "processing_config.json", "w") as f:
-            json.dump(
-                {
-                    "type": self.processing_type,
-                    "kwargs": self.processing_kwargs,
-                },
-                f,
-                indent=2,
-            )
+        self.processing_config.to_json(self.output_dir / "processing_config.json")
         print(f"  Saved model_config.json")
         print(f"  Saved cv_config.json")
+        print(f"  Saved processing_config.json")
 
     def _update_visualizations(self):
         """Update live visualizations (if plotter is available)."""

@@ -30,8 +30,10 @@ RUN echo "* soft memlock unlimited" >> /etc/security/limits.conf && \
     echo "* soft stack 65536" >> /etc/security/limits.conf && \
     echo "* hard stack 65536" >> /etc/security/limits.conf
 
-# Install nvtop for GPU monitoring and git
-RUN apt-get update && apt-get install -y nvtop git && rm -rf /var/lib/apt/lists/*
+# Install nvtop for GPU monitoring and git, plus build dependencies
+RUN apt-get update && apt-get install -y nvtop git cmake build-essential && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir /app
 
 
 # Set working directory
@@ -47,13 +49,8 @@ COPY src/ src/
 # Copy the warning grep script
 COPY warning_grep.sh .
 
-# Configure git to use the token for GitHub authentication using secrets
-RUN --mount=type=secret,id=github_token \
-    GITHUB_TOKEN=$(cat /run/secrets/github_token) && \
-    git config --global url."https://oauth2:${GITHUB_TOKEN}@github.com/".insteadOf "ssh://git@github.com/" && \
-    pip install . && \
-    git config --global --unset url."https://oauth2:${GITHUB_TOKEN}@github.com/".insteadOf || true
-
+# Install pisces2 (will use the locally-installed senpy)
+RUN pip install .
 # Switch to non-root user
 USER $USERNAME
 

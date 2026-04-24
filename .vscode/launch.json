@@ -328,6 +328,44 @@
                 "--output-dir",
                 "${workspaceFolder}/results",
             ]
+        },
+        {
+            "name": "ETC-nufft",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "-pc",
+                "${workspaceFolder}/config/processing/big_nufft.json",
+                "-mc",
+                "${workspaceFolder}/config/models/etc_model.json",
+                "-cvc",
+                "${workspaceFolder}/config/cv/tr_hd_test_somerset.json",
+                "-tc",
+                "${workspaceFolder}/config/training/etc.json",
+                "-ext",
+                "ETC-nufft-somerset"
+            ]
+        },
+        {
+            "name": "ETC-lin-spec",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_config.py",
+            "console": "integratedTerminal",
+            "args": [
+                "-pc",
+                "${workspaceFolder}/config/processing/spectrogram.json",
+                "-mc",
+                "${workspaceFolder}/config/models/etc_model.json",
+                "-cvc",
+                "${workspaceFolder}/config/cv/tr_hd_test_somerset.json",
+                "-tc",
+                "${workspaceFolder}/config/training/etc.json",
+                "-ext",
+                "ETC-lin-spec-somerset"
+            ]
         }
     ]
 }

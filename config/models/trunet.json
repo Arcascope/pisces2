@@ -1,0 +1,19 @@
+{
+    "name": "spectral_unet_transformer",
+    "num_classes": 4,
+    "x_length": 1500,
+    "y_length": 1500,
+    "d_model": 32,
+    "n_levels": 4,
+    "layers_per_level": 2,
+    "num_heads": 4,
+    "ffn_expansion": 4,
+    "dropout": 0.15,
+    "bidirectional": true,
+    "local_window": null,
+    "l1reg": 0.0001,
+    "l2reg": 0.0001,
+    "global_residual": true,
+    "focal_alpha": [8.0, 1.0, 3.0, 1.5],
+    "returns_logits": true
+}

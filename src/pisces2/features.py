@@ -1,3 +1,9 @@
+"""Frequency-domain feature extraction from spectrograms for sleep classification.
+
+Each feature class takes a ``senpy.SpectrogramResult`` (shape ``(n_epochs, n_frequencies)``)
+and returns a 1-D or 2-D numpy array of extracted features.
+"""
+
 from pathlib import Path
 from typing import Callable
 from enum import Enum, auto
@@ -19,6 +25,11 @@ def plot_output(
     comparison_feature_label: str | None = None,
 ):
     import matplotlib.pyplot as plt
+
+    if spectrogram_result.Sxx.size == 0:
+        import warnings
+        warnings.warn("Spectrogram has no data (Sxx is empty), skipping plot.")
+        return
 
     filt_min = (
         freq_min if freq_min is not None else spectrogram_result.frequencies.min()
@@ -74,7 +85,6 @@ def plot_peaks(
     import matplotlib.pyplot as plt
     import os
 
-    print(all_peak_indices.shape)
     for i in range(sxx_plot.shape[0]):
         plt.figure(figsize=(15, 8))
         plt.plot(freqs, sxx_plot[i])
@@ -135,7 +145,13 @@ class FrequencyCallable(FrequencyFeature):
 
 
 class SpectrogramFeature(FrequencyFeature):
-    """Return the full spectrogram as is. Optionally apply frequency band filtering."""
+    """Return the spectrogram, optionally filtered to ``[fmin, fmax]`` Hz and time-downsampled.
+
+    Args:
+        fmin: Lower frequency bound (Hz). None means no lower bound.
+        fmax: Upper frequency bound (Hz). None means no upper bound.
+        time_downsample_rate: Keep every N-th time step (1 = no downsampling).
+    """
 
     def __init__(
         self,
@@ -174,6 +190,9 @@ class SpectrogramFeature(FrequencyFeature):
 class FrequencySum(FrequencyFeature):
     """Sum the spectrogram across frequencies."""
 
+    def __init__(self, time_downsample_rate: int = 1, **kwargs):
+        self.time_downsample_rate = int(time_downsample_rate)
+
     @property
     def name(self):
         return "frequency_sum"
@@ -182,15 +201,22 @@ class FrequencySum(FrequencyFeature):
         self, spectrogram_result: senpy.SpectrogramResult, **kwargs
     ) -> np.ndarray:
         # Sum across frequency axis (axis=1)
-        return np.sum(spectrogram_result.Sxx, axis=1)
+        freq_sum = np.sum(spectrogram_result.Sxx, axis=1)
+        # Pad to a multiple of time_downsample_rate, then sum in blocks
+        n = len(freq_sum)
+        remainder = n % self.time_downsample_rate
+        if remainder:
+            freq_sum = np.pad(freq_sum, (0, self.time_downsample_rate - remainder))
+        return freq_sum.reshape(-1, self.time_downsample_rate).sum(axis=1)
 
 
 class FrequencyBandAverage(FrequencyFeature):
     """Average the spectrogram across a specified frequency band."""
 
-    def __init__(self, fmin: float, fmax: float, **kwargs):
+    def __init__(self, fmin: float, fmax: float, time_downsample_rate: int = 1, **kwargs):
         self.fmin = fmin
         self.fmax = fmax
+        self.time_downsample_rate = int(time_downsample_rate)
 
     @property
     def name(self):
@@ -203,14 +229,15 @@ class FrequencyBandAverage(FrequencyFeature):
             & (spectrogram_result.frequencies <= self.fmax)
         )[0]
         # Average across the selected frequency band (axis=1)
-        return np.mean(spectrogram_result.spectrogram[:, freq_indices], axis=1)
+        return np.mean(spectrogram_result.spectrogram[:: self.time_downsample_rate, freq_indices], axis=1)
 
 
 class FrequencyIndex(FrequencyFeature):
     """Extract a specific frequency index from the spectrogram."""
 
-    def __init__(self, index: int, **kwargs):
+    def __init__(self, index: int, time_downsample_rate: int = 1, **kwargs):
         self.index = index
+        self.time_downsample_rate = int(time_downsample_rate)
 
     @property
     def name(self):
@@ -218,16 +245,17 @@ class FrequencyIndex(FrequencyFeature):
 
     def compute(self, spectrogram_result: senpy.SpectrogramResult) -> np.ndarray:
         # Extract the specified frequency index
-        return spectrogram_result.Sxx[:, self.index]
+        return spectrogram_result.Sxx[:: self.time_downsample_rate, self.index]
 
 
 class FrequencyBandPeaks(FrequencyFeature):
     """Find the peak frequency within a specified band for each epoch."""
 
-    def __init__(self, fmin: float, fmax: float, peak_scalar: float = 1.0, **kwargs):
+    def __init__(self, fmin: float, fmax: float, peak_scalar: float = 1.0, time_downsample_rate: int = 1, **kwargs):
         self.fmin = fmin
         self.fmax = fmax
         self.peak_scalar = peak_scalar
+        self.time_downsample_rate = int(time_downsample_rate)
 
     @property
     def name(self):
@@ -252,7 +280,7 @@ class FrequencyBandPeaks(FrequencyFeature):
         import os
         import time
 
-        sxx_search = spectrogram_result.Sxx[:, freq_select]
+        sxx_search = spectrogram_result.Sxx[:: self.time_downsample_rate, freq_select]
         sxx_max = np.max(sxx_search, axis=1, keepdims=True)
         # sxx_min = np.min(spectrogram_result.Sxx[:, freq_select], axis=1)
         sxx_max[sxx_max == 0.0] = 1.0
@@ -310,11 +338,13 @@ class FrequencyBandPeaks(FrequencyFeature):
 
 
 class HeartRateFeature(FrequencyBandPeaks):
-    """Extract heart rate feature from spectrogram."""
+    """Extract heart rate as the dominant peak frequency in the 0.5--2.0 Hz band (30--120 BPM)."""
 
     def __init__(self, **kwargs):
-        # Typical heart rate band: 30 BPM to 120 BPM
-        super().__init__(fmin=30 / 60, fmax=120 / 60, peak_scalar=1.0, **kwargs)
+        kwargs['fmin'] = 30 / 60
+        kwargs['fmax'] = 120 / 60
+        super().__init__(
+            peak_scalar=1.0, **kwargs)
 
     @property
     def name(self):
@@ -325,7 +355,13 @@ class HeartRateFeature(FrequencyBandPeaks):
 
 
 def get_feature_by_name(name: str, **kwargs) -> FrequencyFeature | None:
-    """Factory function to get feature extractor by name."""
+    """Return a ``FrequencyFeature`` instance for *name*, or ``None`` if unknown.
+
+    Supported names (case-sensitive): ``"spectrogram"`` / ``"SpectrogramFeature"``,
+    ``"frequency_sum"`` / ``"FrequencySum"``, ``"frequency_band_average"``,
+    ``"frequency_index"``, ``"frequency_band_peaks"``, ``"heart_rate"``.
+    Extra ``kwargs`` are forwarded to the feature constructor.
+    """
     feature_classes = {
         "SpectrogramFeature": SpectrogramFeature,
         "spectrogram": SpectrogramFeature,

@@ -1,0 +1,9 @@
+{
+    "name": "2path",
+    "num_classes": 2,
+    "n_main_layers": 0,
+    "n_dilated_layers": 0,
+    "kernel_width": 101,
+    "x_length": 1500,
+    "y_length": 1500
+}

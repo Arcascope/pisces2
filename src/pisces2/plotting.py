@@ -1,3 +1,5 @@
+"""Plotting utilities for cross-validation results, hypnograms, and model comparisons."""
+
 import os
 from pathlib import Path
 import sys
@@ -223,6 +225,7 @@ def make_plot_pretty(ax, fontsize_labels=16, fontsize_ticks=14):
     """
     # Set font to Arial or Helvetica
     # Check if Arial is available, otherwise fall back to Helvetica or sans-serif
+    set_global_plotting_style()
 
     # Turn off the top and right spines
     ax.spines["top"].set_visible(False)
@@ -286,6 +289,8 @@ def set_order_mapper(s: str):
 
 
 def boxen_color_mapper(s: str):
+    if s in DEFAULT_PALETTE:
+        return DEFAULT_PALETTE[s]
     set_order = set_order_mapper(s)
     if set_order < len(CB_COLORS):
         return CB_COLORS[set_order]
@@ -320,10 +325,12 @@ DEFAULT_PALETTE = {
     "chop": DREAMT_COLOR,
     "dreamt": DREAMT_COLOR,
     "buzz_walch_et_al": NOISE_COLOR,
+    "Somerset": NOISE_COLOR,
+    "SURF": DREAMT_COLOR
 }
 
 # add pretty versions of the names, for parsing uniformly no matter how the name has been transformed
-DEFAULT_PALETTE |= {SET_NAMES_PRETTY[k]: DEFAULT_PALETTE[k] for k in DEFAULT_PALETTE}
+DEFAULT_PALETTE |= {SET_NAMES_PRETTY.get(k, k): DEFAULT_PALETTE[k] for k in DEFAULT_PALETTE}
 
 
 def roc_color_mapper(s: str):
@@ -450,7 +457,6 @@ def plot_roc_curves(
 
             # Plot individual curve with lighter version of dataset color
             if not mean_curves_only:
-                print(f"Plotting ROC for {test_key} with AUC {auc:.3f}")
                 ax.plot(
                     fpr,
                     tpr,
