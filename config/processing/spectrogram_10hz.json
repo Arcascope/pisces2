@@ -1,0 +1,10 @@
+{
+  "type": "spectrogram",
+  "kwargs": {
+    "fmin": 0,
+    "fmax": 3.0,
+    "time_downsample_rate": 2,
+    "normalization_mode": "original_norm",
+    "fs": 10
+  }
+}

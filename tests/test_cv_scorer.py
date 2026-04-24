@@ -123,14 +123,64 @@ def test_evaluate_single_subject():
             test_threshold=0.5,
         )
 
-        # Check that all expected metrics are present
+        # Per-class metrics (from val threshold, no suffix)
         assert "wake_accuracy" in metrics
-        assert "sleep_accuracy_val_threshold" in metrics
-        assert "sleep_accuracy_test_threshold" in metrics
-        assert "wake_accuracy_val_threshold" in metrics
-        assert "wake_accuracy_test_threshold" in metrics
+
+        # Threshold-dependent metrics have proper suffixes
+        for suffix in ("_val_threshold", "_test_threshold"):
+            assert f"sleep_accuracy{suffix}" in metrics
+            assert f"wake_accuracy{suffix}" in metrics
+            assert f"overall_accuracy{suffix}" in metrics
+            assert f"pred_waso_minutes{suffix}" in metrics
+            assert f"pred_waso_count{suffix}" in metrics
+            assert f"kappa{suffix}" in metrics
+
+        # Truth metrics (no suffix)
+        assert "true_waso_minutes" in metrics
+        assert "true_waso_count" in metrics
 
         print("✓ Single subject evaluation test passed")
+
+
+def test_fieldnames_match_evaluate_output():
+    """Verify _build_fieldnames() and evaluate_single_subject() produce consistent keys.
+
+    This test prevents the class of bug where the CSV header and the row data
+    dict get out of sync.
+    """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        config = ScorerConfig(num_classes=4)
+        scorer = CrossValidationScorer(
+            output_dir=Path(str(tmpdir)),
+            config=config,
+        )
+
+        n_timesteps = 200
+        y_true = np.random.randint(0, 4, size=n_timesteps)
+        y_pred_proba = np.random.rand(n_timesteps, 4)
+        y_pred_proba = y_pred_proba / y_pred_proba.sum(axis=1, keepdims=True)
+
+        metrics = scorer.evaluate_single_subject(
+            y_true=y_true,
+            y_pred_proba=y_pred_proba,
+            val_threshold=0.5,
+            test_threshold=0.5,
+        )
+
+        # Fieldnames minus header/custom columns should exactly match metrics keys
+        header_and_custom = set(scorer.HEADER_COLUMNS) | {
+            m.name for m in scorer.custom_metrics
+        }
+        expected_metric_columns = set(scorer.fieldnames) - header_and_custom
+        actual_metric_keys = set(metrics.keys())
+
+        assert expected_metric_columns == actual_metric_keys, (
+            f"Fieldname mismatch!\n"
+            f"  In fieldnames but not in metrics: {expected_metric_columns - actual_metric_keys}\n"
+            f"  In metrics but not in fieldnames: {actual_metric_keys - expected_metric_columns}"
+        )
+
+        print("✓ Fieldnames consistency test passed")
 
 
 def test_full_evaluation_pipeline():
@@ -303,6 +353,7 @@ if __name__ == "__main__":
     test_scorer_initialization()
     test_threshold_finding()
     test_evaluate_single_subject()
+    test_fieldnames_match_evaluate_output()
     test_full_evaluation_pipeline()
     test_config_serialization()
     test_custom_metrics()

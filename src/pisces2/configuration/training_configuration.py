@@ -5,8 +5,19 @@ from typing import List, Optional
 
 @dataclass
 class TrainingConfig:
+    """Training hyperparameters shared across all model types.
 
-    # Training Parameters
+    Attributes:
+        epochs: Maximum number of training epochs.
+        batch_size: Mini-batch size.
+        lr: Initial learning rate.
+        l1reg: L1 regularisation coefficient.
+        weight_decay: L2 weight-decay coefficient.
+        run_seed: Random seed for reproducibility (None = non-deterministic).
+        force_retrain: If True, retrain even when a checkpoint already exists.
+        focal_alpha: Per-class weights for focal loss (None = uniform).
+    """
+
     epochs: int = 50
     batch_size: int = 8
     lr: float = 4.45e-3

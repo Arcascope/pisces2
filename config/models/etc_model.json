@@ -1,0 +1,10 @@
+{
+    "name": "etc",
+    "kernel_width": 71,
+    "half_sigma_per_kernel": 6,
+    "norm_constant": 0.6,
+    "mean_cutoff_scalar": 0.0,
+    "num_classes": 2,
+    "x_length": 1500,
+    "y_length": 1500
+}

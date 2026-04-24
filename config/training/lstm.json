@@ -1,0 +1,7 @@
+{
+  "run_seed": 123,
+  "epochs": 200,
+  "batch_size": 16,
+  "lr": 0.00445,
+  "weight_decay": 0.003
+}

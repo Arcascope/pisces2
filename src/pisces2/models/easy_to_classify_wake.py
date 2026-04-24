@@ -1,5 +1,6 @@
 from dataclasses import asdict, dataclass
 import json
+import os
 from pathlib import Path
 from typing import ClassVar, List, Tuple
 import keras
@@ -10,74 +11,6 @@ from pisces2 import constants
 from pisces2.masked_metrics import MaskedClassAccuracy, MaskedFocalLoss
 from pisces2.configuration.model_configuration import ModelConfig
 from pisces2.models.cv_keras_wrapper import CVKerasWrapper
-
-
-@keras.saving.register_keras_serializable()
-class TrainableGaussianSmoother(keras.layers.Layer):
-    """A Gaussian smoother with trainable sigma and amplitude.
-
-    The kernel is always a pure Gaussian: A * exp(-0.5 * t^2 / sigma^2)
-    where t = np.linspace(-3 * sigma_0, 3 * sigma_0, kernel_width) is fixed
-    based on the initial sigma_0 = kernel_width / 6.
-    """
-
-    def __init__(self, kernel_width: int, trainable: bool = False, **kwargs):
-        super().__init__(**kwargs)
-        self.kernel_width = kernel_width
-        self._trainable_params = trainable
-
-        # Initial sigma (same as before)
-        self.sigma_0 = kernel_width / 6.0
-
-        # Fixed time grid based on initial sigma
-        self.t = np.linspace(-3 * self.sigma_0, 3 * self.sigma_0, kernel_width).astype(
-            np.float32
-        )
-
-    def build(self, input_shape):
-        # Initialize log_sigma and log_A
-        # Initial A is chosen so the kernel sums to 1 (like before)
-        initial_kernel = np.exp(-0.5 * (self.t / self.sigma_0) ** 2)
-        initial_A = 1.0 / np.sum(initial_kernel)
-
-        self.log_sigma = self.add_weight(
-            name="log_sigma",
-            shape=(),
-            initializer=keras.initializers.Constant(np.log(self.sigma_0)),
-            trainable=self._trainable_params,
-        )
-        self.log_A = self.add_weight(
-            name="log_A",
-            shape=(),
-            initializer=keras.initializers.Constant(np.log(initial_A)),
-            trainable=self._trainable_params,
-        )
-        super().build(input_shape)
-
-    def call(self, inputs):
-        # Compute current sigma and A
-        sigma = keras.ops.exp(self.log_sigma)
-        A = keras.ops.exp(self.log_A)
-
-        # Compute Gaussian kernel: A * exp(-0.5 * t^2 / sigma^2)
-        t_tensor = keras.ops.convert_to_tensor(self.t, dtype=inputs.dtype)
-        kernel = A * keras.ops.exp(-0.5 * (t_tensor / sigma) ** 2)
-
-        # Reshape for conv1d: (kernel_size, in_channels, out_channels)
-        kernel = keras.ops.reshape(kernel, (self.kernel_width, 1, 1))
-
-        # Apply convolution (inputs shape: batch, time, 1)
-        return keras.ops.conv(inputs, kernel, padding="same")
-
-    def get_config(self):
-        config = super().get_config()
-        config.update(
-            {
-                "kernel_width": self.kernel_width,
-                "trainable": self._trainable_params,
-            }
-        )
-        return config
 
 
 @dataclass
@@ -96,11 +29,14 @@ class EasyToClassifyWakeConfig(ModelConfig):
 
     num_classes: int = 2
     kernel_width: int = 31
-    mean_cutoff_scalar: float = 1.0
-    x_length: int = constants.MAX_INPUT_LEN
+    mean_cutoff_scalar: float = 0.0
+    x_length: int = constants.MAX_INPUT_LEN // 2
     y_length: int = constants.MAX_INPUT_LEN // 2
     returns_logits: bool = True
     trainable: bool = False
+
+    half_sigma_per_kernel: float = 3.0
+    norm_constant: float = 0.6
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -142,44 +78,115 @@ class EasyToClassifyWakeConfig(ModelConfig):
 
 @keras.saving.register_keras_serializable(package="pisces2")
 class GaussianSmoothingLayer(keras.layers.Layer):
-    """A fixed Gaussian smoothing layer for 1D signals.
+    """A Gaussian smoothing layer for 1D signals.
 
     This layer applies a Gaussian kernel convolution to smooth the input signal.
-    The kernel is fixed (non-trainable) and computed from the kernel_width parameter.
+    The kernel can be fixed (non-trainable) or learnable depending on the trainable parameter.
+
+    When trainable=True, half_sigma_per_kernel and a normalization constant become
+    trainable parameters, and the Gaussian kernel is recomputed on each forward pass.
     """
 
-    def __init__(self, kernel_width: int = 31, **kwargs):
+    def __init__(self, kernel_width: int = 31, half_sigma_per_kernel: float = 3.0, norm_constant: float = 0.6, trainable: bool = False, **kwargs):
         super().__init__(**kwargs)
         self.kernel_width = kernel_width
+        self.init_half_sigma_per_kernel = half_sigma_per_kernel
+        self.is_trainable = trainable
+        self.half_sigma_param = half_sigma_per_kernel
+        self.norm_constant = norm_constant
         self._kernel = None
 
-    def build(self, input_shape):
-        # Generate Gaussian kernel
-        sigma = self.kernel_width / 6  # Approx 99.7% data within ±3σ
-        x = np.linspace(-3 * sigma, 3 * sigma, self.kernel_width)
-        gaussian_kernel = np.exp(-0.5 * (x / sigma) ** 2)
-        gaussian_kernel /= np.sum(gaussian_kernel)  # Normalize
+    @property
+    def sigma_per_kernel(self) -> float:
+        return 2.0 * self.init_half_sigma_per_kernel
 
-        # Reshape to fit Conv1D weight shape (kernel_size, input_channels, output_channels)
-        gaussian_kernel = gaussian_kernel.reshape((self.kernel_width, 1, 1))
+    @staticmethod
+    def _compute_gaussian_kernel(kernel_width, half_sigma_per_kernel, norm_constant):
+        """Compute Gaussian kernel.
 
-        self._kernel = self.add_weight(
-            name="gaussian_kernel",
-            shape=(self.kernel_width, 1, 1),
-            initializer=keras.initializers.Constant(gaussian_kernel),
-            trainable=False,
+        Uses the established formula for sigma and x computation.
+        """
+        sigma = GaussianSmoothingLayer._get_sigma(kernel_width, half_sigma_per_kernel)
+        x = GaussianSmoothingLayer._get_x(kernel_width, half_sigma_per_kernel)
+        gaussian_kernel = tf.exp(-0.5 * (x / sigma) ** 2)
+        # gaussian_kernel = gaussian_kernel / tf.reduce_sum(gaussian_kernel)  # Normalize
+        gaussian_kernel = gaussian_kernel * norm_constant  # Apply normalization constant
+        return gaussian_kernel
+
+    def _current_gaussian_kernel(self):
+        """Returns the Gaussian kernel given current values of `self` parameters.
+
+        Uses the established formula for sigma and x computation.
+        """
+        return self._compute_gaussian_kernel(
+            kernel_width=self.kernel_width,
+            half_sigma_per_kernel=tf.constant(self.half_sigma_param, dtype=tf.float32),
+            norm_constant=tf.constant(self.norm_constant, dtype=tf.float32)
         )
+    
+    @staticmethod
+    def _get_sigma(kernel_width, half_sigma_per_kernel) -> float:
+        return kernel_width / (2.0 * half_sigma_per_kernel)
+    
+    @staticmethod
+    def _get_x(kernel_width, half_sigma_per_kernel):
+        sigma = GaussianSmoothingLayer._get_sigma(kernel_width, half_sigma_per_kernel)
+        return tf.linspace(-half_sigma_per_kernel * sigma, half_sigma_per_kernel * sigma, kernel_width)
+
+    def build(self, input_shape):
+        if self.is_trainable:
+            # Create trainable parameters
+            self.half_sigma_param = self.add_weight(
+                name="half_sigma_per_kernel",
+                shape=(),
+                initializer=keras.initializers.Constant(self.init_half_sigma_per_kernel),
+                trainable=True,
+            )
+            self.norm_constant = self.add_weight(
+                name="norm_constant",
+                shape=(),
+                initializer=keras.initializers.Constant(1.0),
+                trainable=True,
+            )
+        else:
+            # Fixed kernel - compute once
+            gaussian_kernel = self._current_gaussian_kernel()
+            gaussian_kernel_np = gaussian_kernel.numpy()
+
+            # Reshape to fit Conv1D weight shape (kernel_size, input_channels, output_channels)
+            gaussian_kernel_np = gaussian_kernel_np.reshape((self.kernel_width, 1, 1))
+
+            self._kernel = self.add_weight(
+                name="gaussian_kernel",
+                shape=(self.kernel_width, 1, 1),
+                initializer=keras.initializers.Constant(gaussian_kernel_np),
+                trainable=False,
+            )
         super().build(input_shape)
 
     def call(self, inputs):
         # Apply 1D convolution with the Gaussian kernel
         # inputs shape: (batch, time, 1)
 
-        return tf.nn.conv1d(inputs, self._kernel, stride=1, padding="SAME")
+        if self.is_trainable:
+            # Recompute kernel using current trainable parameters
+            gaussian_kernel = self._compute_gaussian_kernel(self.kernel_width, self.half_sigma_param, self.norm_constant)
+
+            # Reshape to fit Conv1D weight shape
+            gaussian_kernel = tf.reshape(gaussian_kernel, (self.kernel_width, 1, 1))
+
+            return tf.nn.conv1d(inputs, gaussian_kernel, stride=1, padding="SAME")
+        else:
+            # Use fixed kernel
+            return tf.nn.conv1d(inputs, self._kernel, stride=1, padding="SAME")
 
     def get_config(self):
         config = super().get_config()
-        config.update({"kernel_width": self.kernel_width})
+        config.update({
+            "kernel_width": self.kernel_width,
+            "half_sigma_per_kernel": self.init_half_sigma_per_kernel,
+            "trainable": self.is_trainable,
+        })
         return config
 
 
@@ -338,16 +345,18 @@ class EasyToClassifyWakeClassifier(CVKerasWrapper):
             )
 
         self.kernel_width = config.kernel_width
-        self.smoother = TrainableGaussianSmoother(
-            kernel_width=config.kernel_width,
-            trainable=config.trainable,
-            name="gaussian_smoother",
-        )
         self.mean_cutoff_scalar = config.mean_cutoff_scalar
         self.num_classes = config.num_classes
         self._trainable = config.trainable
 
         # Internal Keras model (will be built lazily on first use)
+        self.smoother = GaussianSmoothingLayer(
+            kernel_width=self.kernel_width,
+            half_sigma_per_kernel=self.config.half_sigma_per_kernel,
+            norm_constant=self.config.norm_constant,
+            trainable=self._trainable,
+            name="gaussian_smooth"
+        )
         self.model: keras.Model | None = None
 
     def _build_model(self, input_shape: Tuple[int, ...]) -> keras.Model:
@@ -368,9 +377,7 @@ class EasyToClassifyWakeClassifier(CVKerasWrapper):
         x = FrequencySumLayer(name="freq_sum")(x)
 
         # Apply Gaussian smoothing
-        x = GaussianSmoothingLayer(
-            kernel_width=self.kernel_width, name="gaussian_smooth"
-        )(x)
+        x = self.smoother(x)
 
         # Centering and ReLU
         x = CenteringLayer(
@@ -391,15 +398,20 @@ class EasyToClassifyWakeClassifier(CVKerasWrapper):
                 x
             )
 
-        # Convert to class logits
-        outputs = ProbabilityOutputLayer(num_classes=self.num_classes, name="output")(x)
+        outputs = ProbabilityOutputLayer(num_classes=self.num_classes)(x)
+        # # Take this convolution to be class logits.
+        # # If we want proba, take softmax
+        # x = keras.ops.squeeze(x, axis=-1)
+        # outputs = keras.ops.stack([x, keras.ops.zeros_like(x)], axis=-1)
+        # if not self.returns_logits:
+        #     outputs = keras.ops.softmax(outputs)
 
         return keras.Model(
             inputs=inputs, outputs=outputs, name="EasyToClassifyWakeClassifier"
         )
 
     def returns_logits(self) -> bool:
-        return True
+        return self.config.returns_logits
 
     def train_with_callbacks(
         self,
@@ -424,10 +436,11 @@ class EasyToClassifyWakeClassifier(CVKerasWrapper):
 
         # Build the model with the input shape before compiling/fitting
         # This is required so that load_weights() works after training
-        if not self.built:
-            self.build(train_x.shape)
+        if self.model is None:
+            input_shape = train_x.shape[1:]
+            self.model = self._build_model(input_shape)
 
-        self.compile(
+        self.model.compile(
             optimizer=keras.optimizers.AdamW(
                 learning_rate=initial_lr,
                 weight_decay=weight_decay,
@@ -446,13 +459,14 @@ class EasyToClassifyWakeClassifier(CVKerasWrapper):
             validation_data = (val_x, val_y)
 
         if checkpoint_path is not None:
+            os.makedirs(checkpoint_path.parent, exist_ok=True)
             callbacks.append(
                 keras.callbacks.ModelCheckpoint(
                     filepath=checkpoint_path, save_best_only=True, monitor="val_loss"
                 )
             )
 
-        history = self.fit(
+        history = self.model.fit(
             train_x,
             train_y,
             validation_data=validation_data,
@@ -463,7 +477,8 @@ class EasyToClassifyWakeClassifier(CVKerasWrapper):
         )
 
         if checkpoint_path is not None:
-            self.load_weights(checkpoint_path)
+            self.model.load_weights(checkpoint_path)
+            print(f">>>> Norm: {self.smoother.norm_constant}\n>>>> Sigma: {self.smoother.half_sigma_param}")
 
         return history
 

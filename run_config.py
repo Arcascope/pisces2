@@ -30,10 +30,15 @@ import tensorflow as tf
 from pisces2.configuration import (
     CrossValidationConfig,
     TrainingConfig,
+    ProcessingConfig,
     get_config_by_name,
 )
+from pisces2.configuration.config_loader import ConfigLoader
 from pisces2.cv_orchestrator import CVOrchestrator
+from pisces2.model_io import ModelIOBundle
 from pisces2.data_sets import DataSetObject
+from pisces2.models.random_forests import RandomForestConfig
+import pisces2.processing as proc
 
 
 # =============================================================================
@@ -41,11 +46,13 @@ from pisces2.data_sets import DataSetObject
 # =============================================================================
 
 PISCES_DIR = Path(__file__).parent
-RESULTS_BASE_DIR = PISCES_DIR / "results"
+RESULTS_BASE_DIR = Path(os.environ.get("PISCES_RESULTS_DIR", PISCES_DIR / "results"))
+DATA_BASE_DIR = Path(os.environ.get("PISCES_DATA_DIR", PISCES_DIR / "data"))
+FEATURE_CACHE_DIR = Path(os.environ.get("PISCES_FEATURE_CACHE_DIR", PISCES_DIR / "feature_cache"))
 
 
 def expected_data_dir(data_set_name: str) -> Path:
-    return PISCES_DIR / "data" / data_set_name
+    return DATA_BASE_DIR / data_set_name
 
 DREAMT_NO_OSA = ["S015",
 "S016",
@@ -77,6 +84,8 @@ dataset_ignore_ids = {
         "AWS002",
         "AWS003",
         "AWS005",
+        "AWS008",
+        "AWS011",
         "AWS014",
         "AWS022",
         "AWS026",
@@ -105,6 +114,7 @@ def load_datasets(dataset_names: List[str]) -> List[DataSetObject]:
     for name, path in data_set_paths:
         print(f"Loading dataset {name} from {path}")
         all_sets = DataSetObject.find_data_sets(path)
+        print(all_sets)
         dataset = all_sets.get(name)
         if dataset:
             dataset.parse_data()
@@ -114,6 +124,37 @@ def load_datasets(dataset_names: List[str]) -> List[DataSetObject]:
             raise ValueError(f"  WARNING: Dataset {name} not found at {path}")
 
     return datasets
+
+
+def _build_scorer_from_config(
+    metrics_config: dict,
+    output_dir: Path,
+    num_classes: int,
+) -> "MetricCSVLogger":
+    """Build a MetricCSVLogger from a metrics_config dict.
+
+    If metrics_config does not specify num_classes, it is filled from
+    the model config.
+    """
+    from pisces2.scoring import MetricCSVLogger, build_metrics_from_config
+
+    cfg = metrics_config.copy()
+    cfg.setdefault("num_classes", num_classes)
+    metrics = build_metrics_from_config(cfg)
+
+    identity_columns = cfg.get(
+        "identity_columns",
+        ["subject_id", "dataset", "train_dataset", "fold"],
+    )
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    csv_path = output_dir / f"cv_results_{num_classes}_stages.csv"
+
+    return MetricCSVLogger(
+        filepath=str(csv_path),
+        identity_columns=identity_columns,
+        metrics=metrics,
+    )
 
 
 def run_from_json(json_dict: dict):
@@ -131,6 +172,7 @@ def run_from_json(json_dict: dict):
             - run_seed: Random seed (optional)
             - run_time: Timestamp for run ID (optional)
             - enable_plotting: Whether to enable live plotting (optional, default True)
+            - metrics_config: Optional dict controlling MetricCSVLogger metrics
     """
     # Parse JSON configuration
     run_time = json_dict.get("run_time")
@@ -151,16 +193,19 @@ def run_from_json(json_dict: dict):
     cv_config = CrossValidationConfig(**cv_cfg_json)
     training_config = TrainingConfig(**training_cfg_json)
 
-    processing_type = None
-    processing_kwargs = {}
+    processing_config = None
     if "processing_config" in json_dict:
-        processing_type = json_dict["processing_config"]["type"]
-        processing_kwargs = json_dict["processing_config"].get("kwargs", {})
+        processing_config = ProcessingConfig.from_dict(json_dict["processing_config"])
+
+    shard_residue = json_dict.get("shard_residue")
+    shard_mod = json_dict.get("shard_mod")
+    if shard_mod is not None and shard_residue is not None:
+        print(f"Shard mode: processing residue {shard_residue} of {shard_mod}")
 
     if cv_config.run_extn is None:
         cv_config.run_extn = f"CV_{num_classes}_classes_{run_time_str}"
     cv_config.results_base_dir = RESULTS_BASE_DIR
-    cv_config.feature_cache_dir = PISCES_DIR / "feature_cache"
+    cv_config.feature_cache_dir = FEATURE_CACHE_DIR
 
     training_sets = cv_config.training_sets
     testing_sets = cv_config.testing_sets
@@ -177,7 +222,7 @@ def run_from_json(json_dict: dict):
 
     # Load datasets
     print("Loading datasets...")
-    all_dataset_names = list(set(training_sets + validation_sets + testing_sets))
+    all_dataset_names = sorted(set(training_sets + validation_sets + testing_sets))
     datasets = load_datasets(all_dataset_names)
 
     if not datasets:
@@ -185,6 +230,16 @@ def run_from_json(json_dict: dict):
 
     print(f"\nSuccessfully loaded {len(datasets)} datasets")
     print()
+
+    # Build scorer: use MetricCSVLogger when metrics_config is provided
+    scorer = None
+    metrics_config = json_dict.get("metrics_config")
+    if metrics_config is not None:
+        output_dir = RESULTS_BASE_DIR / cv_config.run_extn
+        scorer = _build_scorer_from_config(metrics_config, output_dir, num_classes)
+        # Disable plotting when using MetricCSVLogger (no plotter integration yet)
+        enable_plotting = True
+        print(f"Using MetricCSVLogger with {len(scorer.metrics)} metrics")
 
     # Create orchestrator
     print("Initializing cross-validation orchestrator...")
@@ -197,8 +252,10 @@ def run_from_json(json_dict: dict):
         make_plots=enable_plotting,
         title_tag=json_dict.get("title_tag"),
         diagnosis_csv=json_dict.get("diagnosis_csv"),
-        processing_type=processing_type,
-        processing_kwargs=processing_kwargs,
+        processing_config=processing_config,
+        shard_residue=shard_residue,
+        shard_mod=shard_mod,
+        scorer=scorer,
     )
 
     print(f"Output directory: {orchestrator.output_dir}")
@@ -242,6 +299,55 @@ def run_from_json(json_dict: dict):
     return results_df
 
 
+def spawn_shard_workers(shard_mod: int) -> list[int]:
+    """Spawn shard_mod worker subprocesses, each handling one residue class.
+
+    Reconstructs sys.argv without any existing shard args, then launches
+    N copies with --shard-residue=R --shard-mod=N added explicitly.
+
+    Returns list of return codes (one per worker).
+    """
+    import subprocess
+    import sys
+
+    # Strip any pre-existing shard args from argv so we can append fresh ones
+    base_argv = []
+    skip_next = False
+    for arg in sys.argv[1:]:
+        if skip_next:
+            skip_next = False
+            continue
+        if arg in ("--shard-mod", "--shard-residue", "-mod", "-res"):
+            skip_next = True
+            continue
+        if any(
+            arg.startswith(p)
+            for p in ("--shard-mod=", "--shard-residue=", "-mod=", "-res=")
+        ):
+            continue
+        base_argv.append(arg)
+
+    processes = []
+    for r in range(shard_mod):
+        cmd = (
+            [sys.executable, sys.argv[0]]
+            + base_argv
+            + [f"--shard-residue={r}", f"--shard-mod={shard_mod}"]
+        )
+        print(f"Spawning shard worker {r}/{shard_mod}: {' '.join(cmd)}")
+        processes.append(subprocess.Popen(cmd))
+
+    print(f"Waiting for {shard_mod} shard worker(s) to complete...")
+    for p in processes:
+        p.wait()
+
+    return_codes = [p.returncode for p in processes]
+    for r, rc in enumerate(return_codes):
+        status = "OK" if rc == 0 else f"FAILED (code {rc})"
+        print(f"  Shard {r}/{shard_mod}: {status}")
+    return return_codes
+
+
 def timed_run_wrapper(run_fn: Callable, *args, **kwargs):
     """Wrapper to time experiment execution."""
     start_time = time.time()
@@ -255,21 +361,6 @@ def timed_run_wrapper(run_fn: Callable, *args, **kwargs):
     print(f"Total execution time: {hours:02d}:{minutes:02d}:{seconds:02d}")
     return result
 
-
-# =============================================================================
-# Example JSON Configurations
-# =============================================================================
-
-
-def create_example_configs():
-    """Create example JSON configuration files."""
-
-    examples_dir = PISCES_DIR / "example_configs"
-    examples_dir.mkdir(exist_ok=True)
-
-    # Logistic Regression
-
-
 # =============================================================================
 # Main Entry Point
 # =============================================================================
@@ -282,58 +373,172 @@ if __name__ == "__main__":
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Run an experiment from a JSON config
-  python run_config.py --json example_configs/LogReg_healthy.json
-  
-  # Run with custom output directory
-  python run_config.py --json config.json --output-dir ./my_results
+  # Run from JSON configs
+  TODO
+  python run_config.py --pc configs/spectrogram.json ...
         """,
     )
+
+    # Template operations
+    # Config file inputs
     parser.add_argument(
-        "--json", "-j", type=str, help="Path to JSON configuration file"
+        "--json", "-j",
+        type=str,
+        help="Path to JSON configuration file"
+    )
+    # Output options
+    parser.add_argument(
+        "--output", "-o",
+        type=str,
+        help="Output path for --generate (default: <template>.json)"
     )
     parser.add_argument(
-        "--output-dir", "-o", type=str, help="Override results base directory"
+        "--output-dir",
+        type=str,
+        help="Override results base directory"
+    )
+
+    # Separate config file inputs
+    parser.add_argument(
+        "--processing-config", "-pc",
+        type=str,
+        metavar="JSON_FILE",
+        help="Path to processing config JSON file (combine with -mc, -cvc, -tc)"
+    )
+    parser.add_argument(
+        "--model-config", "-mc",
+        type=str,
+        metavar="JSON_FILE",
+        help="Path to model config JSON file"
+    )
+    parser.add_argument(
+        "--cv-config", "-cvc",
+        type=str,
+        metavar="JSON_FILE",
+        help="Path to CV config JSON file"
+    )
+    parser.add_argument(
+        "--training-config", "-tc",
+        type=str,
+        metavar="JSON_FILE",
+        help="Path to training config JSON file"
+    )
+    parser.add_argument(
+        "--metrics-config", "-mtc",
+        type=str,
+        metavar="JSON_FILE",
+        help="Path to metrics config JSON file (enables MetricCSVLogger instead of CrossValidationScorer)"
+    )
+
+    # Shard / fan-out options
+    parser.add_argument(
+        "--shard-mod", "-mod",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Total number of shards. With -res: process only iterations where i %% N == R. Without -res: spawn N worker subprocesses.",
+    )
+    parser.add_argument(
+        "--shard-residue", "-res",
+        type=int,
+        default=None,
+        metavar="R",
+        help="Shard index for this worker (0 to N-1). Must be used with --shard-mod.",
+    )
+
+    # Additional options
+    parser.add_argument(
+        "--enable-plotting", "-ep",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Enable/disable live plotting (default: True)"
+    )
+    parser.add_argument(
+        "--run-extn", "-extn",
+        type=str,
+        help="Override cv_config run_extn (output directory name)"
     )
     parser.add_argument(
         "--diagnosis-csv",
         type=str,
-        help="Path to clinical diagnosis CSV file (optional). This will be added to the JSON config and forwarded to the live plotter.",
+        help="Path to clinical diagnosis CSV file (optional)"
     )
     parser.add_argument(
         "--title-tag",
         type=str,
-        help="Custom title tag for live plotting (optional)",
+        help="Custom title tag for live plotting (optional)"
     )
 
     args = parser.parse_args()
-
-    if not args.json:
-        parser.print_help()
-        print("\nError: --json argument is required")
-        exit(1)
 
     # Override results directory if specified
     if args.output_dir:
         RESULTS_BASE_DIR = Path(args.output_dir)
 
-    # Load and validate JSON
-    json_path = Path(args.json)
-    if not json_path.exists():
-        raise FileNotFoundError(f"Configuration file not found: {json_path}")
+    # Load configuration from JSON or YAML
+    json_dict = None
 
-    print(f"Loading configuration from: {json_path}")
-    with open(json_path, "r") as f:
-        json_dict = json.load(f)
+    if args.json:
+        json_path = Path(args.json)
+        if not json_path.exists():
+            raise FileNotFoundError(f"Configuration file not found: {json_path}")
 
-    # If user provided diagnosis CSV on CLI, inject/override into JSON config
+        print(f"Loading configuration from: {json_path}")
+        json_dict = ConfigLoader.load_config(json_path)
+
+    elif any([args.processing_config, args.model_config, args.cv_config, args.training_config]):
+        json_dict = {}
+        for key, path_str in [
+            ("processing_config", args.processing_config),
+            ("model_config", args.model_config),
+            ("cv_config", args.cv_config),
+            ("training_config", args.training_config),
+        ]:
+            if path_str:
+                p = Path(path_str)
+                if not p.exists():
+                    raise FileNotFoundError(f"Config file not found: {p}")
+                print(f"Loading {key} from: {p}")
+                json_dict[key] = ConfigLoader.load_config(p)
+        json_dict["enable_plotting"] = True if args.enable_plotting is None else args.enable_plotting
+
+    else:
+        parser.print_help()
+        print("\n❌ Error: Must specify one of: --json, --yaml, --template, --generate, --list-templates, or separate configs (-mc, -cvc, -tc [-pc] [-ep])")
+        exit(1)
+
+    # Inject CLI overrides into config
+    if args.run_extn:
+        json_dict.setdefault("cv_config", {})["run_extn"] = args.run_extn
+
+    if args.enable_plotting is not None:
+        json_dict["enable_plotting"] = args.enable_plotting
+
     if args.diagnosis_csv:
         json_dict["diagnosis_csv"] = Path(args.diagnosis_csv)
+
+    if hasattr(args, "metrics_config") and args.metrics_config:
+        p = Path(args.metrics_config)
+        if not p.exists():
+            raise FileNotFoundError(f"Metrics config file not found: {p}")
+        print(f"Loading metrics_config from: {p}")
+        json_dict["metrics_config"] = json.loads(p.read_text())
 
     if args.title_tag:
         json_dict["title_tag"] = args.title_tag
 
-    # Run experiment
+    # Fan-out: --shard-mod N alone spawns N worker subprocesses
+    if args.shard_mod is not None and args.shard_residue is None:
+        return_codes = spawn_shard_workers(args.shard_mod)
+        exit(0 if all(rc == 0 for rc in return_codes) else 1)
+
+    # Worker mode: inject shard params so run_from_json routes them through
+    if args.shard_mod is not None:
+        json_dict["shard_mod"] = args.shard_mod
+    if args.shard_residue is not None:
+        json_dict["shard_residue"] = args.shard_residue
+
+    # Run standard experiment
     results = timed_run_wrapper(run_from_json, json_dict)
 
     print("\n✓ Done!")

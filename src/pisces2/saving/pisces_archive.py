@@ -70,12 +70,20 @@ class PiscesArchive:
             create_archive(tmpdir, filepath)
 
     @classmethod
-    def load(cls, filepath: Path, model_class: Type[T]) -> T:
+    def load(
+        cls,
+        filepath: Path,
+        model_class: Type[T],
+        input_shape: tuple[int, ...] | None = None,
+    ) -> T:
         """Load a model from a .pisces archive.
 
         Args:
             filepath: Path to the .pisces archive
             model_class: The CVModel subclass to instantiate
+            input_shape: Optional override for the saved input shape.
+                         Useful when running inference on sequences longer
+                         than the model was trained on.
 
         Returns:
             A new instance of model_class with restored weights
@@ -97,6 +105,6 @@ class PiscesArchive:
 
             # Load weights
             weights_dir = tmpdir / "weights"
-            model.load_weights_from_directory(weights_dir)
+            model.load_weights_from_directory(weights_dir, input_shape=input_shape)
 
             return model

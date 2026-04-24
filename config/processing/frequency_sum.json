@@ -1,0 +1,7 @@
+{
+  "type": "frequency_sum",
+  "kwargs": {
+    "time_downsample_rate": 2,
+    "normalization_mode": "original_norm"
+  }
+}

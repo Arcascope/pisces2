@@ -1,0 +1,15 @@
+{
+  "run_extn": null,
+  "training_sets": [
+    "walch_et_al"
+  ],
+  "testing_sets": [
+    "walch_et_al"
+  ],
+  "validation_sets": [
+    "hf_healthy"
+  ],
+  "cv_type": "KFOLD",
+  "leave_k_out": 4,
+  "mc_iterations": 1
+}

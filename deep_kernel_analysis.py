@@ -18,6 +18,7 @@ from pisces2.kernel_analysis import (
     LogRegAnalyzer,
     ETCAnalyzer,
     LSTMAnalyzer,
+    SklearnLogRegAnalyzer,
     DEFAULT_WINDOW_HALF_SIZES,
     generate_fixed_gaussian_kernel,
     plot_kernel_analysis,
@@ -29,6 +30,7 @@ from pisces2.kernel_analysis import (
     plot_receptive_field_heatmap,
     plot_kernel_convergence,
     plot_lstm_kernel_analysis,
+    plot_sklearn_logreg_kernels,
 )
 from pisces2.model_io import ModelIOBundle
 from pisces2.models import load_model
@@ -462,6 +464,31 @@ def analyze_lstm_kernels(
     print(f"\nLSTM kernel analysis complete. Plots saved to: {analysis_plot_dir}")
 
 
+def analyze_sklearn_logreg_kernels(
+    model_dir: str,
+    plot_dir: str = "analysis_plots",
+) -> None:
+    """
+    Analyze sklearn-backend LogisticRegression kernels and generate plots.
+
+    Loads all .pisces models in model_dir, extracts coef_ from each
+    sklearn pipeline, and saves a multi-row kernel plot.
+
+    Args:
+        model_dir: Path to directory containing .pisces LogisticRegression files
+        plot_dir: Subdirectory name (relative to model_dir's parent) for output plots
+    """
+    model_path = Path(model_dir)
+    analysis_plot_dir = model_path.parent / plot_dir
+    os.makedirs(analysis_plot_dir, exist_ok=True)
+
+    kernels = SklearnLogRegAnalyzer.analyze_model_directory(model_path)
+    print(f"Extracted kernels from {len(kernels)} models")
+
+    save_path = analysis_plot_dir / "sklearn_logreg_kernels.png"
+    plot_sklearn_logreg_kernels(kernels, save_path)
+
+
 def parse_p_values(p_str: str) -> list:
     """Parse comma-separated p values."""
     if not p_str:
@@ -593,12 +620,19 @@ if __name__ == "__main__":
         default="analysis_plots",
         help=f"Output to path dir. Default: analysis_plots.",
     )
+    parser.add_argument(
+        "--sklearn-dir",
+        "-sk",
+        type=str,
+        required=False,
+        help="Path to directory containing sklearn-backend LogisticRegression .pisces files.",
+    )
 
     args = parser.parse_args()
 
-    if not args.dir and not args.etc_dir and not args.lstm_dir:
+    if not args.dir and not args.etc_dir and not args.lstm_dir and not args.sklearn_dir:
         parser.error(
-            "At least one of --dir (-d), --etc-dir (-e), or --lstm-dir (-l) is required."
+            "At least one of --dir (-d), --etc-dir (-e), --lstm-dir (-l), or --sklearn-dir (-sk) is required."
         )
 
     p_values = parse_p_values(args.p_values)
@@ -628,3 +662,6 @@ if __name__ == "__main__":
             data_glob=args.glob,
             plot_dir=args.plot_dir
         )
+
+    if args.sklearn_dir:
+        analyze_sklearn_logreg_kernels(args.sklearn_dir, plot_dir=args.plot_dir)

@@ -89,7 +89,6 @@ for wake_len in wake_lengths:
         fake_sleep_prob,
         colors=["#fC72B0", "#2284FF"],  # blue and warm tan
     )
-    axs[1].legend(loc="upper right", fontsize=12, frameon=False)
     axs[1].set_ylabel("Wake\nprobability", fontsize=16)
 
     axs[2].step(np.arange(len(true_wake)), true_wake, where="mid", color="purple")
