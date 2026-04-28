@@ -8,7 +8,6 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-from pisces2.processing import nufft_based_features
 
 @dataclass
 class ProcessingConfig:
@@ -133,6 +132,7 @@ class ProcessingConfig:
             "time_downsample_rate": self.time_downsample_rate,
         }
         secoverlap = self.window_seconds - self.window_step_seconds
+        from pisces2.processing import nufft_based_features
 
         if self.type == "nufft":
 
