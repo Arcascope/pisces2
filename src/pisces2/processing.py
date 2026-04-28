@@ -368,7 +368,7 @@ def make_jerk_spectrogram_features(
 ) -> CompositeStep:
     """Creates the chain: Jerk -> Spectrogram -> GetFeatures (No Resampling)"""
     cjerk = ComputeJerk(use_diff=use_diff)
-    cspec = ComputeSpectrogram(
+    cspec = ComputeSpectrogramNUFFT(
         sample_rate_hz=sample_rate_hz, n_fft=n_fft, hop_length=hop_length
     )
     spec_feat = GetFeatures(features=features, feature_kwargs=feature_kwargs)
