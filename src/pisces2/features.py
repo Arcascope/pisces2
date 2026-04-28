@@ -262,57 +262,54 @@ class FrequencyBandPeaks(FrequencyFeature):
         return f"frequency_band_peaks_{self.fmin}_{self.fmax}"
 
     def compute(self, spectrogram_result: senpy.SpectrogramResult) -> np.ndarray:
+
         # # Find indices corresponding to fmin and fmax
         freq_select = (spectrogram_result.frequencies >= self.fmin) & (
             spectrogram_result.frequencies <= self.fmax
         )
         # # Find peak frequency index within the band for each epoch
-        # peak_indices = np.argmax(
-        #     spectrogram_result.Sxx[:, freq_indices], axis=1
-        # )
-        # spectrogram_result.Sxx = 10 * np.log10(spectrogram_result.Sxx + 1e-10)
         peak_freqs = spectrogram_result.find_peaks(
             prominence_threshold=0.1, freq_min=self.fmin, freq_max=self.fmax
         )
 
-        from scipy import signal
-        import matplotlib.pyplot as plt
-        import os
-        import time
+        # from scipy import signal
+        # import matplotlib.pyplot as plt
+        # import os
+        # import time
 
-        sxx_search = spectrogram_result.Sxx[:: self.time_downsample_rate, freq_select]
-        sxx_max = np.max(sxx_search, axis=1, keepdims=True)
-        # sxx_min = np.min(spectrogram_result.Sxx[:, freq_select], axis=1)
-        sxx_max[sxx_max == 0.0] = 1.0
-        sxx_search /= sxx_max
-        sxx_min = np.min(sxx_search)
-        sxx_range = 1.0 - sxx_min + 1e-10
-        freq_search = spectrogram_result.frequencies[freq_select]
-        n_times = sxx_search.shape[0]
-        peaks = np.zeros(n_times)
-        max_peak_indices = np.zeros(n_times, dtype=int)
-        all_peak_indices = np.zeros_like(sxx_search, dtype=int)
-        n_peaks = np.zeros(n_times, dtype=int)
-        compute_time = time.time()
+        # sxx_search = spectrogram_result.Sxx[:: self.time_downsample_rate, freq_select]
+        # sxx_max = np.max(sxx_search, axis=1, keepdims=True)
+        # # sxx_min = np.min(spectrogram_result.Sxx[:, freq_select], axis=1)
+        # sxx_max[sxx_max == 0.0] = 1.0
+        # sxx_search /= sxx_max
+        # sxx_min = np.min(sxx_search)
+        # sxx_range = 1.0 - sxx_min + 1e-10
+        # freq_search = spectrogram_result.frequencies[freq_select]
+        # n_times = sxx_search.shape[0]
+        # peaks = np.zeros(n_times)
+        # max_peak_indices = np.zeros(n_times, dtype=int)
+        # all_peak_indices = np.zeros_like(sxx_search, dtype=int)
+        # n_peaks = np.zeros(n_times, dtype=int)
+        # compute_time = time.time()
 
-        for i in range(sxx_search.shape[0]):
-            slice_peak_idx, _ = signal.find_peaks(
-                sxx_search[i], prominence=0.1 * sxx_range
-            )
+        # for i in range(sxx_search.shape[0]):
+        #     slice_peak_idx, _ = signal.find_peaks(
+        #         sxx_search[i], prominence=0.1 * sxx_range
+        #     )
 
-            if slice_peak_idx.size > 0:
-                peak_heights = sxx_search[i][slice_peak_idx]
-                peak_max = np.argmax(peak_heights)
-                max_peak_index = slice_peak_idx[peak_max]
-                max_peak_indices[i] = max_peak_index
-                peaks[i] = freq_search[max_peak_index]
-                n_peaks_i = len(slice_peak_idx)
-                all_peak_indices[i, :n_peaks_i] = slice_peak_idx
-                n_peaks[i] = n_peaks_i
+        #     if slice_peak_idx.size > 0:
+        #         peak_heights = sxx_search[i][slice_peak_idx]
+        #         peak_max = np.argmax(peak_heights)
+        #         max_peak_index = slice_peak_idx[peak_max]
+        #         max_peak_indices[i] = max_peak_index
+        #         peaks[i] = freq_search[max_peak_index]
+        #         n_peaks_i = len(slice_peak_idx)
+        #         all_peak_indices[i, :n_peaks_i] = slice_peak_idx
+        #         n_peaks[i] = n_peaks_i
 
         spec_dt = spectrogram_result.time_resolution
         peaks = senpy.smooth_spectrogram_peaks(
-            peaks, sampling_rate=spec_dt, max_change_per_sec=15.0
+            peak_freqs, sampling_rate=spec_dt, max_change_per_sec=15.0
         )
         peaks *= self.peak_scalar
 
