@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from pisces2.processing import nufft_based_features
 
 @dataclass
 class ProcessingConfig:
@@ -126,18 +127,15 @@ class ProcessingConfig:
         - "spectrogram": Resampling → Jerk → Spectrogram → Features
         - "nufft": (no resampling) Jerk → NUFFTSpectrogram → Features
         """
-        n_fft = self.nfft
-        hop_length = self.hop_length
         feature_kwargs = {
             "fmin": self.fmin,
             "fmax": self.fmax,
             "time_downsample_rate": self.time_downsample_rate,
         }
+        secoverlap = self.window_seconds - self.window_step_seconds
 
         if self.type == "nufft":
-            from pisces2.processing import nufft_based_features
 
-            secoverlap = self.window_seconds - self.window_step_seconds
             return nufft_based_features(
                 secperseg=self.window_seconds,
                 secoverlap=secoverlap,
@@ -147,15 +145,23 @@ class ProcessingConfig:
                 use_diff=self.jerk_diff
             )
         else:
-            from pisces2.processing import spectrogram_based_features
-            return spectrogram_based_features(
-                target_hz=self.fs,
-                n_fft=n_fft,
-                hop_length=hop_length,
+            return nufft_based_features(
+                secperseg=self.window_seconds,
+                secoverlap=secoverlap,
                 features=self.type.split(","),
+                target_fs=self.fs,
                 feature_kwargs=feature_kwargs,
                 use_diff=self.jerk_diff
             )
+            # from pisces2.processing import spectrogram_based_features
+            # return spectrogram_based_features(
+            #     target_hz=self.fs,
+            #     secperseg=self.window_seconds,
+            #     secoverlap=secoverlap,
+            #     features=,
+            #     feature_kwargs=feature_kwargs,
+            #     use_diff=self.jerk_diff
+            # )
 
     def extract_features(self, accel: np.ndarray, save_plots_to: Path | None = None) -> np.ndarray:
         """Run the pipeline on a single (N, 4) accel array. Returns (T, F) features."""
