@@ -439,29 +439,33 @@ def leave_one_out_with_scorer(
         if shard_mod is not None and shard_residue is not None:
             if i % shard_mod != shard_residue:
                 continue
-        fold_results = run_single_loo_fold(
-            i=i,
-            training_data=io_bundle[~val_select],
-            validation_data=io_bundle[val_select],
-            scorer=scorer,
-            model_factory=model_factory,
-            training_sets=training_sets,
-            testing_sets=testing_sets,
-            initial_lr=initial_lr,
-            weight_decay=weight_decay,
-            epochs=epochs,
-            batch_size=batch_size,
-            callbacks_factory=callbacks_factory,
-            checkpoint_path_factory=checkpoint_path_factory,
-            verbose=verbose,
-            allow_cache=allow_cache,
-            fit_seed=fit_seed,
-            cached_models=cached_models,
-            training_times=training_times,
-            loop_iter_times=loop_iter_times,
-            fmin=fmin,
-            fmax=fmax
-        )
+        fold_results = None
+        try:
+            fold_results = run_single_loo_fold(
+                i=i,
+                training_data=io_bundle[~val_select],
+                validation_data=io_bundle[val_select],
+                scorer=scorer,
+                model_factory=model_factory,
+                training_sets=training_sets,
+                testing_sets=testing_sets,
+                initial_lr=initial_lr,
+                weight_decay=weight_decay,
+                epochs=epochs,
+                batch_size=batch_size,
+                callbacks_factory=callbacks_factory,
+                checkpoint_path_factory=checkpoint_path_factory,
+                verbose=verbose,
+                allow_cache=allow_cache,
+                fit_seed=fit_seed,
+                cached_models=cached_models,
+                training_times=training_times,
+                loop_iter_times=loop_iter_times,
+                fmin=fmin,
+                fmax=fmax
+            )
+        except Exception as e:
+            print(e)
         if fold_results is not None:
             all_results.extend(fold_results)
 
