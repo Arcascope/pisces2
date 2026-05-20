@@ -51,6 +51,10 @@ class TestGetConfigByName:
 
 
 class TestModelConfigRoundTrip:
+    def test_logreg_defaults_include_intercept(self):
+        config = LogisticRegressionConfig(num_classes=2, x_length=100, y_length=50)
+        assert config.fit_intercept is True
+
     def test_logreg_to_dict_from_dict(self):
         config = LogisticRegressionConfig(num_classes=2, x_length=100, y_length=50)
         d = config.to_dict()

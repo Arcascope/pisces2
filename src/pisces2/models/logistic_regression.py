@@ -23,7 +23,7 @@ class LogisticRegressionConfig(ModelConfig):
 
     # Sklearn hyperparameters
     solver: str = "lbfgs"
-    fit_intercept: bool = False
+    fit_intercept: bool = True
     max_iter: int = 100
     penalty: str = "l2"
     C: float = 1.0
@@ -96,12 +96,17 @@ class LogisticRegression(CVModel):
             with open(model_path, "wb") as f:
                 pickle.dump(self.pipeline, f)
 
-    def load_weights_from_directory(self, weights_dir: Path) -> None:
+    def load_weights_from_directory(
+        self, weights_dir: Path, input_shape: tuple[int, ...] | None = None
+    ) -> None:
         """Load sklearn pipeline from the weights directory.
 
         Args:
             weights_dir: Directory containing saved weights
+            input_shape: Accepted for archive loader compatibility; sklearn models
+                restore their input shape from the saved pipeline.
         """
+        del input_shape
         model_path = weights_dir / "model.pkl"
         if model_path.exists():
             with open(model_path, "rb") as f:
@@ -159,12 +164,15 @@ class LogisticRegression(CVModel):
         # Create pipeline with optional random seed for reproducibility
         self.pipeline = self._make_pipeline(random_state=fit_seed)
         training_input = self.make_input(train_x, train_y)
+        valid_mask = training_input[self.mask_name] > 0
 
-        # Fit with sample weights
+        if not np.any(valid_mask):
+            raise ValueError("No valid training labels found for logistic regression.")
+
+        # Exclude masked epochs entirely so they do not distort the scaler statistics.
         self.pipeline.fit(
-            training_input[self.input_name],
-            training_input[self.label_name],
-            logisticregression__sample_weight=training_input[self.mask_name],
+            training_input[self.input_name][valid_mask],
+            training_input[self.label_name][valid_mask],
         )
         if checkpoint_path is not None:
             self.savez(checkpoint_path.with_suffix('.pisces'))
