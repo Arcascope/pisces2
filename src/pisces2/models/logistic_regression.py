@@ -96,12 +96,17 @@ class LogisticRegression(CVModel):
             with open(model_path, "wb") as f:
                 pickle.dump(self.pipeline, f)
 
-    def load_weights_from_directory(self, weights_dir: Path) -> None:
+    def load_weights_from_directory(
+        self, weights_dir: Path, input_shape: tuple[int, ...] | None = None
+    ) -> None:
         """Load sklearn pipeline from the weights directory.
 
         Args:
             weights_dir: Directory containing saved weights
+            input_shape: Accepted for archive loader compatibility; sklearn models
+                restore their input shape from the saved pipeline.
         """
+        del input_shape
         model_path = weights_dir / "model.pkl"
         if model_path.exists():
             with open(model_path, "rb") as f:

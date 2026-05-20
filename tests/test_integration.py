@@ -26,6 +26,45 @@ def _make_tiny_data(rng, n_subjects=5, time_steps=100, n_features=2, num_classes
 
 @pytest.mark.slow
 class TestLogRegIntegration:
+    def test_masked_epochs_do_not_shift_scaler(self):
+        train_x = np.array(
+            [
+                [[0.0], [1.0], [100.0], [100.0]],
+                [[0.0], [1.0], [100.0], [100.0]],
+            ],
+            dtype=np.float32,
+        )
+        train_y = np.array(
+            [
+                [0, 1, -1, -1],
+                [0, 1, -1, -1],
+            ]
+        )
+
+        config = LogisticRegressionConfig(
+            num_classes=2,
+            x_length=4,
+            y_length=4,
+            window=1,
+        )
+        model = LogisticRegression(config=config)
+
+        model.train_with_callbacks(
+            train_x=train_x,
+            train_y=train_y,
+            val_x=None,
+            val_y=None,
+            initial_lr=0.01,
+            weight_decay=0.0,
+            epochs=1,
+            batch_size=8,
+            callbacks=[],
+            checkpoint_path=None,
+        )
+
+        scaler = model.pipeline.named_steps["standardscaler"]
+        np.testing.assert_allclose(scaler.mean_, np.array([0.5]))
+
     def test_train_infer_cycle(self, rng):
         X, y = _make_tiny_data(rng, n_subjects=5, time_steps=100, n_features=2)
 

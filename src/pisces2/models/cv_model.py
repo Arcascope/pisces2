@@ -94,7 +94,7 @@ class CVModel:
         )
 
     @abstractmethod
-    def load_weights_from_directory(self, weights_dir: Path) -> None:
+    def load_weights_from_directory(self, weights_dir: Path, input_shape: tuple[int, ...] | None = None) -> None:
         """Load model weights from a directory.
 
         Args:

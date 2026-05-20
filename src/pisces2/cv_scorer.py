@@ -401,9 +401,9 @@ class CrossValidationScorer(CSVLogger):
 
         metrics: Dict[str, float] = {}
 
-        # Per-class accuracies, counts, and F1 (from val threshold evaluation)
+        # Per-class accuracies, counts, predicted counts, and F1 (from val threshold evaluation)
         for class_name in self.class_names:
-            for s in ("_accuracy", "_count", "_f1"):
+            for s in ("_accuracy", "_count", "_pred_count", "_f1"):
                 key = f"{class_name.lower()}{s}"
                 metrics[key] = metrics_val[key]
 
@@ -449,8 +449,8 @@ class CrossValidationScorer(CSVLogger):
         test_y: np.ndarray,
         test_set_names: List[str],
         test_ids: List[str],
-        fmin: float,
-        fmax: float,
+        fmin: float = 0.0,
+        fmax: float | None = None,
         train_dataset_name: str = "mixed",
         unique_key_suffix: str = "",
         verbose: bool = False,
