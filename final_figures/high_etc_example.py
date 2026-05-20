@@ -38,7 +38,7 @@ def main():
     y_true = np.squeeze(y, axis=0)  # (T_y)
 
     # 2. Instantiate ETC classifier
-    config_path = ROOT_DIR / "example_configs/EasyToClassify_dreamt.json"
+    config_path = ROOT_DIR / "config/models/etc_model.json"
     with open(config_path, "r") as f:
         config_dict = json.load(f)
 
