@@ -18,6 +18,7 @@ class ModelConfig:
         y_length: Output sequence length (number of predicted time steps).
     """
 
+    name: str | None
     num_classes: int
     x_length: int
     y_length: int

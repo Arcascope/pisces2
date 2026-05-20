@@ -1,0 +1,9 @@
+{
+    "test_dataset": "Weaver",
+    "label": "Literature",
+    "entries": [
+    {"model_type": "LogReg", "waso": 43.9, "tst": 32.5},
+    {"model_type": "RF",     "waso": 37.4, "tst": 27.5},
+    {"model_type": "LSTM",   "waso": 13.0, "tst": 13.5}
+    ]
+}
