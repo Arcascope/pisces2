@@ -15,6 +15,7 @@ from pisces2.models.spectral_unet_transformer import SpectralUNetTransformerConf
 
 def _make_small_model():
     config = SpectralUNetTransformerConfig(
+        name="sunet_transformer",
         num_classes=4,
         d_model=64,  # Small for testing
         n_levels=3,
@@ -84,6 +85,7 @@ def test_config_serialization(tmp_path):
 
     # Create original config
     config1 = SpectralUNetTransformerConfig(
+        name="sunet_transformer",
         num_classes=4,
         d_model=128,
         n_levels=4,
@@ -123,6 +125,7 @@ def test_different_attention_types():
     for name, attention_kwargs in configs:
         print(f"\n{name}:")
         config = SpectralUNetTransformerConfig(
+            name="sunet_transformer",
             num_classes=4,
             d_model=64,
             n_levels=2,
@@ -147,6 +150,7 @@ def test_model_summary():
     print("=" * 60)
 
     config = SpectralUNetTransformerConfig(
+        name="sunet_transformer",
         num_classes=4,
         d_model=128,
         n_levels=4,

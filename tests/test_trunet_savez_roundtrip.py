@@ -157,6 +157,7 @@ def trained_model_and_outputs(train_test_split):
     _, _, F = X_train.shape
 
     cfg = SpectralUNetTransformerConfig(
+        name="sunet_transformer",
         num_classes=4,
         x_length=_N_EPOCHS,
         y_length=_N_EPOCHS,
