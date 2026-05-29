@@ -27,7 +27,7 @@ from pisces2.models import (
 class TestTwoPathSerialization(unittest.TestCase):
     def test_save_load_untrained(self):
         """Test saving and loading an untrained TwoPathSleepModel."""
-        config = TwoPathModelConfig(num_classes=2)
+        config = TwoPathModelConfig(name="2path", num_classes=2)
         model = TwoPathSleepModel(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -51,7 +51,7 @@ class TestTwoPathSerialization(unittest.TestCase):
 
     def test_save_load_built(self):
         """Test saving and loading a built TwoPathSleepModel."""
-        config = TwoPathModelConfig(num_classes=2, x_length=2048, y_length=1024)
+        config = TwoPathModelConfig(name="2path", num_classes=2, x_length=2048, y_length=1024)
         model = TwoPathSleepModel(config=config)
 
         # Build the model with dummy data (batch, time, freq, channels)
@@ -73,7 +73,7 @@ class TestTwoPathSerialization(unittest.TestCase):
 
     def test_generic_load_dispatches(self):
         """Test that load_model correctly dispatches to TwoPathSleepModel."""
-        config = TwoPathModelConfig(num_classes=2)
+        config = TwoPathModelConfig(name="2path", num_classes=2)
         model = TwoPathSleepModel(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -85,7 +85,7 @@ class TestTwoPathSerialization(unittest.TestCase):
 
     def test_compiled_model_save_load(self):
         """Test saving and loading a compiled TwoPathSleepModel with custom metrics."""
-        config = TwoPathModelConfig(num_classes=2, x_length=256, y_length=128)
+        config = TwoPathModelConfig(name="2path", num_classes=2, x_length=256, y_length=128)
         model = TwoPathSleepModel(config=config)
 
         # Create dummy training data
@@ -122,7 +122,7 @@ class TestTwoPathSerialization(unittest.TestCase):
 
     def test_model_summary_works(self):
         """Test that model.model.summary() works with shape information."""
-        config = TwoPathModelConfig(num_classes=2, x_length=256, y_length=128)
+        config = TwoPathModelConfig(name="2path", num_classes=2, x_length=256, y_length=128)
         model = TwoPathSleepModel(config=config)
 
         # Build model with input shape
@@ -142,7 +142,7 @@ class TestTwoPathSerialization(unittest.TestCase):
 class TestLocalGlobalLSTMSerialization(unittest.TestCase):
     def test_save_load_untrained(self):
         """Test saving and loading an untrained LocalGlobalLSTM."""
-        config = LocalGlobalLSTMConfig(num_classes=2)
+        config = LocalGlobalLSTMConfig(name="lstm", num_classes=2)
         model = LocalGlobalLSTM(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -154,7 +154,7 @@ class TestLocalGlobalLSTMSerialization(unittest.TestCase):
 
     def test_save_load_trained(self):
         """Test saving and loading a built LocalGlobalLSTM."""
-        config = LocalGlobalLSTMConfig(num_classes=2, x_length=128, y_length=64)
+        config = LocalGlobalLSTMConfig(name="lstm", num_classes=2, x_length=128, y_length=64)
         model = LocalGlobalLSTM(config=config)
 
         # Build the model with dummy data
@@ -176,7 +176,7 @@ class TestLocalGlobalLSTMSerialization(unittest.TestCase):
 
     def test_generic_load_dispatches(self):
         """Test that load_model correctly dispatches to LocalGlobalLSTM."""
-        config = LocalGlobalLSTMConfig(num_classes=2)
+        config = LocalGlobalLSTMConfig(name="lstm", num_classes=2)
         model = LocalGlobalLSTM(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -188,7 +188,7 @@ class TestLocalGlobalLSTMSerialization(unittest.TestCase):
 
     def test_compiled_model_save_load(self):
         """Test saving and loading a compiled LocalGlobalLSTM with custom metrics."""
-        config = LocalGlobalLSTMConfig(num_classes=2, x_length=128, y_length=64)
+        config = LocalGlobalLSTMConfig(name="lstm", num_classes=2, x_length=128, y_length=64)
         model = LocalGlobalLSTM(config=config)
 
         # Create dummy training data
@@ -225,7 +225,7 @@ class TestLocalGlobalLSTMSerialization(unittest.TestCase):
 
     def test_model_summary_works(self):
         """Test that model.model.summary() works with shape information."""
-        config = LocalGlobalLSTMConfig(num_classes=2, x_length=128, y_length=64)
+        config = LocalGlobalLSTMConfig(name="lstm", num_classes=2, x_length=128, y_length=64)
         model = LocalGlobalLSTM(config=config)
 
         # Build model with input shape
@@ -245,7 +245,7 @@ class TestLocalGlobalLSTMSerialization(unittest.TestCase):
 class TestEasyToClassifyWakeSerialization(unittest.TestCase):
     def test_save_load_untrained(self):
         """Test saving and loading an untrained EasyToClassifyWakeClassifier."""
-        config = EasyToClassifyWakeConfig(num_classes=2)
+        config = EasyToClassifyWakeConfig(name="etc", num_classes=2)
         model = EasyToClassifyWakeClassifier(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -257,7 +257,7 @@ class TestEasyToClassifyWakeSerialization(unittest.TestCase):
 
     def test_save_load_built(self):
         """Test saving and loading a built EasyToClassifyWakeClassifier."""
-        config = EasyToClassifyWakeConfig(num_classes=2)
+        config = EasyToClassifyWakeConfig(name="etc", num_classes=2)
         model = EasyToClassifyWakeClassifier(config=config)
 
         # Build the model
@@ -277,7 +277,7 @@ class TestEasyToClassifyWakeSerialization(unittest.TestCase):
 
     def test_generic_load_dispatches(self):
         """Test that load_model correctly dispatches to EasyToClassifyWakeClassifier."""
-        config = EasyToClassifyWakeConfig(num_classes=2)
+        config = EasyToClassifyWakeConfig(name="etc", num_classes=2)
         model = EasyToClassifyWakeClassifier(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -289,7 +289,7 @@ class TestEasyToClassifyWakeSerialization(unittest.TestCase):
 
     def test_compiled_model_save_load(self):
         """Test saving and loading a compiled LocalGlobalLSTM with custom metrics."""
-        config = LocalGlobalLSTMConfig(num_classes=2, x_length=128, y_length=64)
+        config = LocalGlobalLSTMConfig(name="lstm", num_classes=2, x_length=128, y_length=64)
         model = LocalGlobalLSTM(config=config)
 
         # Create dummy training data
@@ -326,7 +326,7 @@ class TestEasyToClassifyWakeSerialization(unittest.TestCase):
 
     def test_model_summary_works(self):
         """Test that model.model.summary() works with shape information."""
-        config = LocalGlobalLSTMConfig(num_classes=2, x_length=128, y_length=64)
+        config = LocalGlobalLSTMConfig(name="lstm", num_classes=2, x_length=128, y_length=64)
         model = LocalGlobalLSTM(config=config)
 
         # Build model with input shape
@@ -346,7 +346,7 @@ class TestEasyToClassifyWakeSerialization(unittest.TestCase):
 class TestEasyToClassifyWakeSerialization(unittest.TestCase):
     def test_save_load_untrained(self):
         """Test saving and loading an untrained EasyToClassifyWakeClassifier."""
-        config = EasyToClassifyWakeConfig(num_classes=2)
+        config = EasyToClassifyWakeConfig(name="etc", num_classes=2)
         model = EasyToClassifyWakeClassifier(config=config)
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -358,7 +358,7 @@ class TestEasyToClassifyWakeSerialization(unittest.TestCase):
 
     def test_save_load_with_model(self):
         """Test saving and loading EasyToClassifyWakeClassifier with built model."""
-        config = EasyToClassifyWakeConfig(num_classes=2, x_length=256, y_length=128)
+        config = EasyToClassifyWakeConfig(name="etc", num_classes=2, x_length=256, y_length=128)
         model = EasyToClassifyWakeClassifier(config=config)
 
         # Build model and run inference
@@ -378,7 +378,7 @@ class TestEasyToClassifyWakeSerialization(unittest.TestCase):
 
     def test_model_summary_works(self):
         """Test that model.model.summary() works with shape information."""
-        config = EasyToClassifyWakeConfig(num_classes=2, x_length=256, y_length=128)
+        config = EasyToClassifyWakeConfig(name="etc", num_classes=2, x_length=256, y_length=128)
         model = EasyToClassifyWakeClassifier(config=config)
 
         # Build model via infer
@@ -398,7 +398,7 @@ class TestEasyToClassifyWakeSerialization(unittest.TestCase):
 class TestArchiveFormat(unittest.TestCase):
     def test_archive_is_zip_explorable(self):
         """Test that .pisces files are standard zip archives."""
-        config = TwoPathModelConfig(num_classes=2)
+        config = TwoPathModelConfig(name="2path", num_classes=2)
         model = TwoPathSleepModel(config=config)
 
         # Build model first
@@ -422,7 +422,7 @@ class TestArchiveFormat(unittest.TestCase):
 
     def test_metadata_contains_version(self):
         """Test that metadata includes version information."""
-        config = TwoPathModelConfig(num_classes=2)
+        config = TwoPathModelConfig(name="2path", num_classes=2)
         model = TwoPathSleepModel(config=config)
 
         # Build model first

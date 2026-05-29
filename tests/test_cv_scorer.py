@@ -197,6 +197,7 @@ def test_full_evaluation_pipeline():
         time_steps = 1000
         n_features = 3
         model_cfg = TwoPathModelConfig(
+            name="2path",
             num_classes=4,
             base_filters=4,
             kernel_width=7,
@@ -308,6 +309,7 @@ def test_custom_metrics():
         time_steps = 50
         n_features = 2
         model_cfg = TwoPathModelConfig(
+            name="2path",
             num_classes=2,
             base_filters=4,
             kernel_width=7,

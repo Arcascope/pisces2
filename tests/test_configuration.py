@@ -52,11 +52,11 @@ class TestGetConfigByName:
 
 class TestModelConfigRoundTrip:
     def test_logreg_defaults_include_intercept(self):
-        config = LogisticRegressionConfig(num_classes=2, x_length=100, y_length=50)
+        config = LogisticRegressionConfig(name="logreg", num_classes=2, x_length=100, y_length=50)
         assert config.fit_intercept is True
 
     def test_logreg_to_dict_from_dict(self):
-        config = LogisticRegressionConfig(num_classes=2, x_length=100, y_length=50)
+        config = LogisticRegressionConfig(name="logreg", num_classes=2, x_length=100, y_length=50)
         d = config.to_dict()
         restored = LogisticRegressionConfig.from_dict(d)
         assert restored.num_classes == 2
@@ -64,7 +64,7 @@ class TestModelConfigRoundTrip:
         assert restored.y_length == 50
 
     def test_logreg_to_json_from_json(self):
-        config = LogisticRegressionConfig(num_classes=2, x_length=100, y_length=50)
+        config = LogisticRegressionConfig(name="logreg", num_classes=2, x_length=100, y_length=50)
         with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as f:
             config.to_json(f.name)
             restored = LogisticRegressionConfig.from_json(f.name)
