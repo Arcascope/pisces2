@@ -42,6 +42,7 @@ class TestLogRegIntegration:
         )
 
         config = LogisticRegressionConfig(
+            name="logreg",
             num_classes=2,
             x_length=4,
             y_length=4,
@@ -69,6 +70,7 @@ class TestLogRegIntegration:
         X, y = _make_tiny_data(rng, n_subjects=5, time_steps=100, n_features=2)
 
         config = LogisticRegressionConfig(
+            name="logreg",
             num_classes=2,
             x_length=100,
             y_length=50,
@@ -105,6 +107,7 @@ class TestETCIntegration:
         X, y = _make_tiny_data(rng, n_subjects=5, time_steps=time_steps, n_features=1)
 
         config = EasyToClassifyWakeConfig(
+            name="etc",
             num_classes=2,
             x_length=time_steps,
             y_length=time_steps,
@@ -141,6 +144,7 @@ class TestModelSaveLoadRoundtrip:
         X, y = _make_tiny_data(rng, n_subjects=5, time_steps=100, n_features=2)
 
         config = LogisticRegressionConfig(
+            name="logreg",
             num_classes=2,
             x_length=100,
             y_length=50,
