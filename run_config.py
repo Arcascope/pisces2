@@ -186,7 +186,7 @@ def run_from_json(json_dict: dict):
     assert (cv_cfg_json := json_dict.get("cv_config")) is not None
     assert (training_cfg_json := json_dict.get("training_config")) is not None
     num_classes = model_cfg_json["num_classes"]
-    config_class = get_config_by_name(model_cfg_json.pop("name"))
+    config_class = get_config_by_name(model_cfg_json["name"])
 
     # Set up configurations
     model_config = config_class(**model_cfg_json)
