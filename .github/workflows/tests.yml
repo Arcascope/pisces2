@@ -9,6 +9,7 @@ on:
 jobs:
   pytest:
     runs-on: ${{ vars.PISCES2_CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
