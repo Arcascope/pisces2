@@ -8,7 +8,7 @@ on:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.PISCES2_CI_RUNNER || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -27,7 +27,6 @@ jobs:
       - name: Install package and dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install https://github.com/Arcascope/sensor_preprocessing_cpp/releases/download/1.0.0/senpy-1.0.0-cp312-cp312-linux_x86_64.whl
           pip install -e ".[dev]"
 
       - name: Run tests
