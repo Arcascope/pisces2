@@ -38,5 +38,4 @@ example_configs/*
 CLAUDE.md
 **/training_artifacts/*
 run_scripts/*
-final_figures/*.jpeg
-final_figures/*/*.jpeg
+*.jpeg

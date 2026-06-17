@@ -20,7 +20,6 @@ classifiers = [
   "Programming Language :: Python",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: Implementation :: CPython",
-  "Programming Language :: Python :: Implementation :: PyPy",
 ]
 dependencies = [
   "numpy",
@@ -36,11 +35,15 @@ dependencies = [
   # pisces2 is compatible with senpy <= 1.0.0; pin to the 1.0.0 tag (main now tracks 2.0.0+).
   "senpy @ git+https://github.com/Arcascope/sensor_preprocessing_cpp.git@1.0.0#subdirectory=senpy",
   "ydf",
-  "pytest",
   # HPO and configuration management
   "pyyaml>=6.0",         # YAML configuration support
   "plotly>=5.0.0",       # Interactive HPO visualizations
   "kaleido>=0.2.1",      # Static image export for Plotly
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest",
 ]
 
 [project.urls]
