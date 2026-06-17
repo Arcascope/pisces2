@@ -421,6 +421,11 @@ def leave_one_out_with_scorer(
     X_val = None
     y_val = None
 
+    # Default to an empty validation selection so `val_select` is always defined
+    # (it's referenced unconditionally below). With no validation_sets, ~val_select
+    # selects everything for training and val_select selects nothing.
+    val_select = np.zeros(len(dataset_names), dtype=bool)
+
     if validation_sets:
         val_select = np.isin(dataset_names, validation_sets)
         X_val = X_data[val_select]

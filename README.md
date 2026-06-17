@@ -6,6 +6,8 @@ Sleep classification from wrist-worn accelerometer data.
 
 Pisces2 is a Python library for multi-class sleep staging from wrist-worn accelerometry and derived features. It provides a suite of model architectures (LSTM, Transformer, Random Forest, Logistic Regression, and more), a configuration-driven experiment system, and cross-validation tooling for evaluating model performance across multiple datasets. Experiments are defined in JSON, run from the command line, and produce structured results with optional live plotting.
 
+> **Sleep-stage classes:** PSG scores Wake, N1, N2, N3, and REM, but pisces2 collapses these into four classes — **Wake**, **Light** (N1+N2), **Deep** (N3), and **REM** (see `PSG_CLASS_TO_NAME` in `src/pisces2/constants.py`).
+
 ## Installation
 
 **Requires Python >= 3.12.**
@@ -98,7 +100,6 @@ See [Adding a New Model](src/pisces2/models/docs/AddingANewModel.md) for a guide
 
 ## Saving and Loading Models
 
-# TODO: update this, probably outdated
 `CVModel` instances can be saved and loaded using `.savez()` and `.loadz()`. Model files use the `.pisces` extension -- a zip archive with this structure:
 
 ```
