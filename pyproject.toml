@@ -33,7 +33,8 @@ dependencies = [
   "seaborn",
   "tqdm",
   "psutil",
-  "senpy @ git+https://github.com/Arcascope/sensor_preprocessing_cpp.git@main#subdirectory=senpy",
+  # pisces2 is compatible with senpy <= 1.0.0; pin to the 1.0.0 tag (main now tracks 2.0.0+).
+  "senpy @ git+https://github.com/Arcascope/sensor_preprocessing_cpp.git@1.0.0#subdirectory=senpy",
   "ydf",
   "pytest",
   # HPO and configuration management
