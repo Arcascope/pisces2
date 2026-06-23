@@ -4,13 +4,22 @@ Sleep classification from wrist-worn accelerometer data.
 
 ## What is pisces2?
 
-Pisces2 is a Python library for multi-class sleep staging from wrist-worn accelerometry and derived features. It provides a suite of model architectures (LSTM, Transformer, Random Forest, Logistic Regression, and more), a configuration-driven experiment system, and cross-validation tooling for evaluating model performance across multiple datasets. Experiments are defined in JSON, run from the command line, and produce structured results with optional live plotting.
+Pisces2 is a Python library for multi-class sleep staging from wrist-worn accelerometry and derived features. It provides a robust harness for cross validation that splits at the subject level. We published findings in Sleep Advances using this code.
 
-> **Sleep-stage classes:** PSG scores Wake, N1, N2, N3, and REM, but pisces2 collapses these into four classes — **Wake**, **Light** (N1+N2), **Deep** (N3), and **REM** (see `PSG_CLASS_TO_NAME` in `src/pisces2/constants.py`).
+This library provides a suite of model architectures (LSTM, Transformer, Random Forest, Logistic Regression, and more), a configuration-driven experiment system, and cross-validation tooling for evaluating model performance across multiple datasets. 
+
+Experiments are defined in JSON, run from the command line, and produce structured results with optional live plotting.
+
+> **Sleep-stage classes:** PSG scores Wake, N1, N2, N3, and REM. `pisces2` collapses these into four classes:  
+> **0=Wake**,  
+> **1=Light** (N1+N2),  
+> **2=Deep** (N3),  
+> **3=REM**  
+>See `PSG_CLASS_TO_NAME` in `src/pisces2/constants.py`.
 
 ## Installation
 
-**Requires Python >= 3.12.**
+**Requires Python == 3.12.**
 
 We recommend creating a virtual environment:
 
@@ -22,18 +31,40 @@ pip install -e .
 
 If you're on a Mac with Apple Silicon, you may need to install `tensorflow-metal` separately to use the GPU. See the [TensorFlow Mac installation instructions](https://developer.apple.com/metal/tensorflow-plugin/) for details.
 
-> **Note:** TensorFlow has compatibility issues with NVIDIA Blackwell GPUs (50-series). If you have one, we recommend using Docker with an appropriate TensorFlow image from NVIDIA NGC.
+### Docker container
+---
+We provide a recommended container recipe using a TensorFlow image from Google on NVIDIA NGC. Build it with `scripts/build_docker.sh` and run it with `./local_docker.sh /path/to/data`.
+
+`local_docker.sh` will land you at a command line inside the Docker, with `$PWD` set to a copy of this directory inside the container at `/home/ubuntu/workspace/` (path internal to Docker). You can follow the rest of these directions verbatim inside the container.
+> **Note:** TensorFlow has compatibility issues with NVIDIA Blackwell GPUs (50-series). If you have one, we recommend using Docker with an . 
 
 ## Quick Start
+After installing `pisces2` (or from inside the Docker) you can do a basic check by running the following. This will use an activity proxy (frequency sum) and logistic regression type model for LOO cross validation on the SleepAccel (`walch_et_al`) dataset. The results will appear in `results/logreg-smoke-test`.
 
 ```shell
 python run_config.py \
-    -pc config/processing/spectrogram.json \
-    -mc config/models/lstm.json \
-    -cvc config/cv/tr_h_test_cdw_mc3.json \
-    -tc config/training/lstm.json \
-    -extn LSTM-tr-healthy
+    -pc config/processing/frequency_sum.json \
+    -mc config/models/logreg.json \
+    -cvc config/cv/tr_h_test_h.json \
+    -tc config/training/default.json \
+    -extn logreg-smoke-test
 ```
+
+## Running All Experiments
+
+To reproduce all results from scratch (5+ hours depending on hardware):
+
+```shell
+./start_here.sh
+```
+
+This deletes all cached data and results, then re-runs every experiment. Intermediate data is stored in `./feature_cache/` and results in `./results/`.
+
+At the end, that script runs:
+```shell
+./make_all_plots.sh
+```
+to generate all figures. This creates or overwrites `./final_figures/`. It is safe to run while training is still in progress.
 
 ## Configuration
 
@@ -46,13 +77,20 @@ Experiments are defined by four configuration sections:
 | `training_config` | Training hyperparameters (learning rate, epochs, batch size, seed) |
 | `processing_config` | Data preprocessing pipeline (feature extraction type) |
 
+You can either provide these separately as JSON files using arguments to `run_config.py`, or combined with `run_config.py -j path/to/combined.json`.
+
 Example experiment config, in the combined format:
 
 ```json
+combined_config.json
+---
 {
-  "processing_config": { "type": "frequency_sum" },
+  "processing_config": { 
+    "type": "frequency_sum" 
+  },
   "model_config": {
     "name": "logreg",
+    "window": 99,
     "num_classes": 2,
     "x_length": 3000,
     "y_length": 1500
@@ -67,10 +105,19 @@ Example experiment config, in the combined format:
 }
 ```
 
-It is equivalent to pass in this combined JSON, or separately specify each, e.g., `--model-config ...` with a file containing 
+It is equivalent to pass in this as `-j combined_config.json`, or separately specify each like
+```
+python run_config.py \
+  --model-config logreg_99.json \
+  ...
+```
+where
 ```json
+logreg_99.json
+---
 {
     "name": "logreg",
+    "window": 99,
     "num_classes": 2,
     "x_length": 3000,
     "y_length": 1500
@@ -180,23 +227,6 @@ python scripts/feature_stats.py -d "feature_cache/nufft/32.0Hz/*.npz" \
 python scripts/feature_stats.py -d ... --floor 1e-8
 ```
 
-## Running All Experiments
-
-To reproduce all results from scratch (10+ hours depending on hardware):
-
-```shell
-./fresh_start.sh
-```
-
-This deletes all cached data and results, then re-runs every experiment. Intermediate data is stored in `./feature_cache/` and results in `./results/`.
-
-To generate all figures:
-
-```shell
-./make_all_plots.sh
-```
-
-This creates or overwrites `./final_figures/`. It is safe to run while training is still in progress.
 
 ## License
 
