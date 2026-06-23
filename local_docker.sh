@@ -1,4 +1,11 @@
 #!/bin/bash
+################
+# Runs the pisces2 container with current src/ changes visible. 
+# This requires 1 argument: where the data/ directory is on your machine.
+# Without this, the Docker won't have access to the data sets.
+#
+# Example: My data is stored in ~/data. No matter where I have this script located, I can run:
+#   ./local_docker.sh ~/data
 
 # set the pisces data dir
 if [ -z "$1" ]; then
