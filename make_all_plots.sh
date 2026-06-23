@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/bin/bash
 # This script assumes you already have run the experiments below,
 # and the training artifacts are stored in pisces2/results subdirectories:
 # Usage: ./make_all_plots.sh [--reset]
