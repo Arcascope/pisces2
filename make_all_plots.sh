@@ -60,10 +60,10 @@ python lp.py \
     -e "$RESULTS_DIR"/ETC-wake \
     -o "$FIGURES_DIR"
 
-python mape_plots.py \
+python scripts/mape_plots.py \
     --minimum-waso-minutes 5 \
     --absolute \
-    --extra-data ./weaver_reference.json \
+    --extra-data ./final_figures/weaver_reference.json \
     -d "$RESULTS_DIR"/LogReg-tr-healthy \
     -d "$RESULTS_DIR"/LogReg-tr-clinical \
     -d "$RESULTS_DIR"/RandomForest-tr-healthy \

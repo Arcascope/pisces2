@@ -46,7 +46,7 @@ Experiments are defined by four configuration sections:
 | `training_config` | Training hyperparameters (learning rate, epochs, batch size, seed) |
 | `processing_config` | Data preprocessing pipeline (feature extraction type) |
 
-Example experiment config:
+Example experiment config, in the combined format:
 
 ```json
 {
@@ -67,7 +67,16 @@ Example experiment config:
 }
 ```
 
-Configs support YAML format and `$ref` resolution for reusable fragments. See `config/` for the full library of reusable model, CV, training, and processing configs.
+It is equivalent to pass in this combined JSON, or separately specify each, e.g., `--model-config ...` with a file containing 
+```json
+{
+    "name": "logreg",
+    "num_classes": 2,
+    "x_length": 3000,
+    "y_length": 1500
+}
+```
+
 
 ## Datasets
 
@@ -137,8 +146,8 @@ Two scripts help inspect and compare cached feature files in `feature_cache/`.
 Plots a spectrogram (or per-feature lines if F < 5) and a PSG hypnogram for each matched file:
 
 ```shell
-python feature_cache_plot.py "feature_cache/nufft/32.0Hz/dreamt_*.npz"
-python feature_cache_plot.py "feature_cache/nufft/32.0Hz/*.npz" \
+python scripts/feature_cache_plot.py "feature_cache/nufft/32.0Hz/dreamt_*.npz"
+python scripts/feature_cache_plot.py "feature_cache/nufft/32.0Hz/*.npz" \
                              "feature_cache/spectrogram/32.0Hz/*.npz"
 ```
 
@@ -147,7 +156,7 @@ Outputs go to `feature_cache/plots/<original-relative-path>/<stem>.png`.
 To visually compare two feature sets side-by-side (spectrogram A, log-power diff, spectrogram B, PSG), use `-d`:
 
 ```shell
-python feature_cache_plot.py -d "feature_cache/nufft/32.0Hz/*.npz" \
+python scripts/feature_cache_plot.py -d "feature_cache/nufft/32.0Hz/*.npz" \
                                 "feature_cache/spectrogram/32.0Hz/*.npz"
 ```
 
@@ -158,17 +167,17 @@ Files are matched by stem. Output goes to `feature_cache/plots/diff/<labelA>_vs_
 Prints per-file and aggregate statistics (mean, std, min, max) for a set of files:
 
 ```shell
-python feature_stats.py "feature_cache/nufft/32.0Hz/dreamt_*.npz"
+python scripts/feature_stats.py "feature_cache/nufft/32.0Hz/dreamt_*.npz"
 ```
 
 To compare two sets and get per-subject ratio statistics (masked to entries where both arrays exceed a floor):
 
 ```shell
-python feature_stats.py -d "feature_cache/nufft/32.0Hz/*.npz" \
+python scripts/feature_stats.py -d "feature_cache/nufft/32.0Hz/*.npz" \
                            "feature_cache/spectrogram/32.0Hz/*.npz"
 
 # adjust the near-zero mask threshold (default 1e-10)
-python feature_stats.py -d ... --floor 1e-8
+python scripts/feature_stats.py -d ... --floor 1e-8
 ```
 
 ## Running All Experiments
