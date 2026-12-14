@@ -171,16 +171,19 @@ def mask_data(
         This function assumes data has been aligned and trimmed. The PSG DataFrame is modified in-place.
     """
     masks_added = 0
+    # Positions from enumerate() are positional, but after align_trim the PSG
+    # index labels may not start at 0, so mask by position (iloc), not label.
+    psg_col_idx = psg_data.columns.get_loc(psg_col)
+    extra_mask_idx = int(extra_mask_minutes * 60 // psg_dt)
     for tidx, psg_time in enumerate(psg_data[timestamp_col]):
         accel_window = accelerometer_data[
             (accelerometer_data[timestamp_col] >= psg_time)
             & (accelerometer_data[timestamp_col] < psg_time + psg_dt)
         ]
         if len(accel_window) < minimum_accel_samples_per_psg:
-            extra_mask_idx = extra_mask_minutes * 60 // psg_dt
             start = max(0, tidx - extra_mask_idx)
             end = min(len(psg_data) - 1, tidx + extra_mask_idx)
-            psg_data.loc[start:end, psg_col] = mask_value
+            psg_data.iloc[start : end + 1, psg_col_idx] = mask_value
             masks_added += 1
     return psg_data
 
